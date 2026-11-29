@@ -413,6 +413,13 @@ export const dnd5eCharacterDataSchema = z.object({
   exhaustionLevel: z.number().int().min(0).max(6).optional(),
   hitDice: sheetList(hitDiceSchema).optional(),
   deathSaves: deathSavesSchema.optional(),
+  // What the server spends as the character uses features with uses (Rage,
+  // Channel Divinity, Sorcery Points, free casts…): { "Second Wind": 1 }.
+  // A sheet saved from the editor must keep it, or every spent use came back.
+  featureUses: z.record(z.string().min(1).max(100), z.number().int().min(0).max(1000)).optional(),
+  // Spell slots a Sorcerer created with Font of Magic, by level: { "2": 1 }.
+  // They vanish on a Long Rest; a save from the editor must not drop them sooner.
+  createdSlots: z.record(z.string().max(1).regex(/^[1-9]$/), z.number().int().min(0).max(20)).optional(),
   attacks: sheetList(attackSchema).optional(),
   currency: currencySchema.optional(),
   inventory: sheetList(inventoryItemSchema).optional(),
