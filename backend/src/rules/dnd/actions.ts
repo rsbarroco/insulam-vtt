@@ -81,6 +81,11 @@ export interface CombatAction {
   recharge?: number;
   /** A stat block's "(3/Day)", or a spell its Spellcasting lists "2/Day Each": the uses it has a day. */
   perDay?: number;
+  /**
+   * A sheet's spell cast without a slot, as a feat, a species or Mystic Arcanum lets it once a Long Rest: the
+   * use it spends, counted in the sheet's `featureUses` (resources.ts) under the action's name.
+   */
+  freeCast?: { resource: string };
   /** A healing spell: the dice it restores and the bonus added (the caster's spellcasting modifier). */
   heal?: { roll: { count: number; sides: number }; bonus: number };
   /** Hit Points it divides among the creatures chosen, with no roll: Preserve Life. */

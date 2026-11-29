@@ -26,7 +26,7 @@ import { resendInitiativeState } from './initiative';
 import { applyHpDelta } from './characters';
 import { CombatActionsSchema, CombatAttackSchema, CombatCheckSchema, CombatDeathSaveSchema, CombatFallSchema, CombatFeatureSchema, CombatRestSchema, CombatStandSchema, CombatSaveSchema, CombatHelpSchema, CombatReadySchema, CombatConcentrateSchema, CombatHealSchema, CombatUndoSchema, CombatReactSchema } from '../../validators/combat';
 import { actionsFromSheet, actionsFromStatBlock, defencesFromStatBlock, legendaryUses, type AreaOfEffect, type CombatAction, type DamageComponent, type SheetAttack } from '../../rules/dnd/actions';
-import { castWithSlot, concentrationSpellsOf, findSpell, slotsLeft, spellActionsFromSheet, withSlotSpent, type SheetSpellcasting } from '../../rules/dnd/spells';
+import { castWithSlot, concentrationSpellsOf, findSpell, freeCastOf, freeCastsLeft, slotsLeft, spellActionsFromSheet, spellSaveDCFor, withSlotSpent, type SheetSpellcasting } from '../../rules/dnd/spells';
 import { resolveSave, type SaveResult } from '../../rules/dnd/resolveSave';
 import { canAct, DODGING, effectiveSpeed, RAGING, readConditions, saveModifiers, type Ability } from '../../rules/dnd/conditions';
 import { rollDie, savingThrow } from '../../rules/dnd/d20';
@@ -188,6 +188,8 @@ interface ActionSummary {
   legendary?: { max: number; used: number };
   /** A stat block's action or Spellcasting spell with uses a day ("2/Day Each"): how many, and how many are left today. */
   perDay?: { max: number; left: number };
+  /** A sheet's granted spell cast without a slot (Magic Initiate, a species, Mystic Arcanum): its uses until a Long Rest, and how many are left. */
+  perLongRest?: { max: number; left: number };
   /** A healing spell, made with `combat.heal`: what it restores at its own level ("2d8+3") and its range. */
   heal?: { dice: string; rangeFeet: number };
   /** Preserve Life, made with `combat.heal` and `shares`: the Hit Points to divide and how far it reaches. */
@@ -232,10 +234,12 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
       ? { kind: attack.kind, bonus: attack.bonus, reachFeet: attack.reachFeet, rangeFeet: attack.rangeFeet, damage: damageText(action) }
       : null,
     spell: action.spell
-      ? {
-          level: action.spell.level,
-          slotLevels: Object.keys(slots).map(Number).filter((level) => action.spell!.level > 0 && level >= action.spell!.level),
-        }
+      ? action.freeCast
+        ? { level: action.spell.level, slotLevels: [], noSlot: true }
+        : {
+            level: action.spell.level,
+            slotLevels: Object.keys(slots).map(Number).filter((level) => action.spell!.level > 0 && level >= action.spell!.level),
+          }
       : null,
     save: action.save
       ? {
@@ -564,10 +568,14 @@ type ReactionMap = Parameters<typeof creatureSees>[2] & { id: string; tileHeight
  * (it can act, has Hit Points, is not raging and is in no Wild Shape form).
  */
 function reactionSpellSlots(campaignId: string, token: Token, sheet: Record<string, unknown> | null, spell: string): number[] {
-  if (!sheet || getCombatState(campaignId).reactionsSpent.includes(token.id)) return [];
-  if (!canAct(readConditions(token.conditions ?? [])) || isRaging(campaignId, token.id) || wildShapeOf(token)) return [];
-  if ((extractCharacterHp(DND, sheet)?.current ?? 1) <= 0) return [];
-  return reactionSlots(sheet as SheetSpellcasting, spell);
+  return sheet && canCastReaction(campaignId, token, sheet) ? reactionSlots(sheet as SheetSpellcasting, spell) : [];
+}
+
+/** Whether a character could cast a Reaction spell now: it has its reaction, can act, has Hit Points, is not raging or in a form. */
+function canCastReaction(campaignId: string, token: Token, sheet: Record<string, unknown>): boolean {
+  if (getCombatState(campaignId).reactionsSpent.includes(token.id)) return false;
+  if (!canAct(readConditions(token.conditions ?? [])) || isRaging(campaignId, token.id) || wildShapeOf(token)) return false;
+  return (extractCharacterHp(DND, sheet)?.current ?? 1) > 0;
 }
 
 /**
@@ -583,18 +591,19 @@ interface ReactionCast {
   /** A stat block's use a day it spends, by the name its metadata keeps; null for a slot or a cast at will. */
   daily: { name: string; perDay: number } | null;
   slot: boolean;
+  /** A sheet's granted spell cast without a slot: the use it spends (resources.ts). */
+  sheetUse?: string;
 }
 
 function reactionCasts(campaignId: string, token: Token, sheet: Record<string, unknown> | null, spell: string): ReactionCast[] {
   if (sheet) {
-    const dc = (sheet as SheetSpellcasting).spellcasting?.spellSaveDC;
-    return reactionSpellSlots(campaignId, token, sheet, spell).map((level) => ({
-      level,
-      option: slotOption(spell, level),
-      dc: typeof dc === 'number' ? dc : null,
-      daily: null,
-      slot: true,
-    }));
+    // A granted spell's own ability (Magic Initiate, a Tiefling's legacy), and its cast without a slot first.
+    const dc = spellSaveDCFor(sheet as SheetSpellcasting, spell);
+    const free = canCastReaction(campaignId, token, sheet) ? freeCastOf(sheet as SheetSpellcasting, spell) : null;
+    return [
+      ...(free ? [{ level: free.level, option: `${free.resource.replace(/\)$/, '')}, no slot)`, dc, daily: null, slot: false, sheetUse: free.resource }] : []),
+      ...reactionSpellSlots(campaignId, token, sheet, spell).map((level) => ({ level, option: slotOption(spell, level), dc, daily: null, slot: true })),
+    ];
   }
   if (!token.statBlock || token.characterId || wildShapeOf(token) || getCombatState(campaignId).reactionsSpent.includes(token.id)) return [];
   if (!canAct(readConditions(token.conditions ?? [])) || (token.hp && token.hp.current <= 0)) return [];
@@ -606,6 +615,7 @@ function reactionCasts(campaignId: string, token: Token, sheet: Record<string, u
 /** Spend what a Reaction spell was cast with: the sheet's slot, or the stat block's use a day. False when it is gone. */
 async function spendReactionCast(io: Server, campaignId: string, userId: string, mapId: string, token: Token, cast: ReactionCast): Promise<boolean> {
   if (cast.slot) return spendSlot(campaignId, userId, token.characterId!, cast.level);
+  if (cast.sheetUse) return spendSheetUse(campaignId, token, cast.sheetUse as ResourceName);
   return cast.daily ? spendDailyUse(io, campaignId, mapId, token.id, cast.daily.name, cast.daily.perDay) : true;
 }
 
@@ -1442,6 +1452,9 @@ async function castDarts(
   if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, caster.id, listed.name, listed.perDay))) {
     return refuseRequest(socket, ack, `${caster.name} has no use of ${listed.name} left today`);
   }
+  if (listed.freeCast && !(await spendSheetUse(campaignId, caster, listed.freeCast.resource as ResourceName))) {
+    return refuseRequest(socket, ack, `No use of ${listed.name} left until a Long Rest`);
+  }
   if (meta) await spendSheetUse(campaignId, caster, 'Sorcery Points', meta.cost);
   // Shield cast: its slot, the reaction, and the +5 to Armor Class kept until the caster's next turn starts.
   for (const [index, slot] of shieldSlots) {
@@ -1962,9 +1975,9 @@ function indomitableBonus(sheet: Record<string, unknown> | null): number | null 
 }
 
 /** Spend one use (or point) of a class feature on the token's sheet, and tell the table. */
-async function spendSheetUse(campaignId: string, token: Token, name: ResourceName, amount = 1): Promise<void> {
+async function spendSheetUse(campaignId: string, token: Token, name: ResourceName, amount = 1): Promise<boolean> {
   const characterId = token.characterId;
-  if (!characterId) return;
+  if (!characterId) return false;
   const updated = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
     const fresh = await tx.character.findUnique({ where: { id: characterId } });
@@ -1976,6 +1989,7 @@ async function spendSheetUse(campaignId: string, token: Token, name: ResourceNam
       emitCharacterUpdated(campaignId, updated, { characterId, userId: updated.userId, tokensChanged: false })
     );
   }
+  return updated !== null;
 }
 
 /** A combatant's reaction is spent; what it was offered to spend it on goes with it. */
@@ -3004,7 +3018,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   }
 
   /**
-   * COMBAT.ACTIONS — List the actions of a token on the current map: its character's attacks and spells or its stat block's actions, with what the server can roll for each (a Multiattack with the attacks it makes). Answered through the acknowledgement. The DM, or the player who controls the token. `heroicInspiration` says whether the token's character holds Heroic Inspiration (null for a token with no character sheet). A stat block's Spellcasting spells are listed as actions with `spell.noSlot: true`, and an action with uses a day carries `perDay: { max, left }`.
+   * COMBAT.ACTIONS — List the actions of a token on the current map: its character's attacks and spells or its stat block's actions, with what the server can roll for each (a Multiattack with the attacks it makes). Answered through the acknowledgement. The DM, or the player who controls the token. `heroicInspiration` says whether the token's character holds Heroic Inspiration (null for a token with no character sheet). A stat block's Spellcasting spells are listed as actions with `spell.noSlot: true`, and an action with uses a day carries `perDay: { max, left }`. A character's spell that Magic Initiate, its species or Mystic Arcanum lets it cast without a slot once a Long Rest is also listed on a line of its own, named `Misty Step (Elven Lineage)`, with `spell.noSlot: true` and `perLongRest: { max, left }`: cast through `combat.attack`, `combat.save` or `combat.heal` with no `slotLevel`, it spends that use (the sheet's `featureUses`) and no slot, and is refused once none is left. A spell such as Shield or Hellish Rebuke granted that way is offered first in its reaction prompt as `Shield (Magic Initiate, no slot)`.
    */
   socket.on('combat.actions', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -3048,7 +3062,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
             const extras: ExtraAttack[] = isWeaponAttack(action) && hordeAfter.has(action.name) ? [...own, 'horde'] : own;
             // An Evoker's Sculpt Spells and Overchannel, on the spells each can change.
             const evoker = { ...(canSculpt(sheet, action) ? { sculpt: true } : {}), ...(canOverchannel(sheet, action) ? { overchannel: true } : {}) };
-            return { ...summary, extras: extras.length > 0 ? extras : undefined, ...(steps ? { multiattack: steps } : {}), ...(legendary ? { legendary } : {}), ...(action.perDay ? { perDay: { max: action.perDay, left: dailyUsesLeft(token.metadata, action.name, action.perDay) ?? action.perDay } } : {}), ...(summary.spell && !sheet ? { spell: { ...summary.spell, noSlot: true as const } } : {}), ...evoker };
+            return { ...summary, extras: extras.length > 0 ? extras : undefined, ...(steps ? { multiattack: steps } : {}), ...(legendary ? { legendary } : {}), ...(action.perDay ? { perDay: { max: action.perDay, left: dailyUsesLeft(token.metadata, action.name, action.perDay) ?? action.perDay } } : {}), ...(summary.spell && !sheet ? { spell: { ...summary.spell, noSlot: true as const } } : {}), ...(action.freeCast && sheet ? { perLongRest: freeCastsLeft(sheet as SheetSpellcasting, action.freeCast.resource) ?? { max: 0, left: 0 } } : {}), ...evoker };
           }),
           // A stat block's Multiattack says how many attacks it makes; a character's features do.
           attacksPerAction: sheet ? Math.max(attacksPerAction(features), pactWeaponAttacks(sheet)) : null,
@@ -3891,6 +3905,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       // A stat block's use a day ("2/Day Each"), spent as a slot would be.
       if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, attackerId, listed.name, listed.perDay))) {
         return refuseRequest(socket, ack, `${attackerToken.name} has no use of ${listed.name} left today`);
+      }
+      if (listed.freeCast && !(await spendSheetUse(campaignId, attackerToken, listed.freeCast.resource as ResourceName))) {
+        return refuseRequest(socket, ack, `No use of ${listed.name} left until a Long Rest`);
       }
       // Shield cast: its slot, the reaction, and the +5 kept until the caster's next turn starts.
       if (shieldSlot !== null) {
@@ -5414,6 +5431,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, casterId, listed.name, listed.perDay))) {
         return refuseRequest(socket, ack, `${caster.name} has no use of ${listed.name} left today`);
       }
+      if (listed.freeCast && !(await spendSheetUse(campaignId, caster, listed.freeCast.resource as ResourceName))) {
+        return refuseRequest(socket, ack, `No use of ${listed.name} left until a Long Rest`);
+      }
       // The Life Domain: Supreme Healing takes each die at its highest, Disciple of Life adds to a spell cast with a
       // slot, and Blessed Healer heals the Cleric when that spell heals another.
       const supreme = hasSupremeHealing(sheet);
@@ -5982,6 +6002,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, sourceId, listed.name, listed.perDay))) {
         return refuseRequest(socket, ack, `${sourceToken.name} has no use of ${listed.name} left today`);
+      }
+      if (listed.freeCast && !(await spendSheetUse(campaignId, sourceToken, listed.freeCast.resource as ResourceName))) {
+        return refuseRequest(socket, ack, `No use of ${listed.name} left until a Long Rest`);
       }
       // The cast stands: each Hunter that took Superior Hunter's Defense spends its reaction and resists until the turn ends.
       for (const [index, type] of resistedBy) {

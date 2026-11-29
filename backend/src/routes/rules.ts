@@ -21,7 +21,8 @@ import { CLASSES, improvements, type Tracks } from '../rules/dnd/advancement';
 import { allClasses } from '../rules/dnd/classes';
 import { allBackgrounds, allFeats, allSpecies } from '../rules/dnd/origins';
 import { buildCharacter, classSkillChoices, featPointsRule } from '../rules/dnd/buildCharacter';
-import { choiceCatalogue } from '../rules/dnd/featureChoices';
+import { choiceCatalogue, FEATURE_CHOICES } from '../rules/dnd/featureChoices';
+import { hasSpeciesSpells, speciesSpellsOf } from '../rules/dnd/grantedSpells';
 import { allRules, RULES_SOURCE } from '../rules/dnd/rulesText';
 import { backgroundEquipment, classEquipment, weaponMasteryCount } from '../rules/dnd/startingEquipment';
 import { classSpellcasting } from '../rules/dnd/spellChoices';
@@ -54,7 +55,20 @@ router.get('/:campaignId/rules/dnd', campaignMember, async (req: AuthenticatedRe
     return res.status(200).json({
       source: 'System Reference Document 5.2.1',
       characterRules: rules,
-      species: allSpecies(),
+      // A species whose lineage or legacy gives spells: by the option chosen ('' for none yet), the spells and the level each comes at.
+      species: allSpecies().map((entry) =>
+        hasSpeciesSpells(entry.name)
+          ? {
+              ...entry,
+              spellsByLineage: Object.fromEntries(
+                ['', ...(FEATURE_CHOICES.find((choice) => choice.species === entry.name)?.options.map((option) => option.label) ?? [])].map((label) => [
+                  label,
+                  speciesSpellsOf(entry.name, label || null),
+                ])
+              ),
+            }
+          : entry
+      ),
       backgrounds: allBackgrounds().map((background) => ({ ...background, startingEquipment: backgroundEquipment(background) })),
       feats: allFeats().map((feat) => ({ ...feat, abilityPoints: featPointsRule(feat, rules) })),
       classes: allClasses().map((entry) => ({

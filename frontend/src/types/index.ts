@@ -1709,6 +1709,8 @@ export interface CombatActionSummary {
   legendary?: { max: number; used: number };
   /** A stat block's action or Spellcasting spell with uses a day ("2/Day Each"): how many, and how many are left today. */
   perDay?: { max: number; left: number };
+  /** A sheet's granted spell cast without a slot (Magic Initiate, a species, Mystic Arcanum): its uses until a Long Rest, and how many are left. */
+  perLongRest?: { max: number; left: number };
   /** A healing spell, made with `combat.heal`: what it restores at its own level ("2d8+3") and its range. */
   heal?: { dice: string; rangeFeet: number };
   /** Preserve Life, made with `combat.heal` and `shares`: the Hit Points to divide and how far it reaches. */
@@ -2040,6 +2042,11 @@ export interface DndSpecies {
   speedFeet: number;
   traits: DndTrait[];
   tables?: Record<string, Array<Record<string, string>>>;
+  /**
+   * A species whose lineage or legacy gives spells: by the option chosen ('' for none yet), each spell, the
+   * character level it comes at, and its casts without a slot a Long Rest ('proficiency': the Proficiency Bonus).
+   */
+  spellsByLineage?: Record<string, Array<{ level: number; spell: string; source: string; freeCasts: number | 'proficiency' }>>;
 }
 
 export interface DndBackground {
@@ -2075,6 +2082,10 @@ export interface DndClassSpellcasting {
   spellbook: number[] | null;
   /** Spells its features always prepare, and the class level each comes at. */
   alwaysPrepared: Array<{ level: number; spell: string }>;
+  /** A Circle of the Land Druid's spells by land ("Arid"), and the Druid level each comes at. */
+  landSpells?: Record<string, Array<{ level: number; spell: string }>> | null;
+  /** A Warlock's Mystic Arcanum: the class level each comes at and the level of its spell. */
+  mysticArcanum?: Array<{ level: number; spellLevel: number }> | null;
 }
 
 /** A spell of the reference document, as the builder offers it. */
@@ -2140,6 +2151,10 @@ export interface DndFeatureOption {
   minLevel?: number;
   /** The group of another option that must be taken with it. */
   needs?: string;
+  /** Cantrips of the class's list it adds to the class table's: a Thaumaturge's one. */
+  cantrips?: number;
+  /** Training it adds to the classes' Core Traits: a Protector's "Martial weapons". */
+  training?: { armor?: string; weapons?: string };
 }
 
 /** A choice a class feature, a feat or a species gives: Blessed Strikes, Metamagic, a Dragonborn's ancestor. */
@@ -2218,8 +2233,12 @@ export interface DndCharacterChoices {
   equipment?: { class: string; background: string };
   /** The kinds of weapons carried whose mastery property the character uses. */
   masteries?: string[];
-  /** Each casting class's cantrips and prepared spells, and a Wizard's spellbook. */
-  spells?: Array<{ class: string; cantrips?: string[]; prepared?: string[]; spellbook?: string[] }>;
+  /** Each casting class's cantrips and prepared spells, a Wizard's spellbook and a Warlock's Mystic Arcanum. */
+  spells?: Array<{ class: string; cantrips?: string[]; prepared?: string[]; spellbook?: string[]; mysticArcanum?: string[] }>;
+  /** For each Magic Initiate taken: its list, the ability its spells use, two cantrips and a level 1 spell. */
+  magicInitiate?: Array<{ list: string; ability: 'int' | 'wis' | 'cha'; cantrips: string[]; spell: string }>;
+  /** The ability the species' spells are cast with. */
+  speciesSpellAbility?: 'int' | 'wis' | 'cha';
 }
 
 export interface DndBuildSummary {

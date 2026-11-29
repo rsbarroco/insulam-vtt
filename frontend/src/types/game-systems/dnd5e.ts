@@ -244,6 +244,11 @@ export interface DnD5eSpellcasting {
   cantrips?: string[];
   slots?: DnD5eSpellSlots;
   spells?: DnD5eSpell[];
+  /**
+   * Spells a feat, the species or a feature grants, each also listed above: where it comes from, the ability it
+   * is cast with when that is not `ability`, and its casts without a spell slot until a Long Rest.
+   */
+  grantedSpells?: Array<{ name: string; source: string; ability?: string; freeCasts?: number; noSlots?: boolean }>;
 }
 
 /**

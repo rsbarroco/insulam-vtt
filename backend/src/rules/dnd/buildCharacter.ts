@@ -15,7 +15,9 @@
 // armor worn, and its weapons into the attacks (startingEquipment.ts); the
 // Armor Class is the armor's. The cantrips and spells chosen are checked
 // against each casting class's table and list and written with the spells
-// its features always prepare (spellChoices.ts). Some more are worked out: Alert adds the Proficiency Bonus to Initiative, a
+// its features always prepare (spellChoices.ts), a Land Druid's of its land,
+// and those of Magic Initiate and of the species (grantedSpells.ts). A
+// Divine Order or Primal Order adds its cantrip or its training. Some more are worked out: Alert adds the Proficiency Bonus to Initiative, a
 // Dwarf's Dwarven Toughness adds 1 Hit Point a level, and a Barbarian's or
 // Monk's Unarmored Defense sets the Armor Class, as a Draconic Sorcerer's
 // Draconic Resilience does, which also adds a Hit Point a Sorcerer level.
@@ -38,7 +40,12 @@ import { backgroundIncreaseRefusal, findBackground, findFeat, findSpecies, origi
 import {
   attacksOf, backgroundEquipment, classEquipment, inventoryOf, masteryAllows, weaponMasteryCount, type EquipmentPackage, type InventoryItem,
 } from './startingEquipment';
-import { sheetSpellsOf, spellPicksRefusals, type SpellPicks } from './spellChoices';
+import { landSpellsAt, sheetSpellsOf, spellPicksRefusals, type AllowanceExtra, type SpellPicks } from './spellChoices';
+import {
+  ABILITY_LABEL, hasSpeciesSpells, MAGIC_INITIATE, magicInitiateListOf, magicInitiateRefusals, sheetGrantsOf, type CastingAbility,
+  type MagicInitiateList, type MagicInitiatePick,
+} from './grantedSpells';
+import { findSpell } from './spells';
 import { findSrdWeapon, proficientWith } from '../../utils/srdWeapons';
 
 export const ABILITIES: readonly Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
@@ -108,6 +115,10 @@ export interface CharacterChoices {
   masteries?: readonly string[];
   /** The cantrips and spells of each casting class (spellChoices.ts). Left out, the sheet lists none. */
   spells?: readonly SpellPicks[];
+  /** For each Magic Initiate taken, in the order taken: its list, ability, two cantrips and level 1 spell. Left out, not written. */
+  magicInitiate?: readonly MagicInitiatePick[];
+  /** The ability the species' spells are cast with (an Elf's lineage, a Tiefling's legacy). Left out, they are not written. */
+  speciesSpellAbility?: CastingAbility;
 }
 
 export type BuildResult = { ok: true; sheet: Record<string, unknown>; summary: BuildSummary } | { ok: false; errors: string[] };
@@ -281,9 +292,15 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
   const twice = taken.find((feat) => options.added.some((entry) => findFeat(entry.name)?.id === feat.id && entry.name.endsWith(' feat)')));
   if (twice && !twice.repeatable) errors.push(`${twice.name} can be taken once`);
 
+  // A Divine Order's or Primal Order's training, added to the classes' own.
+  const training = (key: string) =>
+    options.taken.flatMap(({ option }) => (key === 'Armor Training' ? option.training?.armor : key === 'Weapon Proficiencies' ? option.training?.weapons : undefined) ?? []);
+
   // ── Starting equipment and weapon masteries ───────────────────────────
   const classTraits = (key: string) =>
-    [...new Set(tracks.map((name) => findClass(name)?.coreTraits[key]).filter((text): text is string => !!text && text !== 'None'))].join('; ');
+    [
+      ...new Set([...tracks.map((name) => findClass(name)?.coreTraits[key]), ...training(key)].filter((text): text is string => !!text && text !== 'None')),
+    ].join('; ');
   const packages: EquipmentPackage[] = [];
   if (choices.equipment) {
     const fromClass = classEquipment(tracks[0]).find((entry) => entry.option === choices.equipment!.class);
@@ -306,7 +323,47 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
   }
 
   // ── Spells ─────────────────────────────────────────────────────────────
-  if (choices.spells) errors.push(...spellPicksRefusals(tracks, level, choices.spells));
+  // What other features add to a class's choice: a Thaumaturge's cantrip, a Land Druid's spells of its land.
+  const extras: Partial<Record<ClassName, AllowanceExtra & { alwaysCantrips?: string[] }>> = {};
+  for (const { choice, option } of options.taken) {
+    if (choice.class && option.cantrips) extras[choice.class] = { ...extras[choice.class], cantrips: (extras[choice.class]?.cantrips ?? 0) + option.cantrips };
+  }
+  const land = options.taken.find(({ choice }) => choice.id === 'landType')?.option.label;
+  if (land && tracks.includes('Druid')) {
+    const spells = landSpellsAt(land, level);
+    extras.Druid = {
+      ...extras.Druid,
+      alwaysPrepared: spells.filter((spell) => spell.level > 0).map((spell) => spell.name),
+      alwaysCantrips: spells.filter((spell) => spell.level === 0).map((spell) => spell.name),
+    };
+  }
+  if (choices.spells) errors.push(...spellPicksRefusals(tracks, level, choices.spells, extras));
+  // Magic Initiate: one pick for each time it is taken; a background's names its list, unless the campaign frees the origin feat.
+  const initiates: Array<MagicInitiateList | null> = taken
+    .filter((feat) => feat.name === MAGIC_INITIATE)
+    .map((_, index) => (index === 0 && origin?.name === MAGIC_INITIATE && !rules.freeOriginFeat ? magicInitiateListOf(background.feat) : null));
+  errors.push(...magicInitiateRefusals(choices.magicInitiate ?? [], initiates));
+  if (choices.speciesSpellAbility && !hasSpeciesSpells(species.name)) errors.push(`${species.name} has no spells to choose an ability for`);
+  const lineage = options.taken.find(({ choice }) => choice.species === species.name)?.option.label ?? null;
+  const grants = sheetGrantsOf({
+    level,
+    proficiencyBonus: proficiencyBonus(level),
+    species: species.name,
+    lineage,
+    speciesAbility: choices.speciesSpellAbility,
+    magicInitiate: errors.length === 0 ? (choices.magicInitiate ?? []) : [],
+    mysticArcanum: choices.spells?.find((pick) => pick.class === 'Warlock')?.mysticArcanum ?? [],
+  });
+  errors.push(...grants.errors);
+  const classSpells = sheetSpellsOf(tracks, level, choices.spells ?? [], extras);
+  // A spell a feat or a species grants is not chosen again by a class: it is known once, with one ability.
+  for (const pick of choices.spells ?? []) {
+    for (const written of [...(pick.cantrips ?? []), ...(pick.prepared ?? [])]) {
+      const spell = findSpell(written);
+      const grant = grants.granted.find((entry) => entry.source !== 'Mystic Arcanum' && findSpell(entry.name)?.id === spell?.id);
+      if (spell && grant) errors.push(`${spell.name} is already granted by ${grant.source}: choose another for ${pick.class}`);
+    }
+  }
 
   if (errors.length > 0) return { ok: false, errors };
 
@@ -325,7 +382,18 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
   const pact = pactMagic(tracks, level);
   if (pact) slots[pact.slotLevel - 1] += pact.slots;
   const core = classTraits;
-  const casts = slots.some((count) => count > 0);
+  // The class spells and the granted ones, each once.
+  const cantrips = [...new Set([...classSpells.cantrips, ...grants.cantrips])];
+  const listed = [...classSpells.spells];
+  for (const name of grants.spells) {
+    const spell = findSpell(name)!;
+    const known = listed.findIndex((entry) => entry.name === spell.name);
+    const entry = { name: spell.name, level: spell.level, prepared: true, ritual: spell.ritual, concentration: spell.concentration };
+    if (known >= 0) listed[known] = entry;
+    else listed.push(entry);
+  }
+  listed.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  const casts = slots.some((count) => count > 0) || cantrips.length > 0 || listed.length > 0;
 
   const sheet: Record<string, unknown> = {
     characterName: choices.name.trim(),
@@ -393,7 +461,9 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
       ? {
           spellcasting: {
             class: tracks.filter((name) => CLASSES[name].caster).join(' / '),
-            ...sheetSpellsOf(tracks, level, choices.spells ?? []),
+            cantrips,
+            spells: listed,
+            ...(grants.granted.length > 0 ? { grantedSpells: grants.granted } : {}),
             slots: Object.fromEntries(slots.map((count, index) => [String(index + 1), { total: count, expended: 0 }])),
           },
         }
@@ -413,7 +483,11 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
   // The save DC and attack bonus, worked out as the sheet editor does (utils/rules/dnd5e.ts), so the spells
   // a player adds are offered in combat without first saving the sheet in the editor. Two casting classes
   // under gestalt: the first one's ability, which the player can change in the editor.
-  const castingAbility = tracks.map((name) => SPELLCASTING_ABILITY[name]).find((ability) => ability !== undefined);
+  // A character with no casting class casts what a feat or its species grants with the ability chosen for it.
+  const granted = grants.granted.find((entry) => entry.ability)?.ability;
+  const castingAbility =
+    tracks.map((name) => SPELLCASTING_ABILITY[name]).find((ability) => ability !== undefined) ??
+    (Object.keys(ABILITY_LABEL) as CastingAbility[]).find((ability) => ABILITY_LABEL[ability] === granted);
   if (casts && castingAbility) {
     const spellcasting = sheet.spellcasting as Record<string, unknown>;
     spellcasting.ability = label(castingAbility);
