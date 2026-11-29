@@ -1,4 +1,4 @@
-import { longRest, readPool, spendHitDie } from '../rests';
+import { longRest, readPool, spendHitDie, tokenLongRest } from '../rests';
 
 const sheet = (over: Record<string, unknown> = {}) => ({
   hp: { current: 10, maximum: 30, temporary: 4 },
@@ -123,5 +123,23 @@ describe('longRest', () => {
     const before = JSON.stringify(tired);
     longRest(tired);
     expect(JSON.stringify(tired)).toBe(before);
+  });
+});
+
+describe('tokenLongRest', () => {
+  it('gives back Hit Points, ends Temporary Hit Points and clears the uses a day', () => {
+    const rested = tokenLongRest({
+      hp: { current: 3, max: 10, temp: 2 },
+      metadata: { dailyUses: { Fireball: 2, Misty: 0 }, other: 1 },
+    });
+    expect(rested).toEqual({
+      hp: { current: 10, max: 10, temp: 0 },
+      metadata: { other: 1 },
+      regained: ['7 Hit Points', 'its uses of Fireball'],
+    });
+  });
+
+  it('leaves a token with no Hit Points tracked, and says when nothing came back', () => {
+    expect(tokenLongRest({ hp: null, metadata: {} })).toEqual({ hp: null, metadata: {}, regained: [] });
   });
 });

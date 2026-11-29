@@ -162,3 +162,42 @@ export function longRest(resting: Sheet): LongRested {
     regained,
   };
 }
+
+/** What a token with no character sheet keeps of its own: its Hit Points and its metadata. */
+export interface RestingToken {
+  hp?: { current: number; max: number; temp: number } | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface TokenLongRested {
+  hp: { current: number; max: number; temp: number } | null;
+  metadata: Record<string, unknown>;
+  /** What the rest gave back, for the log. */
+  regained: string[];
+}
+
+/**
+ * A stat-block creature's token after a Long Rest: all its Hit Points back,
+ * Temporary Hit Points ended, and the uses a day of its stat block
+ * (`dailyUses` in its metadata) given back. Its Recharge actions and
+ * Legendary Actions are fight state, cleared by the caller.
+ */
+export function tokenLongRest(token: RestingToken, dailyUsesKey = 'dailyUses'): TokenLongRested {
+  const regained: string[] = [];
+  const hp = token.hp ?? null;
+  let after = hp;
+  if (hp && Number.isFinite(hp.max) && hp.max > 0) {
+    if (hp.current < hp.max) regained.push(`${hp.max - hp.current} Hit Points`);
+    after = { ...hp, current: hp.max, temp: 0 };
+  }
+  const metadata = { ...(token.metadata ?? {}) };
+  const spent = metadata[dailyUsesKey];
+  if (spent && typeof spent === 'object' && !Array.isArray(spent)) {
+    const names = Object.entries(spent as Record<string, unknown>)
+      .filter(([, count]) => typeof count === 'number' && count > 0)
+      .map(([name]) => name);
+    if (names.length > 0) regained.push(`its uses of ${names.join(', ')}`);
+  }
+  delete metadata[dailyUsesKey];
+  return { hp: after, metadata, regained };
+}

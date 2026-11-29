@@ -67,25 +67,34 @@ export default function MapView({ onEditToken }: MapViewProps) {
     };
   }, [socket, setCurrentMap]);
 
+  // The switch sits in the toolbar of the view on screen, as its last
+  // control, so the two never cover each other. On a narrow screen it shows
+  // only its icon.
+  const label = tactical ? 'Top-down view' : 'Tactical view';
+  const viewSwitch =
+    currentMap && allowed ? (
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={tactical ? MapIcon : Box}
+        aria-label={label}
+        aria-pressed={tactical}
+        title={tactical ? 'Switch to the top-down view' : 'Switch to the tactical view'}
+        onClick={() => setWantsTactical((current) => !current)}
+      >
+        <span className="hidden sm:inline">{label}</span>
+      </Button>
+    ) : null;
+
   return (
     <div className="relative w-full h-full">
-      {tactical ? <TacticalMapCanvas /> : <MapCanvas onEditToken={onEditToken} />}
+      {tactical ? (
+        <TacticalMapCanvas viewSwitch={viewSwitch} />
+      ) : (
+        <MapCanvas onEditToken={onEditToken} viewSwitch={viewSwitch} />
+      )}
       {currentMap && <TurnBar />}
       {currentMap && socket && <ReactionPrompt socket={socket} />}
-      {currentMap && allowed && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 glass-panel p-1 bg-parchment/90 backdrop-blur-xs">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={tactical ? MapIcon : Box}
-            aria-pressed={tactical}
-            title={tactical ? 'Switch to the top-down view' : 'Switch to the tactical view'}
-            onClick={() => setWantsTactical((current) => !current)}
-          >
-            {tactical ? 'Top-down view' : 'Tactical view'}
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

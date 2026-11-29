@@ -10,6 +10,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import type { CampaignMap } from '@/types';
 
 const h = vi.hoisted(() => {
@@ -71,9 +72,22 @@ vi.mock('@/contexts/CampaignContext', async () => {
   };
 });
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: h.socket }) }));
-vi.mock('@/components/campaign/MapCanvas', () => ({ default: () => <div>top-down canvas</div> }));
+// Each view shows the switch to the other in its own toolbar.
+vi.mock('@/components/campaign/MapCanvas', () => ({
+  default: ({ viewSwitch }: { viewSwitch?: ReactNode }) => (
+    <div>
+      top-down canvas
+      {viewSwitch}
+    </div>
+  ),
+}));
 vi.mock('@/components/campaign/TacticalMapCanvas', () => ({
-  default: () => <div>tactical canvas</div>,
+  default: ({ viewSwitch }: { viewSwitch?: ReactNode }) => (
+    <div>
+      tactical canvas
+      {viewSwitch}
+    </div>
+  ),
 }));
 vi.mock('@/components/campaign/TurnBar', () => ({ default: () => null }));
 vi.mock('@/components/campaign/ReactionPrompt', () => ({ default: () => null }));

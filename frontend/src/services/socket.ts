@@ -788,6 +788,11 @@ class SocketClient {
     );
   }
 
+  /** The DM gives a Long Rest to a token with no character sheet, or to every such token on the map on screen: Hit Points, uses a day and Recharge marks come back. */
+  restTokens(target: { tokenId: string } | { allTokens: true }): Promise<CombatRestAck> {
+    return this.askFor<CombatRestAck>('combat.rest', { kind: 'long', ...target }, ROLL_ANSWER_TIMEOUT_MS, 'No answer from the server');
+  }
+
   /** A token's character uses a class feature with uses; the server spends the use (or `amount` points) and applies what it can. */
   useFeature(
     tokenId: string,

@@ -13,6 +13,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useTokenInitiative, useCharacterHp } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { useLongPress } from '@/hooks/useLongPress';
 import type {
   Token,
   TokenMoveStartEvent,
@@ -121,6 +122,9 @@ function getSpiritAccentColor(style: string | null | undefined): string {
   return '#9370DB'; // wispy default = spirit-purple
 }
 
+/** How far a held finger may wander, in pixels, and still be a long press. */
+const TOUCH_SLOP_PX = 10;
+
 /** The DM's editing tool, from the wall, fog or light panel. */
 type DmTool =
   | { kind: 'wall'; mode: NonNullable<WallToolMode> }
@@ -129,9 +133,11 @@ type DmTool =
 
 interface MapCanvasProps {
   onEditToken?: (token: Token) => void;
+  /** The switch to the other view, shown as the toolbar's last control. */
+  viewSwitch?: ReactNode;
 }
 
-export default function MapCanvas({ onEditToken }: MapCanvasProps) {
+export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
   const { currentMap, setCurrentMap, userRole, campaign, updateCampaignSpiritLayer, dmViewBothPlanes, playerSpiritVisible, setPlayerSpiritVisible, activeVibeEffect, updateVibe, activeAtmosphereEffect } = useCampaign();
   const characterHpCache = useCharacterHp();
   // Live token state comes from the game store, not the campaign context —
@@ -2234,7 +2240,7 @@ export default function MapCanvas({ onEditToken }: MapCanvasProps) {
     });
   };
 
-  const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleContextMenu = (e: { clientX: number; clientY: number; preventDefault: () => void }) => {
     e.preventDefault();
     if (!canvasRef.current || !currentMap) return;
     // The right button pans while a wall, fog or light tool is up, so no menu
@@ -2271,6 +2277,45 @@ export default function MapCanvas({ onEditToken }: MapCanvasProps) {
         setDoorContextMenu({ door, x: e.clientX, y: e.clientY });
       }
     }
+  };
+
+  // A touch screen has no right click: a finger held still for a moment does
+  // what one does. A finger that moves, a second finger or a lift first is a
+  // tap, a drag or a pinch, and is left to the mouse events the browser makes
+  // of it; once the press has fired, the lift is no tap.
+  // The toolbar, which the DM's tool panels start under when it reaches them.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const longPress = useLongPress((at) => handleContextMenu({ ...at, preventDefault: () => undefined }));
+  const touchPressRef = useRef<{ x: number; y: number; fired: boolean } | null>(null);
+  const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length !== 1) {
+      longPress.cancel();
+      touchPressRef.current = null;
+      return;
+    }
+    const touch = e.touches[0];
+    const press = { x: touch.clientX, y: touch.clientY, fired: false };
+    touchPressRef.current = press;
+    longPress.start(touch, () => {
+      press.fired = true;
+    });
+  };
+  const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const press = touchPressRef.current;
+    const touch = e.touches[0];
+    if (!press || press.fired || !touch) return;
+    if (e.touches.length !== 1 || Math.hypot(touch.clientX - press.x, touch.clientY - press.y) > TOUCH_SLOP_PX) {
+      longPress.cancel();
+      touchPressRef.current = null;
+    }
+  };
+  const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    longPress.cancel();
+    const press = touchPressRef.current;
+    touchPressRef.current = null;
+    // No mouse events and no click after a long press: they would close the
+    // menu it opened, or pick the token up.
+    if (press?.fired && e.cancelable) e.preventDefault();
   };
 
   /**
@@ -2398,6 +2443,11 @@ export default function MapCanvas({ onEditToken }: MapCanvasProps) {
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseLeave}
           onContextMenu={handleContextMenu}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
+          style={{ WebkitTouchCallout: 'none' }}
         />
       </div>
 
@@ -2482,7 +2532,7 @@ export default function MapCanvas({ onEditToken }: MapCanvasProps) {
       )}
 
       {/* Toolbar - Glassmorphism */}
-      <div className="absolute top-4 left-4 glass-panel p-2 flex items-center gap-2 bg-parchment/90 backdrop-blur-xs">
+      <div ref={toolbarRef} className="absolute top-4 left-4 max-w-[calc(100%-2rem)] glass-panel p-2 flex flex-wrap items-center gap-2 bg-parchment/90 backdrop-blur-xs">
         {/* Zoom Out */}
         <Button
           onClick={() => mapControls.zoomOut({ x: canvasSize.width / 2, y: canvasSize.height / 2 })}
@@ -2585,11 +2635,18 @@ export default function MapCanvas({ onEditToken }: MapCanvasProps) {
             </Button>
           </>
         )}
+
+        {viewSwitch && (
+          <>
+            <div className="w-px h-6 bg-moss-green/20" />
+            {viewSwitch}
+          </>
+        )}
       </div>
 
       {/* DM Tool Panels — draggable container with stacked panels */}
       {userRole === 'DM' && currentMap && (
-        <DmToolPanelContainer containerRef={containerRef}>
+        <DmToolPanelContainer containerRef={containerRef} below={toolbarRef}>
           <DmFogControls
             fogMode={fogMode}
             fogEnabled={fogEnabled}
@@ -3164,6 +3221,23 @@ export default function MapCanvas({ onEditToken }: MapCanvasProps) {
                   }}
                 >
                   Add to Initiative
+                </button>
+              )}
+
+              {/* Long Rest — a token with no character sheet (a stat-block
+                  creature), in a D&D campaign: Hit Points and uses a day come
+                  back. Undone with the turn bar's Undo. */}
+              {!cmToken.characterId && (!campaign?.gameSystem || campaign.gameSystem === GameSystem.DND_5E) && (
+                <button
+                  className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
+                  onClick={async () => {
+                    setContextMenu(null);
+                    if (!socket) return;
+                    const answer = await socket.restTokens({ tokenId: cmToken.id });
+                    showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'success' : 'error');
+                  }}
+                >
+                  Long Rest
                 </button>
               )}
 

@@ -19,10 +19,11 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
+import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useGameStore, useTokenListIgnoringMovement } from '@/stores/gameStore';
 import api from '@/services/api';
 import type { Asset, CreateTokenRequest, Token, TokenDisplayMode } from '@/types';
-import { AssetType, AssetScope, TokenLayer, TokenType, TokenDisposition } from '@/types';
+import { AssetType, AssetScope, GameSystem, TokenLayer, TokenType, TokenDisposition } from '@/types';
 import { dmTokenControls } from '@/utils/dmTokenMenu';
 import { apiErrorMessage } from '@/utils/errors';
 import Button from '@/components/ui/Button';
@@ -107,6 +108,22 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   const [tokenToRemove, setTokenToRemove] = useState<Token | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  // A Long Rest for the creatures on the map: what the server said came back.
+  const { socket } = useWebSocket();
+  const [restSummary, setRestSummary] = useState<string | null>(null);
+  const [isResting, setIsResting] = useState(false);
+  const creaturesWithoutSheets = tokens.filter((token) => !token.characterId).length;
+  const restsByTheRules = !campaign?.gameSystem || campaign.gameSystem === GameSystem.DND_5E;
+  const handleLongRestAll = async () => {
+    if (!socket) return;
+    setIsResting(true);
+    setError(null);
+    setRestSummary(null);
+    const answer = await socket.restTokens({ allTokens: true });
+    setIsResting(false);
+    if (answer.ok) setRestSummary(answer.summary);
+    else setError(answer.error);
+  };
 
   // Cleared each time the manager opens, as it was when it fetched itself.
   useEffect(() => {
@@ -801,6 +818,17 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
             </p>
           ) : (
             <div className="space-y-2">
+              {/* A Long Rest for every token with no character sheet (the
+                  stat-block creatures); characters rest from the roster. */}
+              {restsByTheRules && creaturesWithoutSheets > 0 && (
+                <div className="space-y-1">
+                  <Button variant="secondary" size="sm" onClick={() => void handleLongRestAll()} disabled={isResting || !socket}>
+                    {isResting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                    Long Rest for all creatures on this map
+                  </Button>
+                  {restSummary && <p className="text-xs text-success-ink" role="status">{restSummary}</p>}
+                </div>
+              )}
               {tokens.map((token) => {
                 const isSpirit = token.layer === TokenLayer.SPIRIT;
                 const controller = tokenControllerStanding(token.controlledBy, campaign?.memberships);

@@ -11,6 +11,11 @@ interface DmToolPanelContainerProps {
   children: ReactNode;
   /** Ref to the map container element — the stack is placed and kept within it. */
   containerRef: RefObject<HTMLDivElement | null>;
+  /**
+   * The map's toolbar. On a screen narrow enough that the toolbar reaches
+   * the corner, the stack starts under it instead of over it.
+   */
+  below?: RefObject<HTMLElement | null>;
 }
 
 /** Where the stack starts: the map's top right corner, under its toolbar. */
@@ -26,7 +31,7 @@ const ROOM_BELOW = '8rem';
 /** The stack is never cut shorter than this, wherever it is dropped. */
 const SHORTEST = '6rem';
 
-export default function DmToolPanelContainer({ children, containerRef }: DmToolPanelContainerProps) {
+export default function DmToolPanelContainer({ children, containerRef, below }: DmToolPanelContainerProps) {
   // Where the stack was dropped, in pixels from the map container's top left
   // corner; null for its place in the top right corner. It was fixed to the
   // window, so it stayed put when the map moved or shrank and could be left
@@ -90,10 +95,35 @@ export default function DmToolPanelContainer({ children, containerRef }: DmToolP
     };
   }, [moved, onTheMap, containerRef]);
 
-  const top = position ? `${position.y}px` : CORNER_TOP;
+  // The corner's top: under the toolbar when the toolbar reaches across to it.
+  const [cornerTop, setCornerTop] = useState(CORNER_TOP);
+  useEffect(() => {
+    const container = containerRef.current;
+    const bar = below?.current;
+    if (!container || !bar) return undefined;
+    const place = () => {
+      const map = container.getBoundingClientRect();
+      const toolbar = bar.getBoundingClientRect();
+      const stackWidth = panelRef.current?.getBoundingClientRect().width || 200;
+      // CORNER_RIGHT and a gap of the same size.
+      const reaches = toolbar.right + 8 > map.right - 8 - stackWidth;
+      setCornerTop(reaches ? `${Math.ceil(toolbar.bottom - map.top + 8)}px` : CORNER_TOP);
+    };
+    place();
+    window.addEventListener('resize', place);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null;
+    observer?.observe(container);
+    observer?.observe(bar);
+    return () => {
+      window.removeEventListener('resize', place);
+      observer?.disconnect();
+    };
+  }, [below, containerRef]);
+
+  const top = position ? `${position.y}px` : cornerTop;
   const style: React.CSSProperties = {
     position: 'absolute',
-    ...(position ? { left: position.x, top: position.y } : { top: CORNER_TOP, right: CORNER_RIGHT }),
+    ...(position ? { left: position.x, top: position.y } : { top: cornerTop, right: CORNER_RIGHT }),
     zIndex: 30,
     maxHeight: `max(${SHORTEST}, calc(100% - ${top} - ${ROOM_BELOW}))`,
   };

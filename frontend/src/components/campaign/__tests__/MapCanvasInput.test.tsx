@@ -13,7 +13,7 @@
  * and a square is 50 pixels.
  */
 
-import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { TokenType, type CampaignMap, type Token } from '@/types';
 
@@ -81,6 +81,10 @@ vi.mock('@/contexts/WebSocketContext', async () => {
     emitTokenMoveStart: record('token.move.start'),
     emitTokenMove: record('token.move'),
     emitTokenMoveEnd: record('token.move.end'),
+    restTokens: (payload: unknown) => {
+      h.sent.push(['combat.rest', payload]);
+      return Promise.resolve({ ok: true, summary: 'Goblin Scout finishes a Long Rest: nothing to regain' });
+    },
   } as Record<string, unknown>, {
     get(target, prop: string) {
       if (prop in target) return target[prop];
@@ -361,4 +365,77 @@ describe('a right-click', () => {
       expect(screen.getByText('Obscure Identity')).toBeInTheDocument();
     },
   );
+});
+
+describe('a long press', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const press = (point: { clientX: number; clientY: number }) =>
+    fireEvent.touchStart(surface(), { touches: [point] });
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+  it('opens the token menu after half a second, and its lift makes no click', () => {
+    render(<MapCanvas />);
+    show(goblin());
+
+    press(at(0, 19));
+    wait(499);
+    expect(screen.queryByText('Remove from Map')).not.toBeInTheDocument();
+    wait(1);
+    expect(screen.getByText('Remove from Map')).toBeInTheDocument();
+    // The lift is cancelled, so the browser makes no mouse events of it.
+    expect(fireEvent.touchEnd(surface(), { touches: [], changedTouches: [at(0, 19)] })).toBe(false);
+    expect(sentOf('token.move.start')).toEqual([]);
+  });
+
+  it('is no long press when the finger lifts first, moves, or a second finger comes', () => {
+    render(<MapCanvas />);
+    show(goblin());
+
+    press(at(0, 19));
+    wait(300);
+    expect(fireEvent.touchEnd(surface(), { touches: [], changedTouches: [at(0, 19)] })).toBe(true);
+    wait(500);
+
+    press(at(0, 19));
+    fireEvent.touchMove(surface(), { touches: [{ clientX: at(0, 19).clientX + 30, clientY: at(0, 19).clientY }] });
+    wait(600);
+
+    press(at(0, 19));
+    fireEvent.touchStart(surface(), { touches: [at(0, 19), at(3, 19)] });
+    wait(600);
+
+    expect(screen.queryByText('Remove from Map')).not.toBeInTheDocument();
+  });
+
+  it('leaves the mouse alone: a left-button drag still pans', () => {
+    render(<MapCanvas />);
+    fireEvent.mouseDown(surface(), { clientX: 500, clientY: 500, button: 0, buttons: 1 });
+    wait(600);
+    fireEvent.mouseMove(surface(), { clientX: 550, clientY: 500, buttons: 1 });
+    fireEvent.mouseUp(surface(), { clientX: 550, clientY: 500, button: 0 });
+    fireEvent.mouseMove(surface(), { clientX: 60, clientY: 10 });
+    expect(readout()).toBe('(0, 19)');
+    expect(screen.queryByText('Remove from Map')).not.toBeInTheDocument();
+  });
+});
+
+describe('a Long Rest from the token menu', () => {
+  it('is offered the DM for a creature with no character sheet, and asks the server', async () => {
+    render(<MapCanvas />);
+    show(goblin());
+    fireEvent.contextMenu(surface(), at(0, 19));
+    await act(async () => { fireEvent.click(screen.getByText('Long Rest')); });
+    expect(sentOf('combat.rest')).toEqual([{ tokenId: 'tok-goblin' }]);
+    expect(screen.queryByText('Remove from Map')).not.toBeInTheDocument();
+  });
+
+  it('is not offered for a token with a character sheet', () => {
+    render(<MapCanvas />);
+    show(token('tok-hero', 'Hero', 0, 19, { characterId: 'hero', type: TokenType.PLAYER }));
+    fireEvent.contextMenu(surface(), at(0, 19));
+    expect(screen.getByText('Remove from Map')).toBeInTheDocument();
+    expect(screen.queryByText('Long Rest')).not.toBeInTheDocument();
+  });
 });

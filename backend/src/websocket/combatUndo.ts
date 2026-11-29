@@ -3,7 +3,7 @@
 //
 // Before an attack, a save, a heal, a fall or a class feature changes
 // anything, its handler takes a snapshot of what it may change: the Hit
-// Points and conditions of the tokens on the map, the sheets of the
+// Points, conditions and uses a day (`dailyUses`) of the tokens on the map, the sheets of the
 // characters involved, and the combat state (turn, marks, reactions). Once
 // the action is done the snapshot is kept, with the action's log line, five
 // at most for each campaign. The DM's `combat.undo` puts the last one back.
@@ -17,10 +17,12 @@ import { prisma } from '../config/database';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { withMapsLocked } from '../utils/mapTokens';
 import { getState, setState, type CombatState } from './initiativeState';
+import { DAILY_USES } from '../rules/dnd/statBlockSpells';
 
 export interface CombatSnapshot {
   mapId: string;
-  tokens: Array<{ id: string; hp: unknown; conditions: unknown }>;
+  /** `dailyUses`: a stat block's uses a day spent, from the token's metadata (null when none). */
+  tokens: Array<{ id: string; hp: unknown; conditions: unknown; dailyUses?: unknown }>;
   characters: Array<{ id: string; data: unknown }>;
   combat: CombatState;
   summary: string;
@@ -51,6 +53,7 @@ export async function prepareUndo(
       id: token.id,
       hp: token.hp ?? null,
       conditions: token.conditions ?? [],
+      dailyUses: token.metadata?.[DAILY_USES] ?? null,
     })),
     characters: characters.map((character) => ({ id: character.id, data: character.data })),
     combat: structuredClone(getState(campaignId)),
@@ -97,9 +100,13 @@ export async function restoreSnapshot(campaignId: string, snapshot: CombatSnapsh
     if (!fresh) return null;
     const list = readTokens(fresh.tokens).map((token) => {
       const was = snapshot.tokens.find((entry) => entry.id === token.id);
-      return was
-        ? { ...token, hp: was.hp as typeof token.hp, conditions: was.conditions as string[] }
-        : token;
+      if (!was) return token;
+      const metadata = { ...(token.metadata ?? {}) };
+      if (was.dailyUses !== undefined) {
+        if (was.dailyUses === null) delete metadata[DAILY_USES];
+        else metadata[DAILY_USES] = was.dailyUses;
+      }
+      return { ...token, hp: was.hp as typeof token.hp, conditions: was.conditions as string[], metadata };
     });
     return tx.map.update({ where: { id: snapshot.mapId }, data: { tokens: toJson(list) } });
   });
