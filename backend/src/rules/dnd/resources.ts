@@ -60,6 +60,10 @@
 //     all back on a Long Rest.
 //   • Hurl Through Hell (Fiend Patron 14): once, for a Warlock whose sheet
 //     lists the feature; back on a Long Rest.
+//   • A granted spell cast without a slot (Magic Initiate, a species'
+//     lineage or legacy, Mystic Arcanum): as many casts as the sheet's
+//     `spellcasting.grantedSpells` entry says, by the name "Misty Step
+//     (Elven Lineage)"; all back on a Long Rest (grantedSpells.ts).
 //
 // A sheet keeps what it has spent in `featureUses`: { "Second Wind": 1 }.
 // A gestalt character is both of its classes at its full level.
@@ -99,7 +103,9 @@ export type ResourceName =
   | 'Sorcerous Restoration'
   | 'Magical Cunning'
   | "Dark One's Own Luck"
-  | 'Hurl Through Hell';
+  | 'Hurl Through Hell'
+  // A granted spell's cast without a slot: "Misty Step (Elven Lineage)".
+  | `${string} (${string})`;
 
 /** The features spent a point at a time, several at once: the rest are spent one use at a time. */
 export const POINT_RESOURCES: readonly ResourceName[] = ['Focus Points', 'Sorcery Points', 'Lay on Hands'];
@@ -226,6 +232,13 @@ export function resourcesOf(sheet: Sheet): Resource[] {
     if (level >= 2) add('Magical Cunning', 1, 'none');
     if (level >= 6 && listed("dark one's own luck")) add("Dark One's Own Luck", Math.max(1, abilityModifier(sheet, 'charisma')), 'none');
     if (level >= 14 && listed('hurl through hell')) add('Hurl Through Hell', 1, 'none');
+  }
+  // A granted spell's casts without a slot, back on a Long Rest.
+  const granted = (sheet.spellcasting as { grantedSpells?: unknown } | undefined)?.grantedSpells;
+  for (const grant of Array.isArray(granted) ? granted : []) {
+    const { name, source, freeCasts } = (grant ?? {}) as { name?: unknown; source?: unknown; freeCasts?: unknown };
+    if (typeof name !== 'string' || typeof source !== 'string' || typeof freeCasts !== 'number') continue;
+    if (!out.some((entry) => entry.name === `${name} (${source})`)) add(`${name} (${source})`, Math.floor(freeCasts), 'none');
   }
   return out;
 }

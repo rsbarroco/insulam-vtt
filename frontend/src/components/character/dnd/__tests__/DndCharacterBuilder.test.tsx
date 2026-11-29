@@ -158,3 +158,47 @@ it('asks for the starting equipment and the spells, as steps of their own', asyn
   await userEvent.click(within(prepared).getByLabelText('Magic Missile'));
   expect(latest.spells.Wizard).toEqual({ cantrips: ['Fire Bolt'], spellbook: ['Magic Missile'], prepared: ['Magic Missile'] });
 });
+
+it('asks for the spells of Magic Initiate and of a Mystic Arcanum in the Spells step', async () => {
+  const base = catalogue(RULES_AS_WRITTEN);
+  const spell = (name: string, level: number, classes: string[]) => ({ name, level, classes, school: 'Evocation', ritual: false, concentration: false });
+  api.getDndRules.mockResolvedValue({
+    ...base,
+    backgrounds: [{ ...base.backgrounds[0], id: 'acolyte', name: 'Acolyte', feat: 'Magic Initiate (Cleric)' }],
+    feats: [...base.feats, { id: 'magic-initiate', name: 'Magic Initiate', category: 'Origin', prerequisite: null, description: '', benefits: [], repeatable: null, abilityPoints: null }],
+    classes: base.classes.map((entry) =>
+      entry.name === 'Wizard'
+        ? {
+            ...entry,
+            name: 'Warlock',
+            id: 'warlock',
+            spellcasting: {
+              cantrips: Array(20).fill(0), prepared: Array(20).fill(0), maxSpellLevel: Array(20).fill(5), spellbook: null, alwaysPrepared: [],
+              mysticArcanum: [{ level: 11, spellLevel: 6 }],
+            },
+          }
+        : entry
+    ),
+    spells: [spell('Sacred Flame', 0, ['Cleric']), spell('Guidance', 0, ['Cleric']), spell('Light', 0, ['Cleric']), spell('Bless', 1, ['Cleric']), spell('Circle of Death', 6, ['Warlock'])],
+  } satisfies DndRulesCatalogue);
+  render(<Harness />);
+  await userEvent.selectOptions(await screen.findByLabelText('Background'), 'Acolyte');
+  expect(latest.originFeat).toBe('Magic Initiate');
+  // The Acolyte's Magic Initiate is the Cleric's, whatever the class.
+  expect(screen.getByLabelText('Spell list')).toBeDisabled();
+  expect(screen.getByLabelText('Spell list')).toHaveValue('Cleric');
+  await userEvent.selectOptions(screen.getAllByLabelText('Spellcasting ability')[0], 'wis');
+  const cantrips = screen.getByRole('group', { name: 'Cleric cantrips (0 of 2)' });
+  await userEvent.click(within(cantrips).getByLabelText('Sacred Flame'));
+  await userEvent.click(within(cantrips).getByLabelText('Guidance'));
+  expect(within(screen.getByRole('group', { name: 'Cleric cantrips (2 of 2)' })).getByLabelText('Light')).toBeDisabled();
+  await userEvent.click(within(screen.getByRole('group', { name: 'Cleric level 1 spell (0 of 1)' })).getByLabelText('Bless'));
+  expect(latest.magicInitiate).toEqual([{ list: 'Cleric', ability: 'wis', cantrips: ['Sacred Flame', 'Guidance'], spell: 'Bless' }]);
+
+  await userEvent.selectOptions(screen.getByLabelText('Class'), 'Warlock');
+  expect(screen.queryByLabelText('Mystic Arcanum, level 6')).not.toBeInTheDocument();
+  await userEvent.clear(screen.getByLabelText('Level'));
+  await userEvent.type(screen.getByLabelText('Level'), '11');
+  await userEvent.selectOptions(screen.getByLabelText('Mystic Arcanum, level 6'), 'Circle of Death');
+  expect(latest.spells.Warlock.mysticArcanum).toEqual(['Circle of Death']);
+});

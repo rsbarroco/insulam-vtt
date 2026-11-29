@@ -19,7 +19,8 @@ import { invocationCantrips } from '../invocations';
 import { AFTER_ROLL_METAMAGIC, knowsMetamagic, METAMAGIC } from '../metamagic';
 import { defensiveTactic, huntersPrey } from '../ranger';
 import { elementalAffinity } from '../sorcery';
-import { speciesResistances } from '../species';
+import { speciesOf, speciesResistances } from '../species';
+import { speciesSpellsOf } from '../grantedSpells';
 import { findSpell } from '../spells';
 import { fiendishResilience, isPactWeapon, warlockHas } from '../warlock';
 
@@ -48,6 +49,24 @@ const READERS: Record<string, (sheet: Sheet, option: ChoiceOption) => void> = {
   fiendishLegacy: (sheet, option) => {
     const expected = { Abyssal: 'poison', Chthonic: 'necrotic', Infernal: 'fire' }[option.label];
     expect(speciesResistances(sheet)).toEqual([expected]);
+  },
+  // The lineage is read from the race, and gives the spells grantedSpells.ts writes.
+  elvenLineage: (sheet, option) => {
+    expect(speciesOf(sheet)?.choice).toBe(option.label);
+    expect(speciesSpellsOf('Elf', speciesOf(sheet)!.choice).map((spell) => spell.level)).toEqual([1, 3, 5]);
+  },
+  gnomishLineage: (sheet, option) => {
+    expect(speciesOf(sheet)?.choice).toBe(option.label);
+    expect(speciesSpellsOf('Gnome', speciesOf(sheet)!.choice).length).toBe(2);
+  },
+  // Nothing reads an order off the sheet: the build adds its cantrip or its training from the option itself.
+  divineOrder: (sheet, option) => {
+    expect(featureName((sheet.featuresAndTraits as Array<{ name: string }>)[0].name)).toBe(`Divine Order: ${option.label}`);
+    expect(option.label === 'Thaumaturge' ? option.cantrips : option.training).toEqual(option.label === 'Thaumaturge' ? 1 : { armor: 'Heavy armor', weapons: 'Martial weapons' });
+  },
+  primalOrder: (sheet, option) => {
+    expect(featureName((sheet.featuresAndTraits as Array<{ name: string }>)[0].name)).toBe(`Primal Order: ${option.label}`);
+    expect(option.label === 'Magician' ? option.cantrips : option.training).toEqual(option.label === 'Magician' ? 1 : { armor: 'Medium armor', weapons: 'Martial weapons' });
   },
   blessedStrikes: (sheet, option) => {
     expect(blessedStrikesOf(sheet)).toBe(option.label === 'Divine Strike' ? 'divineStrike' : 'potentSpellcasting');

@@ -43,10 +43,27 @@ export const CharacterChoicesSchema = z
             cantrips: z.array(name).max(10).optional(),
             prepared: z.array(name).max(30).optional(),
             spellbook: z.array(name).max(50).optional(),
+            mysticArcanum: z.array(name).max(4).optional(),
           })
           .strict()
       )
       .max(2)
       .optional(),
+    // For each Magic Initiate taken: its list, ability, two cantrips and level 1 spell (rules/dnd/grantedSpells.ts).
+    magicInitiate: z
+      .array(
+        z
+          .object({
+            list: z.enum(['Cleric', 'Druid', 'Wizard']),
+            ability: z.enum(['int', 'wis', 'cha']),
+            cantrips: z.array(name).max(2),
+            spell: name,
+          })
+          .strict()
+      )
+      .max(3)
+      .optional(),
+    // The ability the species' spells are cast with.
+    speciesSpellAbility: z.enum(['int', 'wis', 'cha']).optional(),
   })
   .strict();

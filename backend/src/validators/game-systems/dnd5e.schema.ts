@@ -293,6 +293,18 @@ const spellSchema = z.object({
 });
 
 /**
+ * A spell a feat, a species or a feature grants: Magic Initiate, an Elf's
+ * lineage, Mystic Arcanum.
+ */
+const grantedSpellSchema = z.object({
+  name: shortText.min(1),
+  source: shortText.min(1),
+  ability: shortText.optional(),
+  freeCasts: z.number().int().min(0).max(20).optional(),
+  noSlots: z.boolean().optional(),
+});
+
+/**
  * Spellcasting
  * Class and ability recommended but optional for flexibility
  */
@@ -315,6 +327,11 @@ const spellcastingSchema = z.object({
   cantrips: sheetList(shortText).optional(),
   slots: spellSlotsSchema.optional(),
   spells: sheetList(spellSchema).optional(),
+  // Spells a feat, the species or a feature grants (rules/dnd/grantedSpells.ts),
+  // each also listed above: where it comes from, the ability it is cast with
+  // when that is not the one above (the sheet has one), and how many times a
+  // Long Rest it is cast without a spell slot.
+  grantedSpells: sheetList(grantedSpellSchema).optional(),
 });
 
 /**

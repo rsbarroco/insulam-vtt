@@ -6,7 +6,8 @@
 // that gives one, and the option of each feature that offers several. It offers what the campaign's rules allow, as the server
 // lists them, and the server builds the sheet and has the last word.
 // The starting equipment and the spells come last: the weapons and spells
-// chosen are what the character's actions in combat are made of.
+// chosen are what the character's actions in combat are made of, with those
+// Magic Initiate, the species and Mystic Arcanum grant.
 // ============================================
 
 import { useEffect, useState } from 'react';
@@ -24,6 +25,13 @@ import Button from '@/components/ui/Button';
 import {
   ABILITIES,
   ABILITY_LABELS,
+  CASTING_ABILITIES,
+  MAGIC_INITIATE_LISTS,
+  arcanumOptions,
+  classSpells,
+  magicInitiatePick,
+  magicInitiates,
+  speciesSpells,
   SKILL_LABELS,
   STANDARD_ARRAY,
   backgroundAbilities,
@@ -46,6 +54,7 @@ import {
   type BuilderState,
   type DueChoice,
   type ImprovementState,
+  type MagicInitiateState,
   type Pick,
   type SpellAllowance,
   type SpellState,
@@ -265,6 +274,7 @@ export default function DndCharacterBuilder({
       backgroundPicks: ['', '', ''] as Pick[],
       backgroundEquipment: '',
       masteries: [],
+      magicInitiate: [],
     };
     const offered = originFeats(next, catalogue);
     onChange({ ...next, originFeat: offered.length === 1 ? offered[0].name : '', skills: [] });
@@ -288,6 +298,16 @@ export default function DndCharacterBuilder({
   const masteries = masteryCount(state, catalogue);
   const masterable = masteryWeapons(state, catalogue);
   const casters = spellAllowances(state, catalogue);
+  const initiates = magicInitiates(state, catalogue);
+  const fromSpecies = speciesSpells(state, catalogue);
+  const setInitiate = (index: number, patch: Partial<MagicInitiateState>) =>
+    set({
+      magicInitiate: initiates.map((_, at) =>
+        at === index
+          ? { ...magicInitiatePick(state, catalogue, at), ...patch }
+          : magicInitiatePick(state, catalogue, at)
+      ),
+    });
   const setSpells = (allowance: SpellAllowance, patch: Partial<SpellState>) =>
     set({
       spells: {
@@ -812,9 +832,108 @@ export default function DndCharacterBuilder({
       )}
 
       {/* ── Spells ── */}
-      {casters.length > 0 && (
+      {(casters.length > 0 || initiates.length > 0 || fromSpecies !== null) && (
         <fieldset className="space-y-3" disabled={disabled}>
           <legend className={LABEL}>Spells</legend>
+          {fromSpecies !== null && (
+            <div className="rounded-lg border border-ink/10 p-3 space-y-2">
+              <span className="block text-sm font-medium text-ink">{state.species} spells</span>
+              <AbilitySelect
+                id="dnd-species-spell-ability"
+                label="Spellcasting ability"
+                value={state.speciesSpellAbility}
+                among={CASTING_ABILITIES}
+                onChange={(value) => set({ speciesSpellAbility: value as '' | 'int' | 'wis' | 'cha' })}
+              />
+              <p className={HINT}>
+                {fromSpecies.length > 0
+                  ? `${fromSpecies
+                      .map((entry) =>
+                        entry.freeCasts === 0
+                          ? `${entry.spell} (cantrip)`
+                          : `${entry.spell} (${entry.freeCasts === 'proficiency' ? 'Proficiency Bonus times' : 'once'} a Long Rest without a slot)`
+                      )
+                      .join(', ')}. `
+                  : 'Choose the lineage above to see its spells. '}
+                The leveled ones come at character levels 3 and 5, where the species gives them.
+              </p>
+            </div>
+          )}
+          {initiates.map((slot, index) => {
+            const pick = magicInitiatePick(state, catalogue, index);
+            return (
+              <div key={index} className="rounded-lg border border-ink/10 p-3 space-y-3">
+                <span className="block text-sm font-medium text-ink">
+                  Magic Initiate{initiates.length > 1 ? ` ${index + 1}` : ''}
+                </span>
+                <div className="flex flex-wrap gap-3">
+                  <span className="flex items-center gap-2 text-sm text-ink">
+                    <span className="shrink-0" aria-hidden="true">
+                      Spell list
+                    </span>
+                    <select
+                      id={`dnd-initiate-${index}-list`}
+                      aria-label="Spell list"
+                      value={pick.list}
+                      disabled={slot.fixed !== null}
+                      onChange={(event) =>
+                        setInitiate(index, { list: event.target.value, cantrips: [], spell: '' })
+                      }
+                      className="input-cozy text-sm py-1 disabled:opacity-50"
+                    >
+                      <option value="">Choose…</option>
+                      {MAGIC_INITIATE_LISTS.filter(
+                        (list) =>
+                          list === pick.list ||
+                          !initiates.some(
+                            (_, other) =>
+                              other !== index &&
+                              magicInitiatePick(state, catalogue, other).list === list
+                          )
+                      ).map((list) => (
+                        <option key={list} value={list}>
+                          {list}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
+                  <AbilitySelect
+                    id={`dnd-initiate-${index}-ability`}
+                    label="Spellcasting ability"
+                    value={pick.ability}
+                    among={CASTING_ABILITIES}
+                    onChange={(value) =>
+                      setInitiate(index, { ability: value as MagicInitiateState['ability'] })
+                    }
+                  />
+                </div>
+                {pick.list && (
+                  <>
+                    <SpellChecklist
+                      title={`${pick.list} cantrips`}
+                      options={classSpells(catalogue, pick.list, 'cantrip')}
+                      picked={pick.cantrips}
+                      max={2}
+                      onChange={(cantrips) => setInitiate(index, { cantrips })}
+                    />
+                    <SpellChecklist
+                      title={`${pick.list} level 1 spell`}
+                      options={classSpells(catalogue, pick.list, 'spell', 1)}
+                      picked={pick.spell ? [pick.spell] : []}
+                      max={1}
+                      onChange={(picked) => setInitiate(index, { spell: picked[0] ?? '' })}
+                    />
+                  </>
+                )}
+                <p className={HINT}>
+                  {slot.fixed
+                    ? `${state.background} gives the ${slot.fixed} list. `
+                    : 'Taken again, it is another list. '}
+                  The level 1 spell is always prepared and cast once a Long Rest without a slot.
+                </p>
+              </div>
+            );
+          })}
           {casters.map((allowance) => {
             const options = spellOptions(state, catalogue, allowance);
             const picks = spellPicks(state, catalogue, allowance);
@@ -852,9 +971,39 @@ export default function DndCharacterBuilder({
                   max={allowance.prepared}
                   onChange={(prepared) => setSpells(allowance, { prepared })}
                 />
-                {allowance.alwaysPrepared.length > 0 && (
+                {(picks.mysticArcanum ?? []).map((name, index) => {
+                  const level = allowance.mysticArcanum[index];
+                  return (
+                    <div key={level}>
+                      <label htmlFor={`dnd-arcanum-${level}`} className="block text-sm font-medium text-ink">
+                        Mystic Arcanum, level {level}
+                      </label>
+                      <select
+                        id={`dnd-arcanum-${level}`}
+                        value={name}
+                        onChange={(event) =>
+                          setSpells(allowance, {
+                            mysticArcanum: (picks.mysticArcanum ?? []).map((other, at) =>
+                              at === index ? event.target.value : other
+                            ),
+                          })
+                        }
+                        className={FIELD}
+                      >
+                        <option value="">Choose…</option>
+                        {arcanumOptions(catalogue, allowance.class, level).map((spell) => (
+                          <option key={spell.name} value={spell.name}>
+                            {spell.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })}
+                {(allowance.alwaysPrepared.length > 0 || allowance.alwaysCantrips.length > 0) && (
                   <p className={HINT}>
-                    Always prepared, and not counted: {allowance.alwaysPrepared.join(', ')}.
+                    Always prepared, and not counted:{' '}
+                    {[...allowance.alwaysCantrips, ...allowance.alwaysPrepared].join(', ')}.
                   </p>
                 )}
               </div>
@@ -863,7 +1012,9 @@ export default function DndCharacterBuilder({
           <p className={HINT}>
             The numbers are the class table&apos;s at this level. The spells go on the sheet, where
             the prepared ones are offered in combat; a Wizard&apos;s spellbook holds two spells for
-            each level after the first, each of a level it had slots for when it learned it.
+            each level after the first, each of a level it had slots for when it learned it. A
+            spell cast once a Long Rest without a slot (Magic Initiate, the species, Mystic Arcanum)
+            is offered in combat on its own line, and the server counts its use.
           </p>
         </fieldset>
       )}

@@ -21,12 +21,23 @@
 //     3, 5, 9, 13 and 17. The document's tables lose those level headings,
 //     so they are written here.
 //
+//   • A Circle of the Land Druid's spells, of the land the player chose
+//     (featureChoices.ts), are always prepared from Druid level 3: the
+//     table's rows come at Druid levels 3, 5, 7 and 9, a heading the
+//     document's flattened table loses, so they are written here too. The
+//     land changes on a Long Rest; the sheet is where it is changed then.
+//   • A Warlock's Mystic Arcanum: one Warlock spell of level 6 at Warlock
+//     level 11, 7 at 13, 8 at 15 and 9 at 17 (the class table's "Mystic
+//     Arcanum (level 6 spell)"), chosen with the Warlock's spells and cast
+//     once a Long Rest without a slot (grantedSpells.ts).
+//   • A Divine Order's Thaumaturge and a Primal Order's Magician know one
+//     more cantrip of the class's list: the build passes it as an extra.
+//
+// The spells of feats and species (Magic Initiate, an Elf's lineage, a
+// Tiefling's legacy) are grantedSpells.ts's.
+//
 // Left to the sheet: spells a feature lets the player choose and keep
-// always prepared (Magical Discoveries, Spell Mastery, Signature Spells),
-// a Circle of the Land Druid's spells (which change with the land chosen on
-// each Long Rest), a Warlock's Mystic Arcanum, an extra cantrip of a Divine
-// Order or Primal Order, and the spells of feats and species (Magic
-// Initiate, an Elf's lineage).
+// always prepared (Magical Discoveries, Spell Mastery, Signature Spells).
 //
 // Under gestalt, each casting class chooses its own, by its own table.
 //
@@ -47,6 +58,10 @@ export interface ClassSpellcasting {
   spellbook: number[] | null;
   /** The spells features make always prepared, and the class level each comes at. */
   alwaysPrepared: Array<{ level: number; spell: string }>;
+  /** A Circle of the Land Druid's spells by land ("Arid"), and the Druid level each comes at; null for another class. */
+  landSpells: Record<string, Array<{ level: number; spell: string }>> | null;
+  /** A Warlock's Mystic Arcanum: the class level each comes at and the level of the spell; null for another class. */
+  mysticArcanum: Array<{ level: number; spellLevel: number }> | null;
 }
 
 const LEVELS = Array.from({ length: 20 }, (_, index) => index + 1);
@@ -108,6 +123,38 @@ function alwaysPreparedOf(name: ClassName): Array<{ level: number; spell: string
   return found;
 }
 
+/**
+ * The Circle of the Land Spells table, by land. The document flattens it to
+ * "Arid Land Druid Level Circle Spells Blur, Burning Hands, Fire Bolt Fireball
+ * Blight Wall of Stone Polar Land …", which loses the Druid Level column: its
+ * rows are levels 3, 5, 7 and 9.
+ */
+const LAND_LEVELS = [3, 5, 7, 9];
+function landSpellsOf(name: ClassName): Record<string, Array<{ level: number; spell: string }>> | null {
+  const feature = featuresUpTo(name, 20).find((entry) => entry.name === 'Circle of the Land Spells');
+  if (!feature) return null;
+  const text = feature.text.join(' ');
+  const out: Record<string, Array<{ level: number; spell: string }>> = {};
+  const headings = [...text.matchAll(/(\w+) Land Druid Level Circle Spells/g)];
+  headings.forEach((heading, index) => {
+    const table = text.slice(heading.index + heading[0].length, headings[index + 1]?.index ?? text.length);
+    out[heading[1]] = spellTableRows(table).flatMap((row, at) => row.map((spell) => ({ level: LAND_LEVELS[at] ?? 9, spell })));
+  });
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** The levels a class table gives a "Mystic Arcanum (level 6 spell)" at. */
+function mysticArcanumOf(name: ClassName): Array<{ level: number; spellLevel: number }> | null {
+  const found: Array<{ level: number; spellLevel: number }> = [];
+  (findClass(name)?.featuresByLevel ?? []).forEach((names, index) => {
+    for (const entry of names) {
+      const arcanum = /^Mystic Arcanum \(level (\d) spell\)$/.exec(entry);
+      if (arcanum) found.push({ level: index + 1, spellLevel: Number(arcanum[1]) });
+    }
+  });
+  return found.length > 0 ? found : null;
+}
+
 const CACHE = new Map<ClassName, ClassSpellcasting | null>();
 
 /** What a class's Spellcasting lets its character choose, level by level; null for a class that casts no spells. */
@@ -128,6 +175,8 @@ export function classSpellcasting(name: ClassName): ClassSpellcasting | null {
       maxSpellLevel,
       spellbook: name === 'Wizard' ? LEVELS.map((level) => 6 + 2 * (level - 1)) : null,
       alwaysPrepared: alwaysPreparedOf(name),
+      landSpells: landSpellsOf(name),
+      mysticArcanum: mysticArcanumOf(name),
     };
   }
   CACHE.set(name, result);
@@ -146,6 +195,18 @@ export function alwaysPreparedAt(name: ClassName, level: number): string[] {
   return [...new Set((classSpellcasting(name)?.alwaysPrepared ?? []).filter((entry) => entry.level <= level).map((entry) => entry.spell))];
 }
 
+/** The spells a Circle of the Land Druid has prepared for a land ("Arid") at a Druid level, cantrips among them. */
+export function landSpellsAt(land: string, level: number): Spell[] {
+  const table = classSpellcasting('Druid')?.landSpells ?? {};
+  const rows = Object.entries(table).find(([name]) => name.toLowerCase() === land.trim().toLowerCase())?.[1] ?? [];
+  return rows.filter((row) => row.level <= level).flatMap((row) => findSpell(row.spell) ?? []);
+}
+
+/** The levels of the Mystic Arcanum spells a Warlock has at a level: [6, 7] at 13. */
+export function mysticArcanumAt(level: number): number[] {
+  return (classSpellcasting('Warlock')?.mysticArcanum ?? []).filter((entry) => entry.level <= level).map((entry) => entry.spellLevel);
+}
+
 /** What one casting class chooses at a level: how many of each, and from what. */
 export interface SpellAllowance {
   class: ClassName;
@@ -154,19 +215,28 @@ export interface SpellAllowance {
   maxSpellLevel: number;
   spellbook: number | null;
   alwaysPrepared: string[];
+  /** A Warlock's Mystic Arcanum: one spell of each of these levels. */
+  mysticArcanum: number[];
 }
 
-export function spellAllowance(name: ClassName, level: number): SpellAllowance | null {
+/** What another feature adds to a class's choice: a Thaumaturge's extra cantrip, a Land Druid's prepared spells. */
+export interface AllowanceExtra {
+  cantrips?: number;
+  alwaysPrepared?: readonly string[];
+}
+
+export function spellAllowance(name: ClassName, level: number, extra: AllowanceExtra = {}): SpellAllowance | null {
   const casting = classSpellcasting(name);
   if (!casting) return null;
   const at = Math.max(1, Math.min(20, level)) - 1;
-  const always = alwaysPreparedAt(name, level);
+  const always = [...new Set([...alwaysPreparedAt(name, level), ...(extra.alwaysPrepared ?? [])])];
   const maxSpellLevel = casting.maxSpellLevel[at];
   // A count the list cannot fill is the list's size.
-  const cantrips = Math.min(casting.cantrips[at], classSpellList(name, 'cantrip').length);
+  const cantrips = Math.min(casting.cantrips[at] + (extra.cantrips ?? 0), classSpellList(name, 'cantrip').length);
   const pool = classSpellList(name, 'spell', maxSpellLevel).filter((spell) => !always.includes(spell.name)).length;
   const spellbook = casting.spellbook ? Math.min(casting.spellbook[at], pool) : null;
-  return { class: name, cantrips, prepared: Math.min(casting.prepared[at], spellbook ?? pool), maxSpellLevel, spellbook, alwaysPrepared: always };
+  const mysticArcanum = name === 'Warlock' ? mysticArcanumAt(level) : [];
+  return { class: name, cantrips, prepared: Math.min(casting.prepared[at], spellbook ?? pool), maxSpellLevel, spellbook, alwaysPrepared: always, mysticArcanum };
 }
 
 export interface SpellPicks {
@@ -175,6 +245,8 @@ export interface SpellPicks {
   prepared?: readonly string[];
   /** A Wizard's spellbook, the prepared spells among them. */
   spellbook?: readonly string[];
+  /** A Warlock's Mystic Arcanum: one spell of each level it has one of. */
+  mysticArcanum?: readonly string[];
 }
 
 /**
@@ -189,14 +261,19 @@ export function spellbookCeiling(level: number, spellLevel: number): number {
 }
 
 /** Everything wrong with the spells chosen for the casting classes of a character. */
-export function spellPicksRefusals(tracks: readonly ClassName[], level: number, picks: readonly SpellPicks[]): string[] {
+export function spellPicksRefusals(
+  tracks: readonly ClassName[],
+  level: number,
+  picks: readonly SpellPicks[],
+  extras: Partial<Record<ClassName, AllowanceExtra>> = {}
+): string[] {
   const errors: string[] = [];
   for (const pick of picks) {
     if (!tracks.includes(pick.class)) errors.push(`${pick.class} is not one of this character's classes`);
     else if (!classSpellcasting(pick.class)) errors.push(`${pick.class} has no spells to choose`);
   }
   for (const name of tracks) {
-    const allowance = spellAllowance(name, level);
+    const allowance = spellAllowance(name, level, extras[name]);
     if (!allowance) continue;
     const entries = picks.filter((pick) => pick.class === name);
     if (entries.length !== 1) {
@@ -245,6 +322,17 @@ export function spellPicksRefusals(tracks: readonly ClassName[], level: number, 
       if ((pick.spellbook ?? []).length > 0) errors.push(`${name} keeps no spellbook`);
       check(pick.prepared, 'prepared spells', allowance.prepared, leveled);
     }
+    // Mystic Arcanum: one Warlock spell of each level the table gives, cast without a slot.
+    if (allowance.mysticArcanum.length === 0) {
+      if ((pick.mysticArcanum ?? []).length > 0) errors.push(`${name} has no Mystic Arcanum at level ${level}`);
+      continue;
+    }
+    const before = errors.length;
+    const arcana = check(pick.mysticArcanum, 'Mystic Arcanum spells', allowance.mysticArcanum.length, (spell) => onList(spell));
+    const levels = arcana.map((spell) => spell.level).sort((a, b) => a - b);
+    if (errors.length === before && levels.join() !== allowance.mysticArcanum.join()) {
+      errors.push(`Mystic Arcanum at level ${level} is one Warlock spell of each level: ${allowance.mysticArcanum.join(', ')}`);
+    }
   }
   return errors;
 }
@@ -271,7 +359,12 @@ const sheetSpell = (spell: Spell, prepared: boolean): SheetSpell => ({
  * those not prepared marked so. A spell two classes both have is listed once,
  * prepared if either prepares it.
  */
-export function sheetSpellsOf(tracks: readonly ClassName[], level: number, picks: readonly SpellPicks[]): { cantrips: string[]; spells: SheetSpell[] } {
+export function sheetSpellsOf(
+  tracks: readonly ClassName[],
+  level: number,
+  picks: readonly SpellPicks[],
+  extras: Partial<Record<ClassName, AllowanceExtra & { alwaysCantrips?: readonly string[] }>> = {}
+): { cantrips: string[]; spells: SheetSpell[] } {
   const cantrips: string[] = [];
   const spells = new Map<string, SheetSpell>();
   const add = (spell: Spell | null, prepared: boolean) => {
@@ -281,7 +374,11 @@ export function sheetSpellsOf(tracks: readonly ClassName[], level: number, picks
   };
   for (const name of tracks) {
     if (!classSpellcasting(name)) continue;
-    for (const spell of alwaysPreparedAt(name, level)) add(findSpell(spell), true);
+    for (const spell of [...alwaysPreparedAt(name, level), ...(extras[name]?.alwaysPrepared ?? [])]) add(findSpell(spell), true);
+    for (const written of extras[name]?.alwaysCantrips ?? []) {
+      const spell = findSpell(written);
+      if (spell && !cantrips.includes(spell.name)) cantrips.push(spell.name);
+    }
     const pick = picks.find((entry) => entry.class === name);
     for (const written of pick?.cantrips ?? []) {
       const spell = findSpell(written);
@@ -290,6 +387,8 @@ export function sheetSpellsOf(tracks: readonly ClassName[], level: number, picks
     const prepared = new Set((pick?.prepared ?? []).map((written) => findSpell(written)?.id));
     for (const written of pick?.spellbook ?? []) add(findSpell(written), prepared.has(findSpell(written)?.id));
     for (const written of pick?.prepared ?? []) add(findSpell(written), true);
+    // Mystic Arcanum is listed for combat to read; grantedSpells.ts says it is cast without a slot.
+    for (const written of pick?.mysticArcanum ?? []) add(findSpell(written), true);
   }
   return { cantrips, spells: [...spells.values()].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)) };
 }

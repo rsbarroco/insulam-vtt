@@ -14,11 +14,15 @@ import {
   dueChoices,
   dueImprovements,
   featsFor,
+  grantedNames,
   initialState,
+  magicInitiatePick,
+  magicInitiates,
   masteryWeapons,
   missing,
   originFeats,
   skillChoices,
+  speciesSpells,
   spellAllowances,
   spellOptions,
   spellPicks,
@@ -222,7 +226,7 @@ describe('the starting equipment and the spells', () => {
 
   it('counts each casting class’s picks by its table, of the levels it has slots for', () => {
     const [wizard] = spellAllowances(chosen({ level: 1 }), casting());
-    expect(wizard).toEqual({ class: 'Wizard', cantrips: 2, prepared: 2, maxSpellLevel: 1, spellbook: 3, alwaysPrepared: [] });
+    expect(wizard).toEqual({ class: 'Wizard', cantrips: 2, prepared: 2, maxSpellLevel: 1, spellbook: 3, alwaysPrepared: [], alwaysCantrips: [], mysticArcanum: [] });
     const at3 = spellAllowances(chosen({ level: 3 }), casting())[0];
     expect(at3.alwaysPrepared).toEqual(['Shield']);
     // At level 3: level 2 spells, and not Shield, which a feature prepares.
@@ -256,5 +260,119 @@ describe('the starting equipment and the spells', () => {
     ]);
     // A catalogue without equipment or spells asks for neither.
     expect(toChoices('Brann', chosen(), catalogue())).not.toHaveProperty('spells');
+  });
+});
+
+describe('the spells features and the species grant', () => {
+  const spell = (name: string, level: number, classes: string[]) => ({ name, level, classes, school: 'Evocation', ritual: false, concentration: false });
+  const casting = (cantrips: number) => ({
+    cantrips: Array(20).fill(cantrips), prepared: Array(20).fill(2), maxSpellLevel: Array(20).fill(1), spellbook: null, alwaysPrepared: [],
+  });
+  const granting = (rules = RULES_AS_WRITTEN): DndRulesCatalogue => {
+    const base = catalogue(rules);
+    return {
+      ...base,
+      species: [
+        ...base.species,
+        {
+          id: 'elf', name: 'Elf', creatureType: 'Humanoid', size: 'Medium', speedFeet: 30, traits: [],
+          spellsByLineage: {
+            '': [],
+            'High Elf': [
+              { level: 1, spell: 'Light', source: 'Elven Lineage', freeCasts: 0 },
+              { level: 3, spell: 'Shield', source: 'Elven Lineage', freeCasts: 1 },
+            ],
+          },
+        },
+      ],
+      backgrounds: [...base.backgrounds, { ...base.backgrounds[0], id: 'acolyte', name: 'Acolyte', feat: 'Magic Initiate (Cleric)' }],
+      feats: [...base.feats, feat('Magic Initiate', 'Origin')],
+      classes: [
+        { ...cls('Cleric', ['history'], 1, [4]), coreTraits: { 'Weapon Proficiencies': 'Simple weapons' }, weaponMastery: Array(20).fill(1), spellcasting: casting(1) },
+        { ...cls('Druid', ['nature'], 1, [4]), spellcasting: { ...casting(1), landSpells: { Arid: [{ level: 3, spell: 'Fire Bolt' }, { level: 3, spell: 'Burning Hands' }, { level: 5, spell: 'Fireball' }] } } },
+        { ...cls('Warlock', ['arcana'], 1, [4]), spellcasting: { ...casting(2), mysticArcanum: [{ level: 11, spellLevel: 6 }, { level: 13, spellLevel: 7 }] } },
+      ],
+      featureChoices: [
+        { id: 'elvenLineage', title: 'Elven Lineage', species: 'Elf', level: 1, counts: Array(20).fill(1), writes: 'race', asked: true, options: [{ label: 'High Elf', name: 'Elf (High Elf)' }] },
+        {
+          id: 'divineOrder', title: 'Divine Order', class: 'Cleric', level: 1, counts: Array(20).fill(1), writes: 'renames', asked: true,
+          options: [
+            { label: 'Protector', name: 'Divine Order: Protector (Cleric 1)', training: { armor: 'Heavy armor', weapons: 'Martial weapons' } },
+            { label: 'Thaumaturge', name: 'Divine Order: Thaumaturge (Cleric 1)', cantrips: 1 },
+          ],
+        },
+        { id: 'landType', title: 'Circle of the Land: land', class: 'Druid', level: 3, counts: Array.from({ length: 20 }, (_, at) => (at >= 2 ? 1 : 0)), writes: 'renames', asked: true, options: [{ label: 'Arid', name: 'Circle of the Land Spells: Arid (Druid 3)' }] },
+      ],
+      spells: [
+        spell('Light', 0, ['Cleric', 'Wizard']), spell('Sacred Flame', 0, ['Cleric']), spell('Guidance', 0, ['Cleric', 'Druid']), spell('Fire Bolt', 0, ['Wizard']),
+        spell('Bless', 1, ['Cleric']), spell('Shield', 1, ['Wizard']), spell('Burning Hands', 1, ['Wizard']), spell('Cure Wounds', 1, ['Cleric', 'Druid']),
+        spell('Circle of Death', 6, ['Warlock']), spell('Eyebite', 6, ['Warlock']), spell('Finger of Death', 7, ['Warlock']),
+      ],
+    };
+  };
+  const cleric = (patch: Partial<BuilderState> = {}): BuilderState => ({
+    ...initialState(), species: 'Elf', background: 'Acolyte', classA: 'Cleric', level: 1, backgroundPicks: ['str', 'dex', ''],
+    originFeat: 'Magic Initiate', skills: ['history'], ...patch,
+  });
+
+  it('adds a Thaumaturge’s cantrip, and a Protector’s Martial weapons to what Weapon Mastery can take', () => {
+    expect(spellAllowances(cleric(), granting())[0].cantrips).toBe(1);
+    expect(spellAllowances(cleric({ featureChoices: { divineOrder: ['Thaumaturge'] } }), granting())[0].cantrips).toBe(2);
+    const kit = (state: BuilderState) => ({ ...state, classEquipment: 'A', backgroundEquipment: 'A' });
+    const withKit = (): DndRulesCatalogue => {
+      const base = granting();
+      return {
+        ...base,
+        classes: base.classes.map((entry) => (entry.name === 'Cleric' ? { ...entry, startingEquipment: [{ option: 'A', gold: 0, text: 'Longsword', items: [{ name: 'Longsword', quantity: 1, weapon: 'Longsword' }] }] } : entry)),
+        backgrounds: base.backgrounds.map((entry) => ({ ...entry, startingEquipment: [{ option: 'A', gold: 0, text: '', items: [] }] })),
+      };
+    };
+    expect(masteryWeapons(kit(cleric()), withKit())).toEqual([]);
+    expect(masteryWeapons(kit(cleric({ featureChoices: { divineOrder: ['Protector'] } })), withKit())).toEqual(['Longsword']);
+  });
+
+  it('prepares a Land Druid’s spells of its land by its level', () => {
+    const druid = (level: number) => cleric({ classA: 'Druid', level, featureChoices: { landType: ['Arid'] } });
+    expect(spellAllowances(druid(3), granting())[0]).toMatchObject({ alwaysCantrips: ['Fire Bolt'], alwaysPrepared: ['Burning Hands'] });
+    expect(spellAllowances(druid(5), granting())[0].alwaysPrepared).toEqual(['Burning Hands', 'Fireball']);
+    expect(spellAllowances(cleric({ classA: 'Druid', level: 3 }), granting())[0].alwaysPrepared).toEqual([]);
+  });
+
+  it('asks a Magic Initiate for its list, ability and spells; a background’s names the list', () => {
+    expect(magicInitiates(cleric(), granting())).toEqual([{ fixed: 'Cleric' }]);
+    expect(magicInitiates(cleric({ originFeat: 'Alert' }), granting())).toEqual([]);
+    expect(magicInitiates(cleric(), granting({ ...RULES_AS_WRITTEN, freeOriginFeat: true }))).toEqual([{ fixed: null }]);
+    const state = cleric({ magicInitiate: [{ list: '', ability: 'wis', cantrips: ['Sacred Flame', 'Fire Bolt', 'Guidance'], spell: 'Bless' }] });
+    // The list is the background's; a cantrip of another list is dropped, and two are kept.
+    expect(magicInitiatePick(state, granting(), 0)).toEqual({ list: 'Cleric', ability: 'wis', cantrips: ['Sacred Flame', 'Guidance'], spell: 'Bless' });
+    expect(toChoices('Odo', state, granting()).magicInitiate).toEqual([{ list: 'Cleric', ability: 'wis', cantrips: ['Sacred Flame', 'Guidance'], spell: 'Bless' }]);
+    expect(missing('Odo', cleric(), granting())).toContain('the spells of Magic Initiate');
+    // What it grants is not offered to the class again.
+    expect(spellOptions(state, granting(), spellAllowances(state, granting())[0]).cantrips.map((entry) => entry.name)).toEqual(['Light']);
+  });
+
+  it('lists the species’ spells by the lineage and the level, and asks their ability', () => {
+    expect(speciesSpells(cleric(), granting())).toEqual([]);
+    const elf = cleric({ featureChoices: { elvenLineage: ['High Elf'] } });
+    expect(speciesSpells(elf, granting())!.map((entry) => entry.spell)).toEqual(['Light']);
+    expect(speciesSpells({ ...elf, level: 3 }, granting())!.map((entry) => entry.spell)).toEqual(['Light', 'Shield']);
+    expect(speciesSpells(cleric({ species: 'Dwarf' }), granting())).toBeNull();
+    expect(missing('Odo', elf, granting())).toContain('the ability of the Elf\'s spells');
+    expect(grantedNames(elf, granting())).toEqual([]);
+    expect(grantedNames({ ...elf, speciesSpellAbility: 'int' }, granting())).toEqual(['Light']);
+    expect(toChoices('Odo', { ...elf, speciesSpellAbility: 'int' }, granting()).speciesSpellAbility).toBe('int');
+    expect(toChoices('Odo', { ...elf, species: 'Dwarf', speciesSpellAbility: 'int' }, granting())).not.toHaveProperty('speciesSpellAbility');
+  });
+
+  it('asks a Warlock for a Mystic Arcanum of each level it has, and sends them', () => {
+    const warlock = (level: number, mysticArcanum: string[] = []) =>
+      cleric({ classA: 'Warlock', level, spells: { Warlock: { cantrips: [], prepared: [], spellbook: [], mysticArcanum } } });
+    const allowance = (level: number) => spellAllowances(warlock(level), granting())[0];
+    expect(allowance(10).mysticArcanum).toEqual([]);
+    expect(allowance(13).mysticArcanum).toEqual([6, 7]);
+    expect(spellPicks(warlock(10, ['Eyebite']), granting(), allowance(10))).not.toHaveProperty('mysticArcanum');
+    expect(spellPicks(warlock(13, ['Finger of Death', 'Bless']), granting(), allowance(13)).mysticArcanum).toEqual(['', 'Finger of Death']);
+    expect(missing('Vol', warlock(13, ['Finger of Death']), granting())).toContain('a level 6 Mystic Arcanum spell');
+    expect(toChoices('Vol', warlock(13, ['Eyebite', 'Finger of Death']), granting()).spells?.[0].mysticArcanum).toEqual(['Eyebite', 'Finger of Death']);
   });
 });

@@ -100,6 +100,10 @@ export interface BuilderState {
   masteries: string[];
   /** By casting class, the spells picked. */
   spells: Record<string, SpellState>;
+  /** One for each Magic Initiate taken, in the order taken. */
+  magicInitiate: MagicInitiateState[];
+  /** The ability the species' spells are cast with, '' for none yet. */
+  speciesSpellAbility: '' | CastingAbility;
 }
 
 export interface SpellState {
@@ -107,7 +111,23 @@ export interface SpellState {
   prepared: string[];
   /** A Wizard's spellbook. */
   spellbook: string[];
+  /** A Warlock's Mystic Arcanum, one spell of each level it has; only for a Warlock that has one. */
+  mysticArcanum?: string[];
 }
+
+export type CastingAbility = 'int' | 'wis' | 'cha';
+export const CASTING_ABILITIES: readonly CastingAbility[] = ['int', 'wis', 'cha'];
+
+/** A Magic Initiate's picks: '' for what is not chosen yet. */
+export interface MagicInitiateState {
+  list: string;
+  ability: '' | CastingAbility;
+  cantrips: string[];
+  spell: string;
+}
+
+export const MAGIC_INITIATE = 'Magic Initiate';
+export const MAGIC_INITIATE_LISTS = ['Cleric', 'Druid', 'Wizard'];
 
 export function initialState(): BuilderState {
   return {
@@ -127,6 +147,8 @@ export function initialState(): BuilderState {
     backgroundEquipment: '',
     masteries: [],
     spells: {},
+    magicInitiate: [],
+    speciesSpellAbility: '',
   };
 }
 
@@ -356,9 +378,25 @@ export function toChoices(
               cantrips: picks.cantrips,
               prepared: picks.prepared,
               ...(allowance.spellbook !== null ? { spellbook: picks.spellbook } : {}),
+              ...(picks.mysticArcanum
+                ? { mysticArcanum: picks.mysticArcanum.filter(Boolean) }
+                : {}),
             };
           }),
         }
+      : {}),
+    ...(magicInitiates(state, catalogue).length > 0
+      ? {
+          magicInitiate: magicInitiates(state, catalogue).flatMap((_, index) => {
+            const pick = magicInitiatePick(state, catalogue, index);
+            return pick.list && pick.ability
+              ? [{ list: pick.list, ability: pick.ability, cantrips: pick.cantrips, spell: pick.spell }]
+              : [];
+          }),
+        }
+      : {}),
+    ...(state.speciesSpellAbility && speciesSpells(state, catalogue) !== null
+      ? { speciesSpellAbility: state.speciesSpellAbility }
       : {}),
   };
 }
@@ -408,7 +446,17 @@ export function missing(name: string, state: BuilderState, catalogue: DndRulesCa
     if (allowance.spellbook !== null)
       short(picks.spellbook.length, allowance.spellbook, 'spells in the spellbook');
     short(picks.prepared.length, allowance.prepared, 'prepared spells');
+    (picks.mysticArcanum ?? []).forEach((name, index) => {
+      if (!name) out.push(`a level ${allowance.mysticArcanum[index]} Mystic Arcanum spell`);
+    });
   }
+  magicInitiates(state, catalogue).forEach((_, index) => {
+    const pick = magicInitiatePick(state, catalogue, index);
+    if (!pick.list || !pick.ability || pick.cantrips.length !== 2 || !pick.spell)
+      out.push('the spells of Magic Initiate');
+  });
+  if (speciesSpells(state, catalogue) !== null && !state.speciesSpellAbility)
+    out.push(`the ability of the ${state.species}'s spells`);
   return out;
 }
 
@@ -449,9 +497,10 @@ export function masteryCount(state: BuilderState, catalogue: DndRulesCatalogue):
  */
 export function masteryWeapons(state: BuilderState, catalogue: DndRulesCatalogue): string[] {
   const classes = classesOf(state, catalogue);
-  const proficiencies = classes
-    .map((entry) => entry.coreTraits['Weapon Proficiencies'] ?? '')
-    .join('; ');
+  const proficiencies = [
+    ...classes.map((entry) => entry.coreTraits['Weapon Proficiencies'] ?? ''),
+    ...takenOptions(state, catalogue).flatMap((option) => option.training?.weapons ?? []),
+  ].join('; ');
   const masters = classes.filter((entry) => (entry.weaponMastery?.[state.level - 1] ?? 0) > 0);
   return carriedWeapons(state, catalogue).filter((name) => {
     const weapon = findSrdWeapon(name);
@@ -470,6 +519,31 @@ export interface SpellAllowance {
   maxSpellLevel: number;
   spellbook: number | null;
   alwaysPrepared: string[];
+  /** Cantrips a feature has prepared, not counted: a Land Druid's. */
+  alwaysCantrips: string[];
+  /** A Warlock's Mystic Arcanum: one spell of each of these levels. */
+  mysticArcanum: number[];
+}
+
+/** The options of features the character has taken, as the form has them. */
+export function takenOptions(state: BuilderState, catalogue: DndRulesCatalogue): DndFeatureOption[] {
+  return dueChoices(state, catalogue).flatMap((due) =>
+    choicePicks(state, due).flatMap(
+      (label) => due.choice.options.find((option) => option.label === label) ?? []
+    )
+  );
+}
+
+/** A Circle of the Land Druid's spells of the land chosen, by the level it has reached. */
+function landSpells(state: BuilderState, catalogue: DndRulesCatalogue, entry: DndClassSummary) {
+  const land = state.featureChoices.landType?.[0];
+  const rows = (land && entry.spellcasting?.landSpells?.[land]) || [];
+  const names = rows.filter((row) => row.level <= state.level).map((row) => row.spell);
+  const level = (name: string) => catalogue.spells?.find((spell) => spell.name === name)?.level ?? 1;
+  return {
+    cantrips: names.filter((name) => level(name) === 0),
+    spells: names.filter((name) => level(name) > 0),
+  };
 }
 
 /** The class's cantrips (level 0) or its spells of levels 1 to `maxLevel`. */
@@ -495,11 +569,23 @@ export function spellAllowances(
   return classesOf(state, catalogue).flatMap((entry) => {
     const casting = entry.spellcasting;
     if (!casting) return [];
+    const land = landSpells(state, catalogue, entry);
     const alwaysPrepared = [
-      ...new Set(
-        casting.alwaysPrepared.filter((one) => one.level <= state.level).map((one) => one.spell)
-      ),
+      ...new Set([
+        ...casting.alwaysPrepared.filter((one) => one.level <= state.level).map((one) => one.spell),
+        ...land.spells,
+      ]),
     ];
+    // A Thaumaturge's or a Magician's extra cantrip, from the option of its own class.
+    const extraCantrips = dueChoices(state, catalogue)
+      .filter((due) => due.choice.class === entry.name)
+      .flatMap((due) => choicePicks(state, due))
+      .reduce((sum, label) => {
+        const option = catalogue.featureChoices
+          ?.find((choice) => choice.class === entry.name && choice.options.some((one) => one.label === label))
+          ?.options.find((one) => one.label === label);
+        return sum + (option?.cantrips ?? 0);
+      }, 0);
     const maxSpellLevel = casting.maxSpellLevel[at] ?? 0;
     const pool = classSpells(catalogue, entry.name, 'spell', maxSpellLevel).filter(
       (spell) => !alwaysPrepared.includes(spell.name)
@@ -509,16 +595,91 @@ export function spellAllowances(
       {
         class: entry.name,
         cantrips: Math.min(
-          casting.cantrips[at] ?? 0,
+          (casting.cantrips[at] ?? 0) + extraCantrips,
           classSpells(catalogue, entry.name, 'cantrip').length
         ),
         prepared: Math.min(casting.prepared[at] ?? 0, spellbook ?? pool),
         maxSpellLevel,
         spellbook,
         alwaysPrepared,
+        alwaysCantrips: land.cantrips,
+        mysticArcanum: (casting.mysticArcanum ?? [])
+          .filter((one) => one.level <= state.level)
+          .map((one) => one.spellLevel),
       },
     ];
   });
+}
+
+// ── Spells a feat or the species grants ─────────────────────────────────
+
+/** The spells the species gives at the character's level, with the lineage chosen. */
+export function speciesSpells(state: BuilderState, catalogue: DndRulesCatalogue) {
+  const species = catalogue.species.find((entry) => entry.name === state.species);
+  if (!species?.spellsByLineage) return null;
+  const lineage =
+    dueChoices(state, catalogue).find((due) => due.choice.species === species.name)?.choice.id ?? '';
+  const chosen = (lineage && state.featureChoices[lineage]?.[0]) || '';
+  return (species.spellsByLineage[chosen] ?? species.spellsByLineage[''] ?? []).filter(
+    (entry) => entry.level <= state.level
+  );
+}
+
+/**
+ * Each Magic Initiate the character takes, in order: the origin feat's and
+ * those of levels. A background's names its list ("Magic Initiate
+ * (Cleric)"), unless the campaign frees the origin feat.
+ */
+export function magicInitiates(
+  state: BuilderState,
+  catalogue: DndRulesCatalogue
+): Array<{ fixed: string | null }> {
+  const background = catalogue.backgrounds.find((entry) => entry.name === state.background);
+  const named = /\((\w+)\)\s*$/.exec(background?.feat ?? '')?.[1];
+  const fixed =
+    !catalogue.characterRules.freeOriginFeat && named && MAGIC_INITIATE_LISTS.includes(named)
+      ? named
+      : null;
+  const fromLevels = dueImprovements(state, catalogue).filter(
+    (gain) => state.improvements[improvementKey(gain)]?.feat === MAGIC_INITIATE
+  );
+  return [
+    ...(state.originFeat === MAGIC_INITIATE ? [{ fixed }] : []),
+    ...fromLevels.map(() => ({ fixed: null })),
+  ];
+}
+
+/** A Magic Initiate's picks as the form has them, its list set when the background fixes it. */
+export function magicInitiatePick(
+  state: BuilderState,
+  catalogue: DndRulesCatalogue,
+  index: number
+): MagicInitiateState {
+  const slot = magicInitiates(state, catalogue)[index];
+  const picked = state.magicInitiate[index] ?? { list: '', ability: '', cantrips: [], spell: '' };
+  const list = slot?.fixed ?? picked.list;
+  const on = (name: string, cantrip: boolean) =>
+    classSpells(catalogue, list, cantrip ? 'cantrip' : 'spell', 1).some(
+      (spell) => spell.name === name
+    );
+  return {
+    list,
+    ability: picked.ability,
+    cantrips: picked.cantrips.filter((name) => on(name, true)).slice(0, 2),
+    spell: on(picked.spell, false) ? picked.spell : '',
+  };
+}
+
+/** The spells granted by Magic Initiate and the species, which no class chooses again. */
+export function grantedNames(state: BuilderState, catalogue: DndRulesCatalogue): string[] {
+  const fromInitiate = magicInitiates(state, catalogue).flatMap((_, index) => {
+    const pick = magicInitiatePick(state, catalogue, index);
+    return [...pick.cantrips, ...(pick.spell ? [pick.spell] : [])];
+  });
+  const fromSpecies = state.speciesSpellAbility
+    ? (speciesSpells(state, catalogue) ?? []).map((entry) => entry.spell)
+    : [];
+  return [...fromInitiate, ...fromSpecies];
 }
 
 /**
@@ -531,9 +692,12 @@ export function spellOptions(
   catalogue: DndRulesCatalogue,
   allowance: SpellAllowance
 ): { cantrips: DndSpellSummary[]; spells: DndSpellSummary[]; prepared: DndSpellSummary[] } {
-  const cantrips = classSpells(catalogue, allowance.class, 'cantrip');
+  const granted = grantedNames(state, catalogue);
+  const cantrips = classSpells(catalogue, allowance.class, 'cantrip').filter(
+    (spell) => !granted.includes(spell.name)
+  );
   const spells = classSpells(catalogue, allowance.class, 'spell', allowance.maxSpellLevel).filter(
-    (spell) => !allowance.alwaysPrepared.includes(spell.name)
+    (spell) => !allowance.alwaysPrepared.includes(spell.name) && !granted.includes(spell.name)
   );
   const book = state.spells[allowance.class]?.spellbook ?? [];
   const prepared =
@@ -558,5 +722,24 @@ export function spellPicks(
         ? []
         : keep(picked.spellbook, options.spells, allowance.spellbook),
     prepared: keep(picked.prepared, options.prepared, allowance.prepared),
+    ...(allowance.mysticArcanum.length > 0
+      ? {
+          mysticArcanum: allowance.mysticArcanum.map((level) => {
+            const name = (picked.mysticArcanum ?? []).find((one) =>
+              arcanumOptions(catalogue, allowance.class, level).some((spell) => spell.name === one)
+            );
+            return name ?? '';
+          }),
+        }
+      : {}),
   };
+}
+
+/** The spells a Mystic Arcanum of one level can be: the Warlock's of exactly that level. */
+export function arcanumOptions(
+  catalogue: DndRulesCatalogue,
+  name: string,
+  level: number
+): DndSpellSummary[] {
+  return classSpells(catalogue, name, 'spell', level).filter((spell) => spell.level === level);
 }

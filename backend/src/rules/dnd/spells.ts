@@ -22,6 +22,7 @@ import {
   type CombatAction,
   type DamageComponent,
 } from './actions';
+import { resourcesOf } from './resources';
 
 export interface Spell {
   /** The name in lower case with hyphens: "fire-bolt". */
@@ -236,24 +237,94 @@ export function actionFromSpell(spell: Spell, caster: Caster, slotLevel: number 
   return action;
 }
 
+const proficiencyOf = (data: SheetSpellcasting | null | undefined) =>
+  typeof data?.proficiencyBonus === 'number' ? data.proficiencyBonus : 2 + Math.floor((Math.max(1, data?.level ?? 1) - 1) / 4);
+
 /** The spellcasting ability modifier a sheet implies: its spell attack bonus less its Proficiency Bonus. */
 function castingModifier(data: SheetSpellcasting | null | undefined): number {
-  const attack = data?.spellcasting?.spellAttackBonus ?? 0;
-  const proficiency = typeof data?.proficiencyBonus === 'number' ? data.proficiencyBonus : 2 + Math.floor((Math.max(1, data?.level ?? 1) - 1) / 4);
-  return attack - proficiency;
+  return (data?.spellcasting?.spellAttackBonus ?? 0) - proficiencyOf(data);
+}
+
+/** A spell a feat, a species or a feature grants, as the sheet keeps it (grantedSpells.ts). */
+export interface SheetGrantedSpell {
+  name: string;
+  source: string;
+  ability?: string;
+  freeCasts?: number;
+  noSlots?: boolean;
 }
 
 /** The part of a D&D 5e sheet that spells are cast from. */
 export interface SheetSpellcasting {
   level?: number;
   proficiencyBonus?: number;
+  stats?: Partial<Record<string, { score?: number; modifier?: number } | undefined>>;
   spellcasting?: {
     spellSaveDC?: number;
     spellAttackBonus?: number;
     cantrips?: readonly string[];
     spells?: ReadonlyArray<{ name: string; level: number; prepared?: boolean }>;
     slots?: Partial<Record<string, { total?: number; expended?: number } | undefined>> | null;
+    grantedSpells?: readonly SheetGrantedSpell[];
   } | null;
+}
+
+/** The spells a sheet says a feat, its species or a feature grants. */
+export function grantedSpellsOf(data: SheetSpellcasting | null | undefined): SheetGrantedSpell[] {
+  const list = data?.spellcasting?.grantedSpells;
+  return Array.isArray(list) ? list.filter((entry) => typeof entry?.name === 'string' && typeof entry.source === 'string') : [];
+}
+
+/** The name a granted spell's cast without a slot is listed and counted under: "Misty Step (Elven Lineage)". */
+export const freeCastName = (grant: Pick<SheetGrantedSpell, 'name' | 'source'>) => `${grant.name} (${grant.source})`;
+
+const grantOf = (data: SheetSpellcasting | null | undefined, spell: Spell) =>
+  grantedSpellsOf(data).find((entry) => findSpell(entry.name)?.id === spell.id) ?? null;
+
+/**
+ * The numbers a sheet casts a spell with: the sheet's own, or, for a spell
+ * granted with an ability of its own (Magic Initiate's Wisdom on an
+ * Intelligence sheet), the Proficiency Bonus and that ability's modifier.
+ * Null when the sheet has neither.
+ */
+function casterFor(data: SheetSpellcasting | null | undefined, spell: Spell): Caster | null {
+  const casting = data?.spellcasting;
+  const ability = grantOf(data, spell)?.ability?.trim().toLowerCase();
+  const stat = ability ? data?.stats?.[ability] : undefined;
+  if (stat && (typeof stat.modifier === 'number' || typeof stat.score === 'number')) {
+    const modifier = typeof stat.modifier === 'number' ? stat.modifier : Math.floor(((stat.score ?? 10) - 10) / 2);
+    const proficiency = proficiencyOf(data);
+    return { spellAttackBonus: proficiency + modifier, spellSaveDC: 8 + proficiency + modifier, level: data?.level, abilityModifier: modifier };
+  }
+  if (!casting || typeof casting.spellAttackBonus !== 'number' || typeof casting.spellSaveDC !== 'number') return null;
+  return { spellAttackBonus: casting.spellAttackBonus, spellSaveDC: casting.spellSaveDC, level: data?.level, abilityModifier: castingModifier(data) };
+}
+
+/** The spell save DC a sheet casts a spell with: its own, or a granted spell's ability's. */
+export function spellSaveDCFor(data: SheetSpellcasting | null | undefined, name: string): number | null {
+  const spell = findSpell(name);
+  return spell ? (casterFor(data, spell)?.spellSaveDC ?? null) : null;
+}
+
+/** How many casts without a slot a granted spell has left until a Long Rest, of how many. */
+export function freeCastsLeft(data: SheetSpellcasting | null | undefined, resource: string): { max: number; left: number } | null {
+  const found = resourcesOf(data as Record<string, unknown>).find((entry) => entry.name === resource);
+  return found ? { max: found.max, left: found.max - found.used } : null;
+}
+
+/**
+ * A sheet's granted spell cast without a slot, when it has a use left: the
+ * level it is cast at, and the use, by name ("Hellish Rebuke (Fiendish
+ * Legacy)"). Null for a spell it has no such cast of.
+ */
+export function freeCastOf(data: SheetSpellcasting | null | undefined, name: string): { level: number; resource: string } | null {
+  const spell = findSpell(name);
+  const grant = spell ? grantOf(data, spell) : null;
+  if (!spell || !grant || !grant.freeCasts || spell.level === 0) return null;
+  const listed = (data?.spellcasting?.spells ?? []).some((entry) => entry.prepared !== false && findSpell(entry.name)?.id === spell.id);
+  if (!listed) return null;
+  const resource = freeCastName(grant);
+  return (freeCastsLeft(data, resource)?.left ?? 0) > 0 ? { level: spell.level, resource } : null;
 }
 
 /**
@@ -264,8 +335,7 @@ export interface SheetSpellcasting {
  */
 export function spellActionsFromSheet(data: SheetSpellcasting | null | undefined): CombatAction[] {
   const casting = data?.spellcasting;
-  if (!casting || typeof casting.spellAttackBonus !== 'number' || typeof casting.spellSaveDC !== 'number') return [];
-  const caster: Caster = { spellAttackBonus: casting.spellAttackBonus, spellSaveDC: casting.spellSaveDC, level: data?.level, abilityModifier: castingModifier(data) };
+  if (!casting) return [];
   const names = [
     ...(casting.cantrips ?? []),
     ...(casting.spells ?? []).filter((entry) => entry.prepared !== false).map((entry) => entry.name),
@@ -276,8 +346,21 @@ export function spellActionsFromSheet(data: SheetSpellcasting | null | undefined
     const spell = findSpell(name);
     if (!spell || seen.has(spell.id)) continue;
     seen.add(spell.id);
+    const caster = casterFor(data, spell);
+    // Mystic Arcanum is cast without a slot only: its one way is listed below.
+    if (!caster || grantOf(data, spell)?.noSlots) continue;
     const action = actionFromSpell(spell, caster);
     if (action) actions.push(action);
+  }
+  // A granted spell's cast without a slot, once a Long Rest (or as many as the grant says), listed apart: one the
+  // sheet still lists among its spells.
+  for (const grant of grantedSpellsOf(data)) {
+    const spell = findSpell(grant.name);
+    const caster = spell ? casterFor(data, spell) : null;
+    if (!spell || !caster || !seen.has(spell.id) || spell.level === 0 || !grant.freeCasts || grant.freeCasts < 1) continue;
+    const action = actionFromSpell(spell, caster);
+    const resource = freeCastName(grant);
+    if (action) actions.push({ ...action, name: resource, freeCast: { resource } });
   }
   return actions;
 }
@@ -316,9 +399,15 @@ export function castWithSlot(
 ): { action: CombatAction; slotLevel: number | null } | { error: string } {
   const cast = action.spell;
   const spell = cast ? findSpell(cast.id) : null;
-  const casting = data?.spellcasting;
-  if (!spell || !casting || typeof casting.spellAttackBonus !== 'number' || typeof casting.spellSaveDC !== 'number') {
+  const caster = spell ? casterFor(data, spell) : null;
+  if (!spell || !caster) {
     return slotLevel === undefined ? { action, slotLevel: null } : { error: `${action.name} is not a spell, and takes no spell slot` };
+  }
+  // A granted spell's cast without a slot: at its own level, while a use is left.
+  if (action.freeCast) {
+    if (slotLevel !== undefined && slotLevel !== spell.level) return { error: `${action.name} is cast without a spell slot, at level ${spell.level}` };
+    if ((freeCastsLeft(data, action.freeCast.resource)?.left ?? 0) <= 0) return { error: `No use of ${action.name} left until a Long Rest` };
+    return { action, slotLevel: null };
   }
   if (spell.level === 0) {
     return slotLevel === undefined || slotLevel === 0 ? { action, slotLevel: null } : { error: `${spell.name} is a cantrip, and takes no spell slot` };
@@ -326,7 +415,6 @@ export function castWithSlot(
   const level = slotLevel ?? spell.level;
   if (level < spell.level) return { error: `${spell.name} needs a spell slot of level ${spell.level} or higher` };
   if (!slotsLeft(data)[level]) return { error: `No level ${level} spell slot left to cast ${spell.name}` };
-  const caster: Caster = { spellAttackBonus: casting.spellAttackBonus, spellSaveDC: casting.spellSaveDC, level: data?.level, abilityModifier: castingModifier(data) };
   return { action: actionFromSpell(spell, caster, level) ?? action, slotLevel: level };
 }
 

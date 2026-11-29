@@ -15,9 +15,11 @@
 // `__tests__/featureChoices.test.ts` holds every name here against the
 // function that reads it, so a reader and this table cannot drift apart.
 //
-// Only what a reader looks for is here. A choice the server does nothing with
-// (an Elf's lineage, a Divine Order, the weapons of Weapon Mastery) stays the
-// sheet's to carry.
+// Only what a reader or the build uses is here: an Elf's or a Gnome's lineage
+// gives its spells (grantedSpells.ts), a Divine Order or a Primal Order its
+// extra cantrip or its training (`cantrips` and `training` on the option).
+// A choice the server does nothing with (the weapons of Weapon Mastery)
+// stays the sheet's to carry.
 //
 // Pure.
 // ============================================
@@ -43,6 +45,10 @@ export interface ChoiceOption {
   minLevel?: number;
   /** The group of another option of the same choice that must be taken with it. */
   needs?: string;
+  /** Cantrips of the class's list it adds to those the class table gives: a Thaumaturge's one. */
+  cantrips?: number;
+  /** Training it adds to the classes' Core Traits, as they word it: a Protector's "Martial weapons". */
+  training?: { armor?: string; weapons?: string };
 }
 
 export interface FeatureChoice {
@@ -207,6 +213,27 @@ function metamagic(): FeatureChoice {
   };
 }
 
+/** What a species trait's own options choose, written after the species as the sheet's `race`: "Gnome (Forest Gnome)". */
+function speciesTraitChoice(id: string, species: string, trait: string): FeatureChoice {
+  const options = findSpecies(species)?.traits.find((entry) => entry.name === trait)?.options ?? [];
+  return {
+    id,
+    title: trait,
+    species,
+    level: 1,
+    counts: from(1),
+    writes: 'race',
+    asked: true,
+    options: options.map((option) => ({ label: option.name, name: `${species} (${option.name})`, text: [option.text] })),
+  };
+}
+
+/** A Divine Order or a Primal Order: what each option adds, besides its name. */
+function order(id: string, name: ClassName, feature: string, extras: Record<string, Pick<ChoiceOption, 'cantrips' | 'training'>>): FeatureChoice {
+  const choice = oneOf(id, name, 1, feature, Object.keys(extras));
+  return { ...choice, options: choice.options.map((option) => ({ ...option, ...extras[option.label] })) };
+}
+
 /** What a species chooses, written after it as the sheet's `race`: "Dragonborn (Red)". */
 function speciesChoice(id: string, species: string, title: string, table: string, key: 'dragon' | 'name'): FeatureChoice {
   const rows = (findSpecies(species)?.tables?.[table] ?? []) as Array<Record<string, string | undefined>>;
@@ -233,7 +260,17 @@ const IRRESISTIBLE_OFFENSE = 'Boon of Irresistible Offense';
 export const FEATURE_CHOICES: readonly FeatureChoice[] = [
   speciesChoice('draconicAncestry', 'Dragonborn', 'Draconic Ancestry', 'Draconic Ancestors', 'dragon'),
   speciesChoice('fiendishLegacy', 'Tiefling', 'Fiendish Legacy', 'Fiendish Legacies', 'name'),
+  speciesChoice('elvenLineage', 'Elf', 'Elven Lineage', 'Elven Lineages', 'name'),
+  speciesTraitChoice('gnomishLineage', 'Gnome', 'Gnomish Lineage'),
+  order('divineOrder', 'Cleric', 'Divine Order', {
+    Protector: { training: { armor: 'Heavy armor', weapons: 'Martial weapons' } },
+    Thaumaturge: { cantrips: 1 },
+  }),
   oneOf('blessedStrikes', 'Cleric', 7, 'Blessed Strikes', ['Divine Strike', 'Potent Spellcasting']),
+  order('primalOrder', 'Druid', 'Primal Order', {
+    Magician: { cantrips: 1 },
+    Warden: { training: { armor: 'Medium armor', weapons: 'Martial weapons' } },
+  }),
   { ...oneOf('landType', 'Druid', 3, 'Circle of the Land Spells', ['Arid', 'Polar', 'Temperate', 'Tropical']), title: 'Circle of the Land: land' },
   oneOf('elementalFury', 'Druid', 7, 'Elemental Fury', ['Potent Spellcasting', 'Primal Strike']),
   fightingStyle('fightingStyleFighter', 'Fighter', 1, 'Fighting Style'),
@@ -277,6 +314,8 @@ export function choiceCatalogue(): Array<Omit<FeatureChoice, 'options'> & { opti
       ...(option.repeatable ? { repeatable: true } : {}),
       ...(option.minLevel ? { minLevel: option.minLevel } : {}),
       ...(option.needs ? { needs: option.needs } : {}),
+      ...(option.cantrips ? { cantrips: option.cantrips } : {}),
+      ...(option.training ? { training: option.training } : {}),
     })),
   }));
 }
@@ -298,6 +337,8 @@ export function choiceCount(choice: FeatureChoice, who: Chooser): number {
 
 export interface AppliedChoices {
   errors: string[];
+  /** The options taken, with the choice each is of. */
+  taken: Array<{ choice: FeatureChoice; option: ChoiceOption }>;
   /** The sheet's `race`, when the species made a choice. */
   race: string | null;
   /** The new name of a class feature, by `class:feature` in lower case; of a feat, by `feat:name`. */
@@ -316,7 +357,7 @@ export const renameKey = (source: string, feature: string) => `${plain(source)}:
  * sheet names it. A pick the character cannot make is an error.
  */
 export function applyChoices(who: Chooser, picks: Readonly<Record<string, readonly string[]>>): AppliedChoices {
-  const out: AppliedChoices = { errors: [], race: null, renamed: new Map(), added: [] };
+  const out: AppliedChoices = { errors: [], taken: [], race: null, renamed: new Map(), added: [] };
   const written = new Set<string>();
   for (const id of Object.keys(picks)) {
     const choice = findChoice(id);
@@ -344,6 +385,7 @@ export function applyChoices(who: Chooser, picks: Readonly<Record<string, readon
       if (option.needs && !taken.some((other) => other.group === option.needs)) out.errors.push(`${option.label} needs ${option.needs}`);
       if (written.has(plain(option.name))) out.errors.push(`${option.label} is chosen twice`);
       written.add(plain(option.name));
+      out.taken.push({ choice, option });
       if (choice.writes === 'race') out.race = option.name;
       else if (choice.writes === 'renames') out.renamed.set(renameKey(choice.class ?? 'feat', choice.feature ?? choice.title), option.name);
       else out.added.push({ name: option.name, description: option.text.join('\n\n') });
