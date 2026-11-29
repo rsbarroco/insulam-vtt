@@ -10,7 +10,7 @@
 // view; MapView decides which of the two is on screen.
 // ============================================
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -167,7 +167,12 @@ export function attackMenuPlacement(
   return { left, top, maxHeight: Math.max(0, view.height - margin - top) };
 }
 
-export default function TacticalMapCanvas() {
+interface TacticalMapCanvasProps {
+  /** The switch to the other view, shown as the toolbar's last control. */
+  viewSwitch?: ReactNode;
+}
+
+export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps = {}) {
   const { currentMap, setCurrentMap, userRole, campaign } = useCampaign();
   const { socket } = useWebSocket();
   const { user } = useAuth();
@@ -996,122 +1001,132 @@ export default function TacticalMapCanvas() {
         onContextMenu={(event) => event.preventDefault()}
       />
 
-      <div className="absolute top-4 left-4 glass-panel p-2 flex items-center gap-1 bg-parchment/90 backdrop-blur-xs">
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={RotateCcw}
-          iconOnly
-          aria-label="Turn the view left"
-          title="Turn the view left (Q)"
-          onClick={() => setRotation((current) => turnCamera(current, -1))}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={RotateCw}
-          iconOnly
-          aria-label="Turn the view right"
-          title="Turn the view right (E)"
-          onClick={() => setRotation((current) => turnCamera(current, 1))}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={Maximize}
-          iconOnly
-          aria-label="Fit the map to the screen"
-          title="Fit the map to the screen"
-          onClick={fit}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={Grid3x3}
-          iconOnly
-          aria-label={showGrid ? 'Hide the grid' : 'Show the grid'}
-          aria-pressed={showGrid}
-          title={showGrid ? 'Hide the grid' : 'Show the grid'}
-          onClick={() => setShowGrid((current) => !current)}
-        />
-      </div>
-
-      {isDM && (
-        <div
-          className="absolute top-16 left-4 glass-panel p-2 flex items-center gap-1 bg-parchment/90 backdrop-blur-xs"
-          role="group"
-          aria-label="Tile heights"
-        >
-          {BRUSHES.map(({ mode, icon, label }) => (
-            <Button
-              key={mode}
-              variant={brush.mode === mode ? 'secondary' : 'ghost'}
-              size="sm"
-              icon={icon}
-              iconOnly
-              aria-label={label}
-              aria-pressed={brush.mode === mode}
-              title={label}
-              onClick={() => brush.setMode(brush.mode === mode ? null : mode)}
-            />
-          ))}
-          <label className="flex items-center gap-1 text-sm text-ink">
-            <span className="sr-only">Height the level brush sets</span>
-            <input
-              type="number"
-              min={0}
-              max={MAX_TILE_HEIGHT}
-              value={brush.level}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                if (Number.isFinite(value))
-                  brush.setLevel(Math.max(0, Math.min(MAX_TILE_HEIGHT, Math.round(value))));
-              }}
-              className="input-cozy w-16 text-sm py-1"
-              title="Height the level brush sets"
-            />
-          </label>
+      {/* The toolbar and the DM's height tools, one under the other: either
+          wraps on a narrow screen and pushes the next one down. */}
+      <div className="absolute top-4 left-4 right-4 flex flex-col items-start gap-2 pointer-events-none">
+        <div className="glass-panel p-2 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
           <Button
             variant="ghost"
             size="sm"
-            icon={Undo2}
+            icon={RotateCcw}
             iconOnly
-            aria-label="Undo height edit"
-            title="Undo height edit (Ctrl+Z)"
-            disabled={!brush.canUndo}
-            onClick={brush.undo}
+            aria-label="Turn the view left"
+            title="Turn the view left (Q)"
+            onClick={() => setRotation((current) => turnCamera(current, -1))}
           />
           <Button
             variant="ghost"
             size="sm"
-            icon={Eraser}
+            icon={RotateCw}
             iconOnly
-            aria-label="Flatten the whole map"
-            title="Flatten the whole map"
-            disabled={tallest === 0}
-            onClick={brush.flattenAll}
+            aria-label="Turn the view right"
+            title="Turn the view right (E)"
+            onClick={() => setRotation((current) => turnCamera(current, 1))}
           />
-          <label
-            className="flex items-center gap-1 text-sm text-ink"
-            title="A rise this tall or taller between neighbouring squares is a wall nobody can climb"
-          >
-            <span>Cliff</span>
-            <select
-              aria-label="Cliff height: a rise nobody can climb"
-              value={brush.cliff}
-              onChange={(event) => brush.setCliff(Number(event.target.value))}
-              className="input-cozy text-sm py-1"
-            >
-              <option value={0}>Off</option>
-              {CLIFF_STEPS.map((steps) => (
-                <option key={steps} value={steps}>
-                  {(steps * (currentMap?.feetPerSquare ?? 5)) / 2} ft
-                </option>
-              ))}
-            </select>
-          </label>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={Maximize}
+            iconOnly
+            aria-label="Fit the map to the screen"
+            title="Fit the map to the screen"
+            onClick={fit}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={Grid3x3}
+            iconOnly
+            aria-label={showGrid ? 'Hide the grid' : 'Show the grid'}
+            aria-pressed={showGrid}
+            title={showGrid ? 'Hide the grid' : 'Show the grid'}
+            onClick={() => setShowGrid((current) => !current)}
+          />
+          {viewSwitch && (
+            <>
+              <div className="w-px h-6 bg-moss-green/20" aria-hidden="true" />
+              {viewSwitch}
+            </>
+          )}
         </div>
-      )}
+
+        {isDM && (
+          <div
+            className="glass-panel p-2 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto"
+            role="group"
+            aria-label="Tile heights"
+          >
+            {BRUSHES.map(({ mode, icon, label }) => (
+              <Button
+                key={mode}
+                variant={brush.mode === mode ? 'secondary' : 'ghost'}
+                size="sm"
+                icon={icon}
+                iconOnly
+                aria-label={label}
+                aria-pressed={brush.mode === mode}
+                title={label}
+                onClick={() => brush.setMode(brush.mode === mode ? null : mode)}
+              />
+            ))}
+            <label className="flex items-center gap-1 text-sm text-ink">
+              <span className="sr-only">Height the level brush sets</span>
+              <input
+                type="number"
+                min={0}
+                max={MAX_TILE_HEIGHT}
+                value={brush.level}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  if (Number.isFinite(value))
+                    brush.setLevel(Math.max(0, Math.min(MAX_TILE_HEIGHT, Math.round(value))));
+                }}
+                className="input-cozy w-16 text-sm py-1"
+                title="Height the level brush sets"
+              />
+            </label>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={Undo2}
+              iconOnly
+              aria-label="Undo height edit"
+              title="Undo height edit (Ctrl+Z)"
+              disabled={!brush.canUndo}
+              onClick={brush.undo}
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={Eraser}
+              iconOnly
+              aria-label="Flatten the whole map"
+              title="Flatten the whole map"
+              disabled={tallest === 0}
+              onClick={brush.flattenAll}
+            />
+            <label
+              className="flex items-center gap-1 text-sm text-ink"
+              title="A rise this tall or taller between neighbouring squares is a wall nobody can climb"
+            >
+              <span>Cliff</span>
+              <select
+                aria-label="Cliff height: a rise nobody can climb"
+                value={brush.cliff}
+                onChange={(event) => brush.setCliff(Number(event.target.value))}
+                className="input-cozy text-sm py-1"
+              >
+                <option value={0}>Off</option>
+                {CLIFF_STEPS.map((steps) => (
+                  <option key={steps} value={steps}>
+                    {(steps * (currentMap?.feetPerSquare ?? 5)) / 2} ft
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+      </div>
 
       {hoverCell && (
         <div className="absolute bottom-4 left-4 glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs text-sm text-ink">

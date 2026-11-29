@@ -32,7 +32,7 @@ import { canAct, DODGING, effectiveSpeed, RAGING, readConditions, saveModifiers,
 import { rollDie, savingThrow } from '../../rules/dnd/d20';
 import { leavesReachOf, sideOf } from '../../rules/dnd/opportunity';
 import { resolveFall, withFeatherFall, withSlowFall } from '../../rules/dnd/falling';
-import { longRest, spendHitDie } from '../../rules/dnd/rests';
+import { longRest, spendHitDie, tokenLongRest } from '../../rules/dnd/rests';
 import { bardicDie, classLevel, POINT_RESOURCES, rageDamage, resourcesOf, restoreResources, secondWindBonus, spendResource, type ResourceName } from '../../rules/dnd/resources';
 import { canWrestle, proficiencyBonusForChallenge, pushedTo, unarmedActions } from '../../rules/dnd/unarmed';
 import { challengeNumber } from '../../rules/dnd/monsters';
@@ -626,6 +626,54 @@ async function spendDailyUse(io: Server, campaignId: string, mapId: string, toke
   if (!updated) return false;
   await bestEffort('map after a use a day', () => broadcastMapData(io, campaignId, updated as unknown as Parameters<typeof broadcastMapData>[2]));
   return true;
+}
+
+/**
+ * A Long Rest for tokens with no character sheet on a map (one, or all of
+ * them): Hit Points back to their maximum, Temporary Hit Points ended, the
+ * stat block's uses a day given back, and its Recharge and Legendary marks
+ * cleared. Kept as a combat action the DM can undo.
+ */
+async function longRestTokens(io: Server, campaignId: string, mapId: string, tokenId: string | null): Promise<{ summary: string } | { refusal: string }> {
+  const undo = await prepareUndo(campaignId, mapId, []);
+  const rested: Array<{ id: string; name: string; regained: string[] }> = [];
+  let refusal: string | null = null;
+  const updated = await withMapsLocked([mapId], async (tx) => {
+    const fresh = await tx.map.findUnique({ where: { id: mapId } });
+    if (!fresh) return null;
+    const list = readTokens(fresh.tokens);
+    const named = tokenId ? list.find((t) => t.id === tokenId) : undefined;
+    if (tokenId && !named) refusal = 'That token is not on the map on screen';
+    else if (named?.characterId) refusal = `${named.name} has a character sheet: give its character the Long Rest`;
+    const chosen = tokenId ? (named && !named.characterId ? [named] : []) : list.filter((t) => !t.characterId);
+    if (refusal) return null;
+    if (chosen.length === 0) {
+      refusal = 'No creature on this map is without a character sheet';
+      return null;
+    }
+    for (const token of chosen) {
+      const after = tokenLongRest(token, DAILY_USES);
+      if (token.hp) token.hp = after.hp;
+      token.metadata = after.metadata;
+      rested.push({ id: token.id, name: token.name, regained: after.regained });
+    }
+    return tx.map.update({ where: { id: mapId }, data: { tokens: toJson(list) } });
+  });
+  if (refusal || !updated) return { refusal: refusal ?? 'The map is gone' };
+  const ids = new Set(rested.map((entry) => entry.id));
+  const combat = getCombatState(campaignId);
+  if (combat.marks.some((mark) => (mark.kind === 'recharge' || mark.kind === 'legendary') && ids.has(mark.attackerId))) {
+    combat.marks = combat.marks.filter((mark) => !((mark.kind === 'recharge' || mark.kind === 'legendary') && ids.has(mark.attackerId)));
+    setCombatState(campaignId, combat);
+  }
+  const gains = (entry: { regained: string[] }) => (entry.regained.length > 0 ? entry.regained.join(', ') : 'nothing to regain');
+  const summary = tokenId
+    ? `${rested[0].name} finishes a Long Rest: ${gains(rested[0])}`
+    : `The creatures on the map finish a Long Rest: ${rested.map((entry) => `${entry.name} (${gains(entry)})`).join('; ')}`;
+  commitUndo(campaignId, undo, summary);
+  await bestEffort('map after a Long Rest', () => broadcastMapData(io, campaignId, updated as unknown as Parameters<typeof broadcastMapData>[2]));
+  await resendInitiativeState(io, campaignId);
+  return { summary };
 }
 
 /** Why a stat block's action with uses a day cannot be taken now (none left today), or null. */
@@ -4560,7 +4608,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.REST — A D&D 5e character of the campaign rests. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends.
+   * COMBAT.REST — A D&D 5e character of the campaign rests. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends. A `long` rest with `tokenId` instead of `characterId` is a stat-block creature's (a token with no character sheet on the current map), and with `allTokens: true` every such token's on that map: Hit Points back to the maximum, Temporary Hit Points ended, the uses a day in `metadata.dailyUses` given back and its Recharge and Legendary marks cleared; the DM only, undone with `combat.undo`.
    */
   socket.on('combat.rest', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -4570,9 +4618,19 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!withinCeiling(socket, 'combat.rest', ack)) return;
       const parsed = CombatRestSchema.safeParse(data);
       if (!parsed.success) return refuseRequest(socket, ack, parsed.error.issues[0]?.message ?? 'Invalid request');
-      const { characterId, kind, recover, restore } = parsed.data;
+      const { characterId: named, tokenId, allTokens, kind, recover, restore } = parsed.data;
       const isDM = socket.role === 'DM';
       if (kind === 'long' && !isDM) return refuseRequest(socket, ack, 'A Long Rest is the DM’s to give');
+      // A stat-block creature's token, or all of them on the map on screen.
+      if (tokenId || allTokens) {
+        const map = await currentMap(campaignId);
+        if (!map) return refuseRequest(socket, ack, 'Combat is resolved for D&D campaigns, on the map on screen');
+        const done = await longRestTokens(io, campaignId, map.id, tokenId ?? null);
+        if ('refusal' in done) return refuseRequest(socket, ack, done.refusal);
+        ack?.({ ok: true, summary: done.summary });
+        return;
+      }
+      const characterId = named!;
 
       // Rolled and written under the row lock, so two dice spent at once are two dice.
       const rested = await prisma.$transaction(async (tx) => {
@@ -5430,7 +5488,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.UNDO — The DM undoes the last combat action the server resolved (an attack, a save, a heal, a fall or a class feature; five are kept): the Hit Points and conditions of the map's tokens, the sheets of the characters it touched and the combat state go back to what they were before it. Its roll stays in the dice log. The DM only.
+   * COMBAT.UNDO — The DM undoes the last combat action the server resolved (an attack, a save, a heal, a fall, a class feature or a Long Rest of creatures; five are kept): the Hit Points, conditions and uses a day (`metadata.dailyUses`) of the map's tokens, the sheets of the characters it touched and the combat state go back to what they were before it. Its roll stays in the dice log. The DM only.
    */
   socket.on('combat.undo', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);

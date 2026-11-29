@@ -118,10 +118,14 @@ export const CombatCheckSchema = z
   })
   .refine((check) => !(check.hide && check.dc !== undefined), { message: 'The Hide action has its own DC' });
 
-/** `combat.rest`: a character rests. `short` spends one Hit Point Die, `shortFinish` ends a Short Rest; `long` is the DM's to give. `magicalCunning` is a Warlock's rite that regains Pact Magic slots. */
+/** `combat.rest`: a character rests. `short` spends one Hit Point Die, `shortFinish` ends a Short Rest; `long` is the DM's to give. `magicalCunning` is a Warlock's rite that regains Pact Magic slots. A `long` rest may instead name a token with no character (`tokenId`), or every such token on the current map (`allTokens`). */
 export const CombatRestSchema = z
   .object({
-    characterId: z.string().uuid('A character is named by its id'),
+    characterId: z.string().uuid('A character is named by its id').optional(),
+    /** With `long`: a token with no character sheet (a stat-block creature) on the current map. */
+    tokenId: tokenId.optional(),
+    /** With `long`: every token with no character sheet on the current map. */
+    allTokens: z.literal(true).optional(),
     kind: z.enum(['short', 'shortFinish', 'long', 'magicalCunning']),
     /** With `shortFinish`: a Wizard's Arcane Recovery or a Land Druid's Natural Recovery, the levels of the slots it recovers (one entry per slot). */
     recover: z.array(z.number().int().min(1).max(9)).min(1).max(20).optional(),
@@ -130,7 +134,11 @@ export const CombatRestSchema = z
   })
   .strict()
   .refine((rest) => rest.recover === undefined || rest.kind === 'shortFinish', { message: 'Arcane Recovery is used as a Short Rest ends' })
-  .refine((rest) => rest.restore === undefined || rest.kind === 'shortFinish', { message: 'Sorcerous Restoration is used as a Short Rest ends' });
+  .refine((rest) => rest.restore === undefined || rest.kind === 'shortFinish', { message: 'Sorcerous Restoration is used as a Short Rest ends' })
+  .refine((rest) => [rest.characterId, rest.tokenId, rest.allTokens].filter((given) => given !== undefined).length === 1, {
+    message: 'A rest names one character, one token, or all the creatures on the map',
+  })
+  .refine((rest) => rest.characterId !== undefined || rest.kind === 'long', { message: 'A token without a character takes only a Long Rest' });
 
 const LAY_ON_HANDS_CURE = z.enum(['Poisoned', 'Blinded', 'Charmed', 'Deafened', 'Frightened', 'Paralyzed', 'Stunned']);
 

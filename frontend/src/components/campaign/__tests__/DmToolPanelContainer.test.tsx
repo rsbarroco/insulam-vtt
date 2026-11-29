@@ -141,3 +141,42 @@ describe('moving the DM tool panels', () => {
     expect(stack.style.maxHeight.replace(/\s+/g, '')).toMatch(/^max\(6rem,(calc\()?100%-(3\.5rem-8rem|11\.5rem)\)?\)$/);
   });
 });
+
+// On a narrow screen the map's toolbar wraps and reaches the corner the
+// stack starts in, and the stack covered its second row.
+describe('the DM tool panels and the map toolbar', () => {
+  function renderUnder(toolbarBox: DOMRect) {
+    const mapBox = box(0, 100, 360, 500);
+    function Map() {
+      const ref = useRef<HTMLDivElement>(null);
+      const bar = useRef<HTMLDivElement>(null);
+      return (
+        <div ref={ref} data-testid="map">
+          <div ref={bar} data-testid="toolbar" />
+          <DmToolPanelContainer containerRef={ref} below={bar}><p>Lights</p></DmToolPanelContainer>
+        </div>
+      );
+    }
+    const origin = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.dataset.testid === 'map') return mapBox;
+      if (this.dataset.testid === 'toolbar') return toolbarBox;
+      return box(0, 0, 200, 300);
+    };
+    try {
+      render(<Map />);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = origin;
+    }
+    return screen.getByTestId('map').lastElementChild as HTMLElement;
+  }
+
+  it('starts under a toolbar that reaches its corner', () => {
+    // Two rows, 16 to 116 pixels down the map, across to 344 of 360.
+    expect(renderUnder(box(16, 116, 328, 100)).style.top).toBe('124px');
+  });
+
+  it('keeps its corner beside a toolbar that ends short of it', () => {
+    expect(renderUnder(box(16, 116, 100, 50)).style.top).toBe('3.5rem');
+  });
+});
