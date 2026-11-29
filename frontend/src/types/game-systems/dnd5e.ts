@@ -330,6 +330,10 @@ export interface DnD5eCharacterData extends SheetChrome {
   exhaustionLevel?: number;
   hitDice?: DnD5eHitDice[];
   deathSaves?: DnD5eDeathSaves;
+  /** Uses the server spent of features with uses: { "Second Wind": 1 }. */
+  featureUses?: Record<string, number>;
+  /** Spell slots created with Font of Magic, by level: { "2": 1 }. */
+  createdSlots?: Record<string, number>;
   attacks?: DnD5eAttack[];
   currency?: DnD5eCurrency;
   inventory?: DnD5eInventoryItem[];

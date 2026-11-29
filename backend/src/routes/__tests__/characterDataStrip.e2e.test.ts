@@ -147,3 +147,19 @@ describe('Call of Cthulhu custom skill names', () => {
     ]);
   });
 });
+
+it('keeps the uses the server counts when the sheet is saved from the editor', async () => {
+  const created = await agent
+    .post('/api/characters')
+    .send({ name: 'Keep My Uses', gameSystem: 'DND_5E', data: blank() });
+  expect(created.status).toBe(201);
+  const id: string = created.body.character.id;
+
+  const res = await agent
+    .put(`/api/characters/${id}`)
+    .send({ data: { ...blank(), featureUses: { 'Second Wind': 1, Rage: 2 }, createdSlots: { '2': 1 } } });
+  expect(res.status).toBe(200);
+
+  const stored = await prisma.character.findUniqueOrThrow({ where: { id } });
+  expect(stored.data).toMatchObject({ featureUses: { 'Second Wind': 1, Rage: 2 }, createdSlots: { '2': 1 } });
+});
