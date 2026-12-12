@@ -100,6 +100,8 @@ export interface CheckRequest {
   reliable?: boolean;
   /** A failed check one d20 of which is rolled again, the new roll standing (Heroic Inspiration): the roll as first made, and what rolls it again. */
   rerolled?: { roll: D20Roll; label: string };
+  /** What a spell added to the roll, already in `bonus`, for the summary: "Guidance +3". */
+  note?: string;
 }
 
 export interface CheckResult {
@@ -141,7 +143,7 @@ export function resolveCheck(request: CheckRequest, roll: RollDie = rollDie): Ch
     total: rolled.total,
     success,
     reasons,
-    summary: `${request.name} ${request.label} check: ${verdict}${again}`,
+    summary: `${request.name} ${request.label} check: ${verdict}${request.note ? ` (${request.note})` : ''}${again}`,
   };
 }
 

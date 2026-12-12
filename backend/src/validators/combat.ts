@@ -229,7 +229,11 @@ export const CombatConcentrateSchema = z
   .strict()
   .refine((value) => (value.spell === undefined) !== (value.end === undefined), { message: 'Give a spell to concentrate on, or end' });
 
-/** `combat.heal`: a caster casts one of its healing spells on a creature, at a slot level; or, with `shares`, divides Preserve Life's Hit Points among creatures. */
+/**
+ * `combat.heal`: a caster casts one of its healing spells on a creature, at a slot level; or, with `shares`, divides
+ * Preserve Life's Hit Points among creatures; or, with `targetIds`, casts a spell that helps the creatures it chooses
+ * (Bless, Shield of Faith, Haste, Mage Armor, Aid…), with Guidance's `skill` or Resistance's `damageType`.
+ */
 export const CombatHealSchema = z
   .object({
     casterId: tokenId,
@@ -241,9 +245,15 @@ export const CombatHealSchema = z
       .min(1)
       .max(20)
       .optional(),
+    targetIds: z.array(tokenId).max(20).optional(),
+    skill: z.string().min(1).max(40).optional(),
+    damageType: z.string().min(1).max(20).optional(),
   })
   .strict()
-  .refine((data) => (data.targetId === undefined) !== (data.shares === undefined), 'Send the creature healed, or the shares of Preserve Life')
+  .refine(
+    (data) => [data.targetId, data.shares, data.targetIds].filter((value) => value !== undefined).length === 1,
+    'Send the creature healed, the shares of Preserve Life, or the creatures the spell chooses'
+  )
   .refine((data) => data.shares === undefined || data.slotLevel === undefined, 'Preserve Life takes no spell slot');
 
 /** `combat.undo`: no payload; the last resolved combat action is undone. */

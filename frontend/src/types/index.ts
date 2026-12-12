@@ -1646,7 +1646,7 @@ export interface CombatState {
 
 /** A lasting weapon mastery on a creature, as the server keeps it. */
 export interface WeaponMark {
-  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield';
+  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell';
   attackerId: string;
   targetId: string;
   turnEndsLeft: number;
@@ -1657,8 +1657,12 @@ export interface WeaponMark {
   save?: { ability: string; dc: number };
   /** For a `condition` mark a spell gave (its name in `action`): the caster, its map, whether it ends with the caster's concentration, what damage does to it, and the condition a failed repeated save gives in its place (Sleep). */
   spell?: { casterId: string; mapId: string; concentration: boolean; onDamage?: 'end' | 'save' | 'advantage'; then?: string };
-  /** For a `recharge` mark: the action spent, until a d6 at the start of the creature's turn gives it back. */
+  /** For a `recharge` mark: the action spent, until a d6 at the start of the creature's turn gives it back. For a `spell` mark: the spell. */
   action?: string;
+  /** For a `spell` mark: what its caster chose (Guidance's skill, Resistance's damage type). */
+  detail?: string;
+  /** For a `spell` mark: a number it keeps (Heroism's Temporary Hit Points). */
+  amount?: number;
 }
 
 /** An Opportunity Attack on offer: who may attack whom. Where the target stood is the server's to keep. */
@@ -1727,6 +1731,12 @@ export interface CombatActionSummary {
   areaHeal?: string;
   /** Magic Missile, made with `combat.save` and `darts`: how many darts at its own level, what each deals and its range. */
   darts?: { count: number; damage: string; rangeFeet: number };
+  /**
+   * A spell cast on creatures it chooses (Bless, Haste, Mage Armor, Aid…), made with `combat.heal` and `targetIds`:
+   * how many it chooses at its own level and how many more a slot level above, its range, whether it is the caster's
+   * alone, and what the caster chooses as it casts (`skill` or `damageType`).
+   */
+  buff?: { maxTargets: number; perSlotLevel: number; rangeFeet: number; self?: true; choice?: 'skill' | 'damageType' };
   /** An Evoker's Sculpt Spells can protect creatures from this spell. */
   sculpt?: boolean;
   /** An Evoker's Overchannel can make this spell deal its maximum damage, with a slot of level 1–5. */
@@ -1952,7 +1962,8 @@ export type CombatHealAck =
   | {
       ok: true;
       summary: string;
-      healed: number;
+      /** Absent for a spell cast on creatures it chooses (Bless, Haste, Aid…), which heals nothing. */
+      healed?: number;
       /** Preserve Life: what each creature chosen regained. */
       restored?: Array<{ tokenId: string; healed: number }>;
       /** A Counterspell made the spell dissipate. */

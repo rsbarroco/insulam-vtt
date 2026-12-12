@@ -30,7 +30,7 @@ import { castWithSlot, concentrationSpellsOf, findSpell, freeCastOf, freeCastsLe
 import { chosenConditions, immuneByStatBlock, spellConditionsOf, targetableType, type SpellConditions } from '../../rules/dnd/spellConditions';
 import { resolveSave, type SaveResult } from '../../rules/dnd/resolveSave';
 import { canAct, DODGING, effectiveSpeed, RAGING, readConditions, saveModifiers, type Ability } from '../../rules/dnd/conditions';
-import { rollDie, savingThrow, type RollMode } from '../../rules/dnd/d20';
+import { rollDie, rollMode, savingThrow, type RollMode } from '../../rules/dnd/d20';
 import { leavesReachOf, sideOf } from '../../rules/dnd/opportunity';
 import { resolveFall, withFeatherFall, withSlowFall } from '../../rules/dnd/falling';
 import { longRest, spendHitDie, tokenLongRest } from '../../rules/dnd/rests';
@@ -62,6 +62,11 @@ import {
   slotOption,
 } from '../../rules/dnd/reactionSpells';
 import { answerPrompt, askReaction } from '../reactionPrompts';
+import {
+  aidAmount, armorWithSpells, BUFF_SPELLS, checkWithSpells, falseLife, FAILED_SAVE_SPELLS, isSkill, lapsedSpellMarks, lastingSpellsOf, RESISTANCE_TYPES, rollSpellDice, saveWithSpells,
+  spellEffectsOn, type LastingSpell, type SpellEffects,
+} from '../../rules/dnd/spellEffects';
+import { armorClassOf } from '../../utils/srdArmor';
 import { DAILY_USES, dailyUsesLeft, statBlockCastOption, statBlockReactionCast, statBlockSpellActions, withDailyUseSpent } from '../../rules/dnd/statBlockSpells';
 import { bardicSides, canCutWords, canUsePeerlessSkill, charmsOrFrightens, COUNTERCHARM_FEET, countercharmIdle, countercharmMode, CUT_ATTACK, CUT_DAMAGE, cutAttackOutcome, cutTurnsToMiss, CUTTING_WORDS_FEET, hasCountercharm, withCuttingWords, withInspirationRegained, withPeerlessSkill } from '../../rules/dnd/bard';
 import { isMonkAttack, monkSaveDC } from '../../rules/dnd/stunningStrike';
@@ -214,6 +219,12 @@ interface ActionSummary {
   areaHeal?: string;
   /** Magic Missile, made with `combat.save` and `darts`: how many darts at its own level, what each deals and its range. */
   darts?: { count: number; damage: string; rangeFeet: number };
+  /**
+   * A spell cast on creatures it chooses (Bless, Haste, Mage Armor, Aid…), made with `combat.heal` and `targetIds`:
+   * how many it chooses at its own level and how many more a slot level above, its range, whether it is the caster's
+   * alone, and what the caster chooses as it casts (`skill` or `damageType`).
+   */
+  buff?: { maxTargets: number; perSlotLevel: number; rangeFeet: number; self?: true; choice?: 'skill' | 'damageType' };
 }
 
 const standing = (token: Token): Standing => ({
@@ -281,6 +292,17 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
     ...(action.divide ? { divide: { pool: action.divide.pool, rangeFeet: action.rangeFeet ?? 30 } } : {}),
     ...(action.areaHeal ? { areaHeal: `${action.areaHeal.count}d${action.areaHeal.sides}` } : {}),
     ...(action.darts ? { darts: { count: action.darts.count, damage: damageLine(action.darts.damage), rangeFeet: action.rangeFeet ?? 120 } } : {}),
+    ...(action.buff
+      ? {
+          buff: {
+            maxTargets: action.buff.maxTargets,
+            perSlotLevel: BUFF_SPELLS[action.spell?.id ?? '']?.perSlotLevel ?? 0,
+            rangeFeet: action.rangeFeet ?? 5,
+            ...(action.buff.self ? { self: true as const } : {}),
+            ...(action.buff.choice ? { choice: action.buff.choice } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -689,6 +711,17 @@ async function longRestTokens(io: Server, campaignId: string, mapId: string, tok
       const after = tokenLongRest(token, DAILY_USES);
       if (token.hp) token.hp = after.hp;
       token.metadata = after.metadata;
+      // Mage Armor, Barkskin and Aid end with the rest; Aid's Hit Points go with it.
+      const lasting = lastingSpellsOf(token.metadata);
+      if (lasting.length > 0) {
+        const aid = lasting.find((entry) => entry.spell === 'Aid')?.amount ?? 0;
+        if (aid > 0 && token.hp) {
+          const max = Math.max(1, token.hp.max - aid);
+          token.hp = { ...token.hp, max, current: Math.min(token.hp.current, max) };
+        }
+        token.metadata = Object.fromEntries(Object.entries(token.metadata ?? {}).filter(([key]) => key !== 'spellEffects'));
+        after.regained.push(`${lasting.map((entry) => entry.spell).join(', ')} ended`);
+      }
       rested.push({ id: token.id, name: token.name, regained: after.regained });
     }
     return tx.map.update({ where: { id: mapId }, data: { tokens: toJson(list) } });
@@ -756,6 +789,27 @@ async function reactionSaveRequest(
 function shielded<T extends { armorClass: number | null }>(campaignId: string, tokenId: string, creature: T): T {
   const up = getCombatState(campaignId).marks.some((mark) => mark.kind === 'shield' && mark.targetId === tokenId);
   return up && creature.armorClass !== null ? { ...creature, armorClass: creature.armorClass + SHIELD_BONUS } : creature;
+}
+
+/** What the spells on a creature do to its numbers: the marks of the fight and the lasting spells on its token. */
+function spellEffectsOf(campaignId: string, token: Token): SpellEffects {
+  return spellEffectsOn(token.id, getCombatState(campaignId).marks, lastingSpellsOf(token.metadata));
+}
+
+/** A creature's Armor Class with Mage Armor, Barkskin, Shield of Faith, Haste and Slow, and the notes that say so. */
+function spellArmored<T extends { armorClass: number | null }>(campaignId: string, token: Token, sheet: Record<string, unknown> | null, creature: T): T & { spellNotes: string[] } {
+  const worn = sheet ? armorClassOf({ dex: 0, classes: [], features: [], equipped: readInventory(sheet).filter((item) => item.equipped).map((item) => item.name) }) : null;
+  const armored = armorWithSpells(creature.armorClass, spellEffectsOf(campaignId, token), {
+    dex: abilityModifierOf(token, sheet, 'dex') ?? 0,
+    armored: worn?.armor != null,
+    shield: worn?.shield === true,
+  });
+  return { ...creature, armorClass: armored.armorClass, spellNotes: armored.notes };
+}
+
+/** Bless, Bane, Haste and Slow on a creature's saving throw with `ability`, the d4s rolled now. */
+function spellSave(campaignId: string, token: Token, ability: Ability): { bonus: number; advantage: boolean; note: string | null } {
+  return saveWithSpells(spellEffectsOf(campaignId, token), ability);
 }
 
 /**
@@ -1386,6 +1440,199 @@ async function dividePreserveLife(
 }
 
 /**
+ * A creature's Hit Point maximum and current Hit Points raised (or, negative, lowered) together: Aid, on its sheet
+ * or on its token. The current Hit Points never go above the new maximum.
+ */
+async function raiseHitPoints(io: Server, campaignId: string, mapId: string, token: Token, amount: number): Promise<void> {
+  if (amount === 0) return;
+  const characterId = token.characterId;
+  if (characterId) {
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
+      const fresh = await tx.character.findUnique({ where: { id: characterId } });
+      const sheet = (fresh?.data ?? {}) as Record<string, unknown>;
+      const hp = (sheet.hp ?? {}) as { current?: number; maximum?: number; temporary?: number };
+      if (!fresh || typeof hp.maximum !== 'number') return null;
+      const maximum = Math.max(1, hp.maximum + amount);
+      const current = Math.min(maximum, Math.max(0, (typeof hp.current === 'number' ? hp.current : hp.maximum) + amount));
+      return tx.character.update({ where: { id: characterId }, data: { data: toJson({ ...sheet, hp: { ...hp, maximum, current } }) } });
+    });
+    if (!updated) return;
+    const hp = extractCharacterHp(DND, (updated.data ?? {}) as Record<string, unknown>);
+    if (hp) io.to(campaignId).emit('character.hp.updated', { characterId, hp });
+    await bestEffort('sheet after Aid', () => emitCharacterUpdated(campaignId, updated, { characterId, userId: updated.userId, tokensChanged: false }));
+    return;
+  }
+  const updated = await withMapsLocked([mapId], async (tx) => {
+    const fresh = await tx.map.findUnique({ where: { id: mapId } });
+    if (!fresh) return null;
+    const list = readTokens(fresh.tokens);
+    const found = list.find((t) => t.id === token.id);
+    if (!found?.hp) return null;
+    const max = Math.max(1, found.hp.max + amount);
+    found.hp = { ...found.hp, max, current: Math.min(max, Math.max(0, found.hp.current + amount)) };
+    return tx.map.update({ where: { id: mapId }, data: { tokens: toJson(list) } });
+  });
+  if (updated) await bestEffort('map after Aid', () => broadcastMapData(io, campaignId, updated as unknown as Parameters<typeof broadcastMapData>[2]));
+}
+
+/** Temporary Hit Points for a creature, on its sheet or on its token: the larger of what it has and what it gains. */
+async function giveTemporaryHitPointsTo(io: Server, campaignId: string, mapId: string, token: Token, amount: number): Promise<void> {
+  if (token.characterId) {
+    await giveTemporaryHitPoints(io, campaignId, token.characterId, amount);
+    return;
+  }
+  const updated = await withMapsLocked([mapId], async (tx) => {
+    const fresh = await tx.map.findUnique({ where: { id: mapId } });
+    if (!fresh) return null;
+    const list = readTokens(fresh.tokens);
+    const found = list.find((t) => t.id === token.id);
+    if (!found?.hp) return null;
+    found.hp = { ...found.hp, temp: Math.max(found.hp.temp ?? 0, amount) };
+    return tx.map.update({ where: { id: mapId }, data: { tokens: toJson(list) } });
+  });
+  if (updated) await bestEffort('map after Temporary Hit Points', () => broadcastMapData(io, campaignId, updated as unknown as Parameters<typeof broadcastMapData>[2]));
+}
+
+/**
+ * A spell that helps the creatures it chooses (spellEffects.ts), cast through `combat.heal` with `targetIds`: up
+ * to as many as the slot allows, each within range (the caster alone for Blur and False Life). A spell under
+ * concentration starts the caster's concentration and marks each creature in the fight (outside one it is
+ * refused); Mage Armor, Barkskin and Aid are kept on each token's metadata, Aid raising its Hit Points; False Life
+ * gives its Temporary Hit Points at once. Spends the slot and the action or Bonus Action, after Counterspell.
+ */
+async function castBuff(
+  io: Server,
+  socket: AuthenticatedSocket,
+  campaignId: string,
+  map: ReactionMap & { tokens: Parameters<typeof readTokens>[0]; tileHeights: Parameters<typeof readTileHeights>[0] },
+  caster: Token,
+  actionIndex: number,
+  slotLevel: number | undefined,
+  targetIds: readonly string[],
+  choices: { skill?: string; damageType?: string },
+  ack: SocketAck | null
+): Promise<void> {
+  const sheet = await sheetOf(caster, campaignId);
+  const listed = actionsOf(caster, sheet)[actionIndex];
+  if (!listed?.buff) return refuseRequest(socket, ack, 'That is not a spell the caster casts on creatures it chooses');
+  const noUseLeft = dailyUseRefusal(caster, listed);
+  if (noUseLeft) return refuseRequest(socket, ack, noUseLeft);
+  const cast = castWithSlot(sheet as SheetSpellcasting | null, listed, slotLevel);
+  if ('error' in cast) return refuseRequest(socket, ack, cast.error);
+  const action = cast.action;
+  const buff = action.buff ?? listed.buff;
+  const spell = findSpell(action.spell?.id ?? action.name);
+  if (!spell) return refuseRequest(socket, ack, `${action.name} is not a spell the VTT knows`);
+  const tokens = readTokens(map.tokens);
+  // Blur and False Life are the caster's own; the others choose up to as many creatures as the slot allows.
+  const ids = buff.self ? [caster.id] : [...new Set(targetIds)];
+  if (buff.self && targetIds.some((id) => id !== caster.id)) return refuseRequest(socket, ack, `${action.name} is cast on its caster alone`);
+  if (ids.length === 0) return refuseRequest(socket, ack, `Choose the creatures ${action.name} is cast on`);
+  if (ids.length > buff.maxTargets) {
+    return refuseRequest(socket, ack, `${action.name} chooses ${buff.maxTargets} ${buff.maxTargets === 1 ? 'creature' : 'creatures'} at most at this level`);
+  }
+  const board = {
+    heights: readTileHeights(map.tileHeights),
+    feetPerSquare: map.feetPerSquare,
+    diagonalRule: map.diagonalRule === 'alternating' ? ('alternating' as const) : ('flat' as const),
+  };
+  const reach = action.rangeFeet ?? 5;
+  const chosen: Token[] = [];
+  for (const id of ids) {
+    const token = tokens.find((t) => t.id === id);
+    if (!token || token.layer !== caster.layer || (socket.role !== 'DM' && hiddenFromPlayers(token))) return refuseRequest(socket, ack, 'That creature is not on the map');
+    if (token.id !== caster.id && distanceFeet(standing(caster), standing(token), board) > reach) {
+      return refuseRequest(socket, ack, `${token.name} is beyond the ${reach <= 5 ? 'touch' : `${reach} ft range`} of ${action.name}`);
+    }
+    chosen.push(token);
+  }
+  const sheets = await Promise.all(chosen.map((token) => sheetOf(token, campaignId)));
+  // What the caster chooses as it casts: Guidance's skill, Resistance's damage type.
+  if (buff.choice === 'skill' && !(choices.skill && isSkill(choices.skill))) return refuseRequest(socket, ack, `${action.name}: choose a skill`);
+  if (buff.choice === 'damageType' && !(choices.damageType && (RESISTANCE_TYPES as readonly string[]).includes(choices.damageType))) {
+    return refuseRequest(socket, ack, `${action.name}: choose Acid, Bludgeoning, Cold, Fire, Lightning, Necrotic, Piercing, Poison, Radiant, Slashing or Thunder`);
+  }
+  const detail = buff.choice === 'skill' ? choices.skill : buff.choice === 'damageType' ? choices.damageType : undefined;
+  // Mage Armor: a creature who isn't wearing armor.
+  if (spell.id === 'mage-armor') {
+    const armored = chosen.find((_, index) => {
+      const own = sheets[index];
+      return own && armorClassOf({ dex: 0, classes: [], features: [], equipped: readInventory(own).filter((item) => item.equipped).map((item) => item.name) }).armor !== null;
+    });
+    if (armored) return refuseRequest(socket, ack, `${armored.name} is wearing armor, which Mage Armor needs it not to`);
+  }
+  // Concentration is kept in a fight, where the server tracks it.
+  const combat = getCombatState(campaignId);
+  if (spell.concentration && !combat.active) {
+    return refuseRequest(socket, ack, `${action.name} needs concentration, which the VTT keeps during combat: the table tracks it outside a fight`);
+  }
+  const ownTurn = someoneActing(combat) && combat.currentTokenId === caster.id && combat.turn !== null;
+  if (ownTurn && action.cost === 'bonusAction' && combat.turn!.bonusAction && socket.role !== 'DM') {
+    return refuseRequest(socket, ack, `${caster.name} has used its Bonus Action this turn`);
+  }
+  const spendCost = async () => {
+    if (action.cost === 'bonusAction') {
+      if (ownTurn) spendBonusAction(campaignId, caster.id);
+      await resendInitiativeState(io, campaignId);
+    } else await spendAction(io, campaignId, caster.id, 'Magic');
+  };
+  // Counterspell: a spell cast from the sheet can be answered before it takes effect.
+  if (action.spell) {
+    const countered = await offerCounterspell(io, socket, campaignId, map, tokens, caster, sheet, action);
+    if (countered) {
+      await spendCost();
+      return void ack?.({ ok: true, summary: countered, countered: true });
+    }
+  }
+  const undo = await prepareUndo(campaignId, map.id, [caster.characterId, ...chosen.map((token) => token.characterId)]);
+  if (cast.slotLevel !== null && !(await spendSlot(campaignId, socket.userId!, caster.characterId!, cast.slotLevel))) {
+    return refuseRequest(socket, ack, `No level ${cast.slotLevel} spell slot left to cast ${action.name}`);
+  }
+  if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, caster.id, listed.name, listed.perDay))) {
+    return refuseRequest(socket, ack, `${caster.name} has no use of ${listed.name} left today`);
+  }
+  if (listed.freeCast && !(await spendSheetUse(campaignId, caster, listed.freeCast.resource as ResourceName))) {
+    return refuseRequest(socket, ack, `No use of ${listed.name} left until a Long Rest`);
+  }
+  const level = cast.slotLevel ?? spell.level;
+  const names = chosen.map((token) => token.name).join(', ');
+  const lines: string[] = [];
+  if (spell.id === 'false-life') {
+    const life = falseLife(level);
+    await giveTemporaryHitPointsTo(io, campaignId, map.id, caster, life.total);
+    lines.push(`${caster.name} gains ${life.total} Temporary Hit Points (2d4 [${life.dice.join(', ')}] + ${life.bonus})`);
+  } else if (spell.concentration) {
+    const released = await releaseSpellConditions(io, campaignId, startConcentration(campaignId, caster.id, spell.name));
+    addSpellMarks(campaignId, caster.id, spell.name, chosen.map((token) => token.id), {
+      ...(detail ? { detail } : {}),
+      ...(buff.amount !== undefined ? { amount: buff.amount } : {}),
+    });
+    lines.push(`${names}: under ${spell.name}${detail ? ` (${detail})` : ''} while ${caster.name} concentrates`, ...released);
+  } else {
+    // Mage Armor, Barkskin, Aid: kept on each token until a Long Rest; casting it again replaces the earlier casting.
+    const amount = spell.id === 'aid' ? aidAmount(level) : undefined;
+    for (const token of chosen) {
+      const kept = lastingSpellsOf(token.metadata);
+      const earlier = kept.find((entry) => entry.spell === spell.name);
+      const entry: LastingSpell = { spell: spell.name, casterId: caster.id, ...(amount !== undefined ? { amount: Math.max(amount, earlier?.amount ?? 0) } : {}) };
+      await setTokenMetadata(io, campaignId, map.id, token.id, 'spellEffects', [...kept.filter((other) => other.spell !== spell.name), entry]);
+      if (amount !== undefined) {
+        const raised = Math.max(0, amount - (earlier?.amount ?? 0));
+        await raiseHitPoints(io, campaignId, map.id, token, raised);
+        lines.push(raised > 0 ? `${token.name}'s Hit Point maximum and current Hit Points rise by ${raised}` : `${token.name} already has as much from Aid`);
+      }
+    }
+    if (amount === undefined) lines.push(`${names}: under ${spell.name} until a Long Rest`);
+  }
+  await spendCost();
+  const summary = `${caster.name} casts ${action.name}${cast.slotLevel !== null ? ` (level ${cast.slotLevel})` : ''}: ${lines.join('; ')}`;
+  commitUndo(campaignId, undo, summary);
+  ack?.({ ok: true, summary });
+  logger.debug('combat.heal', { campaignId, casterId: caster.id, buff: spell.id, targets: ids.length });
+}
+
+/**
  * Magic Missile: darts that strike with no attack roll and no saving throw,
  * divided among the targets as `darts` say (all at one target when left out),
  * each within range and not behind total cover. Spends the slot and the Magic
@@ -1701,6 +1948,8 @@ async function releaseSpellConditions(io: Server, campaignId: string, released: 
     const name = map ? readTokens(map.tokens).find((t) => t.id === mark.targetId)?.name : undefined;
     lines.push(`${name ?? 'A creature'} is no longer ${mark.condition} (${mark.action} ends)`);
   }
+  // The spells whose marks (Bless, Haste…) ended with the same concentration.
+  lines.push(...(await settleSpellEnds(io, campaignId)));
   return lines;
 }
 
@@ -1894,6 +2143,9 @@ function useThisTurn(kept: Map<string, { turn: string; tokens: Set<string> }>, c
   if (used?.turn === turn) used.tokens.add(tokenId);
   else kept.set(campaignId, { turn, tokens: new Set([tokenId]) });
 }
+
+/** Who has had damage taken off by the Resistance spell on the current turn of each campaign's combat. */
+const spellResistances = new Map<string, { turn: string; tokens: Set<string> }>();
 
 /** Who has used Brutal Strike on the current turn of each campaign's combat. */
 const brutalStrikes = new Map<string, { turn: string; tokens: Set<string> }>();
@@ -2845,6 +3097,7 @@ function startConcentration(campaignId: string, tokenId: string, spell: string, 
     ...combat.marks.filter((mark) => !(mark.kind === 'concentration' && mark.attackerId === tokenId) && !released.includes(mark)),
     { kind: 'concentration', attackerId: tokenId, targetId: marked, action: spell, turnEndsLeft: 1 },
   ];
+  lapseSpellMarks(campaignId, combat);
   setCombatState(campaignId, combat);
   return released;
 }
@@ -2854,8 +3107,88 @@ function endConcentration(campaignId: string, tokenId: string): WeaponMark[] {
   const combat = getCombatState(campaignId);
   const released = combat.marks.filter(heldBy(tokenId));
   combat.marks = combat.marks.filter((mark) => !(mark.kind === 'concentration' && mark.attackerId === tokenId) && !released.includes(mark));
+  lapseSpellMarks(campaignId, combat);
   setCombatState(campaignId, combat);
   return released;
+}
+
+/** The spells whose marks ended with their caster's concentration, by campaign, until `settleSpellEnds` says so. */
+const endedSpells = new Map<string, Array<{ spell: string; targetIds: string[] }>>();
+
+/**
+ * Take off the spell marks (Bless, Haste…) whose caster no longer concentrates on their spell. A creature that
+ * Haste leaves is Incapacitated until the end of its next turn: a condition mark, put on its token when settled.
+ * Changes `combat`; the caller stores it.
+ */
+function lapseSpellMarks(campaignId: string, combat: ReturnType<typeof getCombatState>): void {
+  const { kept, lapsed } = lapsedSpellMarks(combat.marks, (spell) => findSpell(spell)?.concentration === true);
+  if (lapsed.length === 0) return;
+  const lethargic = lapsed.filter((mark) => mark.action === 'Haste').map((mark) => mark.targetId);
+  combat.marks = [
+    ...kept.filter((mark) => !(mark.kind === 'condition' && mark.action === 'Haste' && lethargic.includes(mark.targetId))),
+    ...lethargic.map((tokenId): WeaponMark => ({
+      kind: 'condition', attackerId: tokenId, targetId: tokenId, condition: 'Incapacitated', ends: 'end', action: 'Haste',
+      // Until the end of its next turn: on its own turn, that is the one after this.
+      turnEndsLeft: combat.currentTokenId === tokenId ? 2 : 1,
+    })),
+  ];
+  const ended = endedSpells.get(campaignId) ?? [];
+  for (const spell of new Set(lapsed.map((mark) => mark.action!))) {
+    ended.push({ spell, targetIds: lapsed.filter((mark) => mark.action === spell).map((mark) => mark.targetId) });
+  }
+  endedSpells.set(campaignId, ended);
+}
+
+/** Say which spells ended with their caster's concentration, and put Haste's lethargy on its creatures' tokens. */
+async function settleSpellEnds(io: Server, campaignId: string): Promise<string[]> {
+  const ended = endedSpells.get(campaignId);
+  if (!ended || ended.length === 0) return [];
+  endedSpells.delete(campaignId);
+  // Each creature is looked up on the map the fight has it on.
+  const combatants = getCombatState(campaignId).combatants;
+  const found = new Map<string, { name: string; mapId: string }>();
+  for (const mapId of new Set(combatants.map((entry) => entry.mapId))) {
+    const map = await prisma.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
+    for (const t of map ? readTokens(map.tokens) : []) if (!found.has(t.id)) found.set(t.id, { name: t.name, mapId });
+  }
+  const nameOf = (tokenId: string) => found.get(tokenId)?.name ?? 'a creature';
+  const lines: string[] = [];
+  for (const { spell, targetIds } of ended) {
+    lines.push(`${spell} ends on ${targetIds.map(nameOf).join(', ')}`);
+    if (spell !== 'Haste') continue;
+    for (const tokenId of targetIds) {
+      const where = found.get(tokenId);
+      if (!where) continue;
+      await giveCondition(io, campaignId, where.mapId, tokenId, 'Incapacitated');
+      lines.push(`${nameOf(tokenId)} is Incapacitated until the end of its next turn as Haste's lethargy washes over it (its Speed of 0 is the table's)`);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Put a spell's marks on creatures in the fight: a casting on a creature replaces an earlier casting of the same
+ * spell on it, by anyone. False when no fight is under way, or the caster does not concentrate on the spell.
+ */
+function addSpellMarks(campaignId: string, casterId: string, spell: string, targetIds: readonly string[], extra: Partial<WeaponMark> = {}): boolean {
+  const combat = getCombatState(campaignId);
+  if (!combat.active || concentrationOf(campaignId, casterId) !== spell) return false;
+  combat.marks = [
+    ...combat.marks.filter((mark) => !(mark.kind === 'spell' && mark.action === spell && targetIds.includes(mark.targetId))),
+    ...targetIds.map((targetId): WeaponMark => ({ ...extra, kind: 'spell', attackerId: casterId, targetId, action: spell, turnEndsLeft: 1 })),
+  ];
+  setCombatState(campaignId, combat);
+  return true;
+}
+
+/** Bane, Slow and Faerie Fire: their effect on each creature that failed the save, while the caster concentrates. */
+function markFailedSaves(campaignId: string, casterId: string, action: CombatAction, failed: readonly Token[], dc: number): string[] {
+  const spell = action.spell ? findSpell(action.spell.id) : null;
+  if (!spell || !FAILED_SAVE_SPELLS[spell.id] || failed.length === 0) return [];
+  const names = failed.map((token) => token.name).join(', ');
+  // Slow is saved against again at the end of each of the creature's turns.
+  const marked = addSpellMarks(campaignId, casterId, spell.name, failed.map((token) => token.id), spell.id === 'slow' ? { save: { ability: 'wis', dc } } : {});
+  return [marked ? `${names}: under ${spell.name} while ${spell.name} lasts` : `${names}: under ${spell.name} (outside a fight its effect is the table's to keep)`];
 }
 
 /**
@@ -2884,11 +3217,13 @@ async function keepConcentration(
     }
     const dc = concentrationDC(dealt);
     const modifiers = saveModifiers(readConditions(token.conditions ?? [], typeof sheet?.exhaustionLevel === 'number' ? sheet.exhaustionLevel : undefined), 'con');
+    // Bless and Bane on the save.
+    const spelled = spellSave(campaignId, token, 'con');
     const outcome = savingThrow(
-      { bonus: (saveBonusOf(token, sheet, 'con') ?? 0) + modifiers.penalty, dc, mode: modifiers.mode, autoFail: modifiers.autoFail },
+      { bonus: (saveBonusOf(token, sheet, 'con') ?? 0) + modifiers.penalty + spelled.bonus, dc, mode: modifiers.mode, autoFail: modifiers.autoFail },
       hasLuck(sheet) ? lucky(rollDie) : rollDie
     );
-    const rolled = outcome.roll ? `${outcome.roll.total} vs DC ${dc}` : `DC ${dc}`;
+    const rolled = outcome.roll ? `${outcome.roll.total} vs DC ${dc}${spelled.note ? `, ${spelled.note}` : ''}` : `DC ${dc}`;
     if (outcome.success) lines.push(`${token.name} keeps concentration on ${spell} (${rolled})`);
     else {
       const released = endConcentration(campaignId, token.id);
@@ -3060,8 +3395,10 @@ async function repeatSavesAtTurnEnd(io: Server, socket: AuthenticatedSocket, cam
       dangerSense: hasFeature(readFeatures(sheet), 'Danger Sense'),
     });
     const aura = await auraFor(campaignId, map.id, token);
+    // Bless, Bane, Haste and Slow on the save.
+    const spelled = spellSave(campaignId, token, ability);
     const outcome = savingThrow(
-      { bonus: (saveBonusOf(token, sheet, ability) ?? 0) + aura.bonus + modifiers.penalty, dc, mode: modifiers.mode, autoFail: modifiers.autoFail },
+      { bonus: (saveBonusOf(token, sheet, ability) ?? 0) + aura.bonus + modifiers.penalty + spelled.bonus, dc, mode: spelled.advantage ? rollMode(true, modifiers.mode === 'disadvantage') : modifiers.mode, autoFail: modifiers.autoFail },
       hasLuck(sheet) ? lucky(rollDie) : rollDie
     );
     const label = `${ABILITY_FULL[ability][0].toUpperCase()}${ABILITY_FULL[ability].slice(1)}`;
@@ -3126,6 +3463,85 @@ async function repeatSavesAtTurnEnd(io: Server, socket: AuthenticatedSocket, cam
   }
 }
 onTurnEnd(repeatSavesAtTurnEnd);
+
+/** Heroism: at the start of each of its turns, the creature gains Temporary Hit Points equal to its caster's spellcasting modifier. */
+async function heroismAtTurnStart(io: Server, socket: AuthenticatedSocket, campaignId: string, tokenId: string): Promise<void> {
+  const combat = getCombatState(campaignId);
+  const mark = combat.marks.find((entry) => entry.kind === 'spell' && entry.action === 'Heroism' && entry.targetId === tokenId);
+  if (!mark || !mark.amount) return;
+  const mapId = combat.combatants.find((entry) => entry.tokenId === tokenId)?.mapId;
+  const map = mapId ? await prisma.map.findUnique({ where: { id: mapId } }) : null;
+  const token = map ? readTokens(map.tokens).find((t) => t.id === tokenId) : undefined;
+  if (!map || !token) return;
+  await giveTemporaryHitPointsTo(io, campaignId, map.id, token, mark.amount);
+  await logRoll(
+    io,
+    socket,
+    campaignId,
+    { expression: `${mark.amount}`, total: mark.amount, breakdown: { expression: `${mark.amount}`, rolls: [{ type: 'modifier' as const, value: mark.amount }], total: mark.amount, formula: `${mark.amount} = ${mark.amount}` } },
+    token.name,
+    `${token.name} gains ${mark.amount} Temporary Hit Points (Heroism)`,
+    hiddenFromPlayers(token)
+  );
+}
+onTurnStart(heroismAtTurnStart);
+
+/** Slow: at the end of each of its turns, an affected creature repeats the Wisdom save, and a success ends the spell on it. */
+async function slowSaveAtTurnEnd(io: Server, socket: AuthenticatedSocket, campaignId: string, tokenId: string): Promise<void> {
+  const combat = getCombatState(campaignId);
+  const due = combat.marks.filter((mark) => mark.kind === 'spell' && mark.targetId === tokenId && mark.save);
+  if (due.length === 0) return;
+  const mapId = combat.combatants.find((entry) => entry.tokenId === tokenId)?.mapId;
+  const map = mapId ? await prisma.map.findUnique({ where: { id: mapId } }) : null;
+  const token = map ? readTokens(map.tokens).find((t) => t.id === tokenId) : undefined;
+  if (!map || !token) return;
+  const sheet = await sheetOf(token, campaignId);
+  for (const mark of due) {
+    const ability = mark.save!.ability as Ability;
+    const dc = mark.save!.dc;
+    const modifiers = saveModifiers(readConditions(token.conditions ?? [], typeof sheet?.exhaustionLevel === 'number' ? sheet.exhaustionLevel : undefined), ability);
+    const aura = await auraFor(campaignId, map.id, token);
+    const spelled = spellSave(campaignId, token, ability);
+    const outcome = savingThrow(
+      { bonus: (saveBonusOf(token, sheet, ability) ?? 0) + aura.bonus + modifiers.penalty + spelled.bonus, dc, mode: modifiers.mode, autoFail: modifiers.autoFail },
+      hasLuck(sheet) ? lucky(rollDie) : rollDie
+    );
+    if (outcome.success) {
+      const now = getCombatState(campaignId);
+      now.marks = now.marks.filter((kept) => kept !== mark && !(kept.kind === 'spell' && kept.targetId === tokenId && kept.action === mark.action && kept.attackerId === mark.attackerId));
+      setCombatState(campaignId, now);
+    }
+    const roll = outcome.roll;
+    const summary = `${token.name} repeats the ${ABILITY_FULL[ability]} save against ${mark.action}: ${roll ? `${roll.total} vs DC ${dc}` : `fails (DC ${dc})`}${spelled.note ? ` (${spelled.note})` : ''}${outcome.success ? `, success: ${mark.action} ends on it` : ', failure'}`;
+    const sign = (roll?.modifier ?? 0) < 0 ? '-' : '+';
+    const notation = !roll || roll.mode === 'normal' ? '1d20' : roll.mode === 'advantage' ? '2d20kh1' : '2d20kl1';
+    const expression = `${notation}${sign}${Math.abs(roll?.modifier ?? 0)}`;
+    await logRoll(
+      io,
+      socket,
+      campaignId,
+      {
+        expression,
+        total: roll?.total ?? 0,
+        breakdown: {
+          expression,
+          rolls: roll
+            ? [
+                { type: 'dice' as const, notation, count: roll.dice.length, sides: 20, results: roll.dice, kept: [roll.natural], total: roll.natural },
+                { type: 'modifier' as const, value: roll.modifier },
+              ]
+            : [],
+          total: roll?.total ?? 0,
+          formula: roll ? `[${roll.dice.join(', ')}] ${sign} ${Math.abs(roll.modifier)} = ${roll.total}` : 'no roll',
+        },
+      },
+      token.name,
+      summary,
+      hiddenFromPlayers(token)
+    );
+  }
+}
+onTurnEnd(slowSaveAtTurnEnd);
 
 /**
  * A save a Monk's feature calls for (a redirected attack, Open Hand
@@ -3493,7 +3909,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         if (!twoWeapons) action = withoutAbilityModifier(action, attackAbilityModifier(action, attackerToken, attackerSheet));
       }
       // A Shield spell the target cast lasts until its next turn starts: +5 to its Armor Class.
-      const targetAsItStands = shielded(campaignId, targetId, resistingThisTurn(campaignId, targetId, combatant(targetToken, targetSheet, turnNow.dodging, isRaging(campaignId, targetId))));
+      // Mage Armor, Barkskin, Shield of Faith, Haste and Slow change it first.
+      const targetAsItStands = shielded(campaignId, targetId, spellArmored(campaignId, targetToken, targetSheet, resistingThisTurn(campaignId, targetId, combatant(targetToken, targetSheet, turnNow.dodging, isRaging(campaignId, targetId)))));
       // Boon of Irresistible Offense: the attacker's Bludgeoning, Piercing and Slashing damage ignores Resistance.
       const target = { ...targetAsItStands, defences: overcomeDefences(attackerSheet ? readFeatures(attackerSheet) : [], targetAsItStands.defences) };
       // A raging barbarian casts no spells, and its Strength attacks deal its Rage Damage.
@@ -3529,6 +3946,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const sacred = attackerSheet !== null && canBeSacred(action) && (sacredWeapon === true || sacredWeaponOf(attackerToken) === action.name);
       if (radiant && !sacred) return refuseRequest(socket, ack, `${action.name} is not a Sacred Weapon`);
       if (sacred && attackerSheet) action = withSacredWeapon(action, sacredWeaponBonus(attackerSheet), radiant === true);
+      // Bless and Bane: a d4 added to the attack roll or taken off it, rolled as it is made.
+      const blessed = rollSpellDice(spellEffectsOf(campaignId, attackerToken).attackDice);
+      if (blessed.total !== 0 && action.attack) action = { ...action, attack: { ...action.attack, bonus: action.attack.bonus + blessed.total } };
 
       // A Vex the attacker holds on this target, and a Sap on the attacker, are used by this roll.
       const vexed = turnNow.marks.find((mark) => mark.kind === 'vex' && mark.attackerId === attackerId && mark.targetId === targetId);
@@ -3642,10 +4062,17 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
             target: !creatureSees(attackerToken, offer ? { ...targetToken, position: offer.from } : targetToken, map),
           }
         : undefined;
+      // Blur gives attack rolls against its caster Disadvantage; Faerie Fire gives Advantage to an attacker that sees the creature.
+      extraReasons.push(
+        ...spellEffectsOf(campaignId, targetToken)
+          .attackedWith.filter((reason) => !(reason === 'Advantage: Faerie Fire' && lit?.target))
+          .map((reason) => `${reason} (${targetToken.name})`)
+      );
 
       let attackRequest: AttackRequest = {
         unseen: lit,
         extraReasons,
+        notes: [...(blessed.note ? [blessed.note] : []), ...target.spellNotes],
         ...(brutal ? { forgoAdvantage: 'Brutal Strike' } : {}),
         // Elusive (Rogue 18): no attack roll against it has Advantage, unless it is Incapacitated.
         ...(targetSheet && hasFeature(readFeatures(targetSheet), 'Elusive') ? { noAdvantage: 'Elusive' } : {}),
@@ -4063,6 +4490,13 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           const hunt = hunterTurnOf(campaignId);
           hunt?.resisting.set(targetId, [...(hunt.resisting.get(targetId) ?? []), resisted]);
         }
+      }
+      // Resistance: once a turn, 1d4 off a hit's damage of the type chosen as it was cast.
+      const resisting = spellEffectsOf(campaignId, targetToken).resisting;
+      if (resisting && result.outcome.hit && result.dealt > 0 && !usedThisTurn(spellResistances, campaignId, targetId)) {
+        const before = result;
+        result = withReaction(result, target, action.name, { kind: 'reduce', reduction: { label: 'Resistance', roll: { count: 1, sides: 4, bonus: 0 }, types: [resisting] } });
+        if (result !== before) useThisTurn(spellResistances, campaignId, targetId);
       }
       // Superior Hunter's Prey: once per turn, damage to the marked creature can spread the mark's extra damage.
       const spread =
@@ -4666,7 +5100,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       // Reliable Talent (Rogue 7): on a check with a skill the sheet marks proficient, a d20 of 9 or lower counts as 10.
       const trained = skill ? (sheet?.skills as Record<string, { proficient?: unknown; expertise?: unknown } | undefined> | undefined)?.[skill] : undefined;
       const reliable = sheet !== null && hasFeature(readFeatures(sheet), 'Reliable Talent') && (trained?.proficient === true || trained?.expertise === true);
-      const checkRequest = { name: token.name, label, bonus, dc, mode, conditions: state, ability: used, lucky: hasLuck(sheet), reliable, ...(athlete ? { extraReasons: ['Advantage: Remarkable Athlete'] } : {}) };
+      // Guidance: 1d4 on a check with the skill chosen as it was cast.
+      const guided = checkWithSpells(spellEffectsOf(campaignId, token), skill);
+      const checkRequest = { name: token.name, label, bonus: bonus + guided.bonus, dc, mode, conditions: state, ability: used, lucky: hasLuck(sheet), reliable, ...(guided.note ? { note: guided.note } : {}), ...(athlete ? { extraReasons: ['Advantage: Remarkable Athlete'] } : {}) };
       let result = resolveCheck(checkRequest);
       // Heroic Inspiration: a character that failed the check while it has it is asked; one d20 is rolled again and the new roll stands.
       if (
@@ -4892,11 +5328,22 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       });
       if ('refusal' in rested) return refuseRequest(socket, ack, rested.refusal!);
 
-      const { updated, hp, die, summary } = rested;
+      const { updated, hp, die } = rested;
+      let { summary } = rested;
       await bestEffort('sheet after a rest', () =>
         emitCharacterUpdated(campaignId, updated, { characterId, userId: updated.userId, tokensChanged: false })
       );
       if (hp) io.to(campaignId).emit('character.hp.updated', { characterId, hp: { current: hp.current, max: hp.maximum, temp: hp.temporary } });
+      // Mage Armor, Barkskin and Aid on the character's token on the map on screen end with a Long Rest; Aid's Hit Points go with it.
+      if (kind === 'long') {
+        const map = await currentMap(campaignId);
+        for (const token of map ? readTokens(map.tokens).filter((t) => t.characterId === characterId && lastingSpellsOf(t.metadata).length > 0) : []) {
+          const lasting = lastingSpellsOf(token.metadata);
+          await setTokenMetadata(io, campaignId, map!.id, token.id, 'spellEffects', null);
+          await raiseHitPoints(io, campaignId, map!.id, token, -(lasting.find((entry) => entry.spell === 'Aid')?.amount ?? 0));
+          summary += `; ${lasting.map((entry) => entry.spell).join(', ')} ended`;
+        }
+      }
       if (die) {
         const sign = die.modifier < 0 ? '-' : '+';
         const expression = `1d${die.sides}${sign}${Math.abs(die.modifier)}`;
@@ -5546,7 +5993,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.HEAL — A caster casts one of its healing spells (Cure Wounds, Healing Word, …, by its place in `combat.actions`) on a creature within the spell's range, at a slot level: the server rolls the spell's dice plus the caster's spellcasting modifier, restores that many Hit Points to the creature's sheet or token (a character healed from 0 starts its death saves afresh), spends the slot, spends the action or the Bonus Action on the caster's turn, and records the roll in the dice log. A Life Domain Cleric's features are applied: Disciple of Life adds 2 + the slot's level, Blessed Healer restores as much to the Cleric when the creature healed is another, and Supreme Healing takes each die at its highest number. With `shares` in place of `targetId` it resolves Preserve Life, dividing five times the Cleric level among Bloodied creatures within 30 feet. A healing spell cast from a sheet can be answered with Counterspell as in `combat.attack`: on the caster's failed Constitution save the ack carries `countered: true` and `healed: 0`, the action is spent and the slot kept. The DM, or the player who controls the caster; a player may not target a hidden token.
+   * COMBAT.HEAL — A caster casts one of its healing spells (Cure Wounds, Healing Word, …, by its place in `combat.actions`) on a creature within the spell's range, at a slot level: the server rolls the spell's dice plus the caster's spellcasting modifier, restores that many Hit Points to the creature's sheet or token (a character healed from 0 starts its death saves afresh), spends the slot, spends the action or the Bonus Action on the caster's turn, and records the roll in the dice log. A Life Domain Cleric's features are applied: Disciple of Life adds 2 + the slot's level, Blessed Healer restores as much to the Cleric when the creature healed is another, and Supreme Healing takes each die at its highest number. With `shares` in place of `targetId` it resolves Preserve Life, dividing five times the Cleric level among Bloodied creatures within 30 feet. A healing spell cast from a sheet can be answered with Counterspell as in `combat.attack`: on the caster's failed Constitution save the ack carries `countered: true` and `healed: 0`, the action is spent and the slot kept. With `targetIds` in place of `targetId` it casts a spell that helps the creatures it chooses (Bless, Guidance with `skill`, Resistance with `damageType`, Shield of Faith, Haste, Heroism, Blur, Mage Armor, Barkskin, Aid, False Life): up to `buff.maxTargets` creatures within range (more with a higher slot), a concentration spell only during combat, marking each creature in the combat state (`kind: 'spell'`) until the caster's concentration ends, or keeping Mage Armor, Barkskin and Aid in the token's `metadata.spellEffects` until a Long Rest; the ack is `{ ok: true, summary }`. The DM, or the player who controls the caster; a player may not target a hidden token.
    */
   socket.on('combat.heal', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -5556,7 +6003,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!withinCeiling(socket, 'combat.heal', ack)) return;
       const parsed = CombatHealSchema.safeParse(data);
       if (!parsed.success) return refuseRequest(socket, ack, parsed.error.issues[0]?.message ?? 'Invalid request');
-      const { casterId, targetId, action: actionIndex, slotLevel, shares } = parsed.data;
+      const { casterId, targetId, action: actionIndex, slotLevel, shares, targetIds } = parsed.data;
 
       const map = await currentMap(campaignId);
       if (!map) return refuseRequest(socket, ack, 'Combat is resolved for D&D campaigns, on the map on screen');
@@ -5567,6 +6014,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       // Preserve Life: Hit Points divided among the creatures chosen.
       if (shares) return void (await dividePreserveLife(io, socket, campaignId, map, caster, actionIndex, shares, ack));
+      // A spell that helps the creatures it chooses: Bless, Shield of Faith, Haste, Mage Armor, Aid…
+      if (targetIds) return void (await castBuff(io, socket, campaignId, map, caster, actionIndex, slotLevel, targetIds, parsed.data, ack));
       const target = tokens.find((t) => t.id === targetId);
       if (!target || target.layer !== caster.layer || (socket.role !== 'DM' && hiddenFromPlayers(target))) {
         return refuseRequest(socket, ack, 'That creature is not on the map');
@@ -5869,14 +6318,18 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       // Boon of Irresistible Offense: the source's Bludgeoning, Piercing and Slashing damage ignores Resistance.
       const overcoming = <T extends { defences?: Defences }>(creature: T): T =>
         creature.defences ? { ...creature, defences: overcomeDefences(sourceSheet ? readFeatures(sourceSheet) : [], creature.defences) } : creature;
+      // Bless, Bane, Haste and Slow on each target's save, their d4s rolled now.
+      const spelled = targetTokens.map((token) => spellSave(campaignId, token, ability));
       const saveRequest: Parameters<typeof resolveSave>[0] = {
         source: combatant(sourceToken, sourceSheet),
         targets: targetTokens.map((token, index) => ({
           ...overcoming(resistingThisTurn(campaignId, token.id, combatant(token, targetSheets[index], getCombatState(campaignId).dodging, isRaging(campaignId, token.id)))),
           saveBonus: (() => {
             const own = saveBonusOf(token, targetSheets[index], ability);
-            return own === null ? null : own + auras[index].bonus;
+            return own === null ? null : own + auras[index].bonus + spelled[index].bonus;
           })(),
+          ...(spelled[index].advantage ? { advantage: true } : {}),
+          ...(spelled[index].note ? { note: spelled[index].note! } : {}),
           ...(meta?.protectedIds.has(token.id) || evoker.protectedIds.has(token.id) ? { protected: true } : {}),
           ...(meta?.heightenedId === token.id ? { disadvantage: true } : {}),
         })),
@@ -6328,6 +6781,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         }
       }
       riders.push(...mightLines);
+      // Bane, Slow and Faerie Fire: what a failed save leaves on the creature while its caster concentrates.
+      riders.push(...markFailedSaves(campaignId, sourceId, action, targetTokens.filter((_, index) => result.ok && !result.targets[index].outcome.success), result.dc));
       // What a failed save against an Unarmed Strike leaves the target with.
       const auraLines = auras.flatMap((aura, index) =>
         aura.bonus > 0 && aura.from ? [`${targetTokens[index].name} adds +${aura.bonus} (${aura.from}'s Aura of Protection)`] : []

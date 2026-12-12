@@ -106,6 +106,12 @@ export interface CombatAction {
   untilDamaged?: string[];
   /** Darts that strike with no roll, divided among the creatures chosen: Magic Missile's count at the slot cast with, and what each deals. */
   darts?: { count: number; damage: DamageComponent };
+  /**
+   * A spell cast on chosen creatures that changes their numbers while it lasts (Bless, Shield of Faith, Haste, Mage
+   * Armor, Aid…; spellEffects.ts): how many it chooses at the slot it is cast with, whether it is its caster's alone,
+   * what the caster chooses as it casts, and Heroism's Temporary Hit Points (the spellcasting modifier).
+   */
+  buff?: { maxTargets: number; self?: boolean; choice?: 'skill' | 'damageType'; amount?: number };
 }
 
 /**
