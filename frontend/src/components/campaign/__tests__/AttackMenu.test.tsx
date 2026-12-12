@@ -511,3 +511,47 @@ describe('AttackMenu for a Paladin', () => {
     );
   });
 });
+
+describe('AttackMenu spell conditions', () => {
+  it('sends the condition chosen for Blindness/Deafness', async () => {
+    const { socket } = renderMenu({
+      actions: [
+        {
+          index: 0,
+          name: 'Blindness/Deafness',
+          cost: 'action',
+          attack: null,
+          spell: { level: 2, slotLevels: [], noSlot: true },
+          save: { ability: 'con', dc: 14, halfOnSuccess: false, damage: '', rangeFeet: 120, chooseCondition: ['Blinded', 'Deafened'] },
+        },
+      ],
+    });
+    socket.resolveSave.mockResolvedValue({ ok: true, summary: 'Ogre has the Deafened condition', targets: [] });
+    fireEvent.change(await screen.findByLabelText('Blindness/Deafness: condition'), { target: { value: 'Deafened' } });
+    fireEvent.click(screen.getByRole('button', { name: /Blindness\/Deafness/ }));
+    await waitFor(() => expect(socket.resolveSave).toHaveBeenCalled());
+    expect(socket.resolveSave.mock.calls[0][0]).toMatchObject({ targetIds: ['ogre'], condition: 'Deafened' });
+  });
+
+  it('lets Hold Person choose one more creature for each slot level above its own', async () => {
+    renderMenu(
+      {
+        actions: [
+          {
+            index: 0,
+            name: 'Hold Person',
+            cost: 'action',
+            attack: null,
+            spell: { level: 2, slotLevels: [2, 3, 4] },
+            save: { ability: 'wis', dc: 14, halfOnSuccess: false, damage: '', rangeFeet: 60, maxTargets: 1, conditions: ['Paralyzed'], targetsPerSlot: true },
+          },
+        ],
+      },
+      () => [
+        { id: 'bandit', name: 'Bandit' },
+        { id: 'guard', name: 'Guard' },
+      ]
+    );
+    expect(await screen.findByText(/Also, up to 2 more/)).toBeInTheDocument();
+  });
+});

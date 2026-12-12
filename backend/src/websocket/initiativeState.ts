@@ -118,11 +118,20 @@ export interface WeaponMark {
   attackerId: string;
   targetId: string;
   turnEndsLeft: number;
-  /** For a `condition` mark: the condition, and whether it ends as that turn starts or ends, or on a repeated save. */
+  /**
+   * For a `condition` mark: the condition, and whether it ends as that turn starts or ends, on a repeated save, or
+   * when the spell that gave it ends (`spell`).
+   */
   condition?: string;
-  ends?: 'start' | 'end' | 'save';
-  /** For `ends: 'save'`: the save the target repeats at the end of each of its turns. */
+  ends?: 'start' | 'end' | 'save' | 'spell';
+  /** For `ends: 'save'`: the save the target repeats at the end of each of its turns (and a spell's save on damage). */
   save?: { ability: string; dc: number };
+  /**
+   * For a `condition` mark a spell gave (its name in `action`): the caster, the map the target is on, whether it
+   * ends with the caster's concentration, what damage does to it (`end`s it, or the target saves again, with
+   * Advantage for `advantage`), and the condition a failed repeated save gives in its place (Sleep).
+   */
+  spell?: { casterId: string; mapId: string; concentration: boolean; onDamage?: 'end' | 'save' | 'advantage'; then?: string };
   /** For a `recharge` mark: the action spent, until a d6 at the start of the creature's turn gives it back. */
   action?: string;
 }
@@ -174,11 +183,11 @@ export function advanceTurn(state: CombatState): void {
   state.dodging = state.dodging.filter((tokenId) => tokenId !== state.currentTokenId);
   state.opportunities = [];
   // Sap, Slow, Help and a readied attack last until the start of the attacker's next turn.
-  // A condition saved against again lasts until a save ends it.
+  // A condition saved against again lasts until a save ends it, and one a spell gave until the spell ends.
   state.marks = state.marks.filter(
     (mark) =>
       countsEnds(mark) ||
-      (mark.kind === 'condition' && mark.ends === 'save') ||
+      (mark.kind === 'condition' && (mark.ends === 'save' || mark.ends === 'spell')) ||
       mark.kind === 'recharge' ||
       mark.kind === 'concentration' ||
       mark.attackerId !== state.currentTokenId

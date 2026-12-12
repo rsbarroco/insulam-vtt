@@ -24,6 +24,7 @@
 
 import type { CombatAction } from './actions';
 import { conditionsOnFailure } from './actionConditions';
+import { spellConditionsOf } from './spellConditions';
 import type { CheckResult } from './checks';
 import type { AttackOutcome, RollMode } from './d20';
 import { hasFeature, readFeatures } from './featureEffects';
@@ -112,13 +113,18 @@ type CharmingAction = Pick<CombatAction, 'source' | 'text' | 'name' | 'spell' | 
  * The conditions a failed save against an action applies, when the server
  * reads them all: a stat block's "Failure:" riders, the conditions a Paladin's
  * Abjure Foes leaves until the creature takes damage, the Frightened condition
- * of a Berserker's Intimidating Presence. Null for what it does not read in
- * full (a spell's description, Turn Undead's Incapacitated).
+ * of a Berserker's Intimidating Presence, a spell's row in spellConditions.ts.
+ * Null for what it does not read in full (another spell's description, Turn
+ * Undead's Incapacitated).
  */
 function conditionsApplied(action: CharmingAction): string[] | null {
   if (action.source === 'statBlock') return conditionsOnFailure(action.text ?? '').map((rider) => rider.condition);
   if (action.untilDamaged) return action.untilDamaged;
   if (action.presence) return ['Frightened'];
+  // A spell of the table in spellConditions.ts: the conditions it gives (either of a choice), or the first alone when
+  // the others come only with it (Hypnotic Pattern).
+  const row = action.spell && action.source === 'spell' ? spellConditionsOf(action.spell) : null;
+  if (row && !row.onHit) return row.choose ?? (row.whileFirst ? row.conditions.slice(0, 1) : row.conditions);
   return null;
 }
 
@@ -144,11 +150,11 @@ export function charmsOrFrightens(action: CharmingAction): boolean {
  * Whether Countercharm would change nothing for a creature: an effect that
  * deals it no damage and whose every condition it is immune to (`immune`, by
  * condition in lower case: an Aura of Courage, an Aura of Devotion, a raging
- * Berserker's Mindless Rage). A spell's or Turn Undead's other effects are not
- * read, so neither is ever one.
+ * Berserker's Mindless Rage). A spell's other effects (Fear's dropped weapon)
+ * and Turn Undead's are not read, so neither is ever one.
  */
 export function countercharmIdle(action: CharmingAction, dealsDamage: boolean, immune: Readonly<Record<string, string>>): boolean {
-  if (dealsDamage) return false;
+  if (dealsDamage || action.source === 'spell') return false;
   const applied = conditionsApplied(action);
   return applied !== null && applied.length > 0 && applied.every((condition) => immune[condition.toLowerCase()] !== undefined);
 }

@@ -1650,9 +1650,9 @@ export interface WeaponMark {
   attackerId: string;
   targetId: string;
   turnEndsLeft: number;
-  /** For a `condition` mark: the condition, and whether it ends as that turn starts or ends, or on a repeated save. */
+  /** For a `condition` mark: the condition, and whether it ends as that turn starts or ends, on a repeated save, or with the spell that gave it. */
   condition?: string;
-  ends?: 'start' | 'end' | 'save';
+  ends?: 'start' | 'end' | 'save' | 'spell';
   /** For `ends: 'save'`: the save the target repeats at the end of each of its turns. */
   save?: { ability: string; dc: number };
   /** For a `recharge` mark: the action spent, until a d6 at the start of the creature's turn gives it back. */
@@ -1694,8 +1694,14 @@ export interface CombatActionSummary {
     damage: string;
     rangeFeet?: number;
     area?: { shape: 'sphere' | 'cone' | 'cube' | 'line' | 'cylinder' | 'emanation'; sizeFeet: number };
-    /** The most creatures it can choose, when it chooses them: Abjure Foes. */
+    /** The most creatures it can choose, when it chooses them: Abjure Foes, Hold Person. */
     maxTargets?: number;
+    /** The conditions a failed save gives, for a spell the server applies them for (Hold Person: Paralyzed). */
+    conditions?: string[];
+    /** A spell whose caster picks the condition it gives, sent as `condition` (Blindness/Deafness). */
+    chooseCondition?: string[];
+    /** One creature more for each slot level above the spell's (Hold Person). */
+    targetsPerSlot?: true;
   } | null;
   /** The extra attacks the weapon can be made as: Cleave after a hit, or the Light weapon's extra attack. */
   extras?: CombatExtraAttack[];
@@ -1837,6 +1843,8 @@ export interface CombatSaveEvent {
   overchannel?: true;
   /** Magic Missile: how many darts strike each of `targetIds`, in the same order. */
   darts?: number[];
+  /** Blindness/Deafness: the condition the caster chooses. */
+  condition?: 'Blinded' | 'Deafened';
 }
 /** `dc` and `ability` are absent for Magic Missile, which calls for no save. */
 export type CombatSaveAck =

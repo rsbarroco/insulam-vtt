@@ -26,10 +26,11 @@ import { resendInitiativeState } from './initiative';
 import { applyHpDelta } from './characters';
 import { CombatActionsSchema, CombatAttackSchema, CombatCheckSchema, CombatDeathSaveSchema, CombatFallSchema, CombatFeatureSchema, CombatRestSchema, CombatStandSchema, CombatSaveSchema, CombatHelpSchema, CombatReadySchema, CombatConcentrateSchema, CombatHealSchema, CombatUndoSchema, CombatReactSchema } from '../../validators/combat';
 import { actionsFromSheet, actionsFromStatBlock, defencesFromStatBlock, legendaryUses, type AreaOfEffect, type CombatAction, type DamageComponent, type SheetAttack } from '../../rules/dnd/actions';
-import { castWithSlot, concentrationSpellsOf, findSpell, freeCastOf, freeCastsLeft, slotsLeft, spellActionsFromSheet, spellSaveDCFor, withSlotSpent, type SheetSpellcasting } from '../../rules/dnd/spells';
+import { castWithSlot, concentrationSpellsOf, findSpell, freeCastOf, freeCastsLeft, slotsLeft, spellActionsFromSheet, spellSaveDCFor, withSlotSpent, type SheetSpellcasting, type Spell } from '../../rules/dnd/spells';
+import { chosenConditions, immuneByStatBlock, spellConditionsOf, targetableType, type SpellConditions } from '../../rules/dnd/spellConditions';
 import { resolveSave, type SaveResult } from '../../rules/dnd/resolveSave';
 import { canAct, DODGING, effectiveSpeed, RAGING, readConditions, saveModifiers, type Ability } from '../../rules/dnd/conditions';
-import { rollDie, savingThrow } from '../../rules/dnd/d20';
+import { rollDie, savingThrow, type RollMode } from '../../rules/dnd/d20';
 import { leavesReachOf, sideOf } from '../../rules/dnd/opportunity';
 import { resolveFall, withFeatherFall, withSlowFall } from '../../rules/dnd/falling';
 import { longRest, spendHitDie, tokenLongRest } from '../../rules/dnd/rests';
@@ -176,8 +177,23 @@ interface ActionSummary {
   attack: { kind: 'melee' | 'ranged'; bonus: number; reachFeet?: number; rangeFeet?: { normal: number; long: number | null }; damage: string } | null;
   /** For a spell: its level, and for a levelled one the slot levels the caster can cast it with now; `noSlot` for a stat block's, cast with no slot. */
   spell: { level: number; slotLevels: number[]; noSlot?: true } | null;
-  /** Present when the VTT can roll the targets' saving throws. */
-  save: { ability: Ability; dc: number; halfOnSuccess: boolean; damage: string; rangeFeet?: number; area?: AreaOfEffect } | null;
+  /**
+   * Present when the VTT can roll the targets' saving throws. `conditions`: what a failed save gives (a spell of
+   * spellConditions.ts), or `chooseCondition`, one of which the caster picks; `targetsPerSlot`: one creature more for
+   * each slot level above the spell's.
+   */
+  save: {
+    ability: Ability;
+    dc: number;
+    halfOnSuccess: boolean;
+    damage: string;
+    rangeFeet?: number;
+    area?: AreaOfEffect;
+    maxTargets?: number;
+    conditions?: string[];
+    chooseCondition?: string[];
+    targetsPerSlot?: true;
+  } | null;
   /** The extra attacks the weapon can be made as: Cleave, or the Light weapon's extra attack. */
   extras?: ExtraAttack[];
   /** A "(Recharge 5–6)" action: the lowest d6 roll that gives it back, and whether it is ready now. */
@@ -250,6 +266,14 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
           rangeFeet: action.rangeFeet,
           area: action.area,
           ...(action.maxTargets !== undefined ? { maxTargets: action.maxTargets } : {}),
+          ...(() => {
+            const row = action.spell && action.source === 'spell' ? spellConditionsOf(action.spell) : null;
+            if (!row || row.onHit) return {};
+            return {
+              ...(row.choose ? { chooseCondition: row.choose } : { conditions: row.conditions }),
+              ...(row.targetsPerSlot ? { targetsPerSlot: true as const } : {}),
+            };
+          })(),
         }
       : null,
     ...(extrasOf(action).length > 0 ? { extras: extrasOf(action) } : {}),
@@ -450,10 +474,10 @@ async function applyDealt(
       after.push({ token: hit.token, sheet: hit.sheet, dealt: hit.dealt, current: hit.hp.current });
     }
   }
-  notes.push(...keepConcentration(campaignId, after));
-  // Turn Undead ends for a creature that takes damage.
-  for (const { token, dealt } of after) {
-    if (dealt > 0) notes.push(...(await endTurned(io, campaignId, mapId, token)));
+  notes.push(...(await keepConcentration(io, campaignId, after)));
+  // Turn Undead ends for a creature that takes damage, and so do the spells that say so.
+  for (const { token, sheet, dealt } of after) {
+    if (dealt > 0) notes.push(...(await endTurned(io, campaignId, mapId, token)), ...(await spellEndsOnDamage(io, campaignId, mapId, token, sheet)));
   }
   if (onTokens.size === 0) return notes;
   const updated = await withMapsLocked([mapId], async (tx) => {
@@ -1555,8 +1579,25 @@ async function healToken(io: Server, campaignId: string, mapId: string, token: T
 }
 
 /**
+ * Why a creature does not take a condition, or null: an Aura of Courage or of Devotion it stands in, a raging
+ * Berserker's Mindless Rage, a Land Druid's Nature's Ward, or its stat block's Condition Immunities.
+ */
+async function immunityTo(campaignId: string, mapId: string, target: Token, condition: string): Promise<string | null> {
+  const warded = await auraImmunity(campaignId, mapId, target, condition);
+  if (warded) return warded;
+  if (await immuneWhileRaging(campaignId, target, condition)) return 'Mindless Rage';
+  if (condition.toLowerCase() === 'poisoned' && target.characterId && naturesWard(await sheetOf(target, campaignId))) return "Nature's Ward";
+  if (immuneByStatBlock(target.statBlock?.conditionImmunities, condition)) return 'Condition Immunities';
+  return null;
+}
+
+/** A spell that gave a condition, for the mark that keeps it: its name, and the rest of `WeaponMark.spell`. */
+type SpellLink = { name: string } & NonNullable<WeaponMark['spell']>;
+
+/**
  * Give a creature the conditions an action's text gives it, those its size
- * allows, and say so for the log: "Ogre has the Grappled condition".
+ * allows, and say so for the log: "Ogre has the Grappled condition". One a
+ * spell gave (`spell`) is marked with it, so that the spell's end takes it off.
  */
 async function applyRiders(
   io: Server,
@@ -1565,51 +1606,142 @@ async function applyRiders(
   source: Token,
   target: Token,
   riders: ConditionRider[],
-  repeat?: { ability: Ability; dc: number }
+  repeat?: { ability: Ability; dc: number },
+  spell?: SpellLink
 ): Promise<string[]> {
   const size = sizeOfSquares(Math.max(target.size?.width ?? 1, target.size?.height ?? 1));
   const lines: string[] = [];
   for (const rider of riders.filter((entry) => fits(entry, size))) {
-    // Aura of Courage, Aura of Devotion: the condition does not take in the aura.
-    const warded = await auraImmunity(campaignId, mapId, target, rider.condition);
-    if (warded) {
-      lines.push(`${target.name} is immune to the ${rider.condition} condition (${warded})`);
-      continue;
-    }
-    // Mindless Rage: a raging Berserker is immune to the Charmed and Frightened conditions.
-    if (await immuneWhileRaging(campaignId, target, rider.condition)) {
-      lines.push(`${target.name} is immune to the ${rider.condition} condition (Mindless Rage)`);
-      continue;
-    }
-    // Nature's Ward: a Land Druid of level 10 is immune to the Poisoned condition.
-    if (rider.condition.toLowerCase() === 'poisoned' && target.characterId && naturesWard(await sheetOf(target, campaignId))) {
-      lines.push(`${target.name} is immune to the Poisoned condition (Nature's Ward)`);
+    // Aura of Courage, Aura of Devotion, Mindless Rage, Nature's Ward, a stat block's immunity: the condition does not take.
+    const immune = await immunityTo(campaignId, mapId, target, rider.condition);
+    if (immune) {
+      lines.push(`${target.name} is immune to the ${rider.condition} condition (${immune})`);
       continue;
     }
     await giveCondition(io, campaignId, mapId, target.id, rider.condition);
     // A condition tied to a turn is kept as a mark, and taken off when that turn starts or ends.
     const limit = turnLimit(rider);
     const combat = getCombatState(campaignId);
+    const link = spell ? { action: spell.name, spell: { casterId: spell.casterId, mapId: spell.mapId, concentration: spell.concentration, ...(spell.onDamage ? { onDamage: spell.onDamage } : {}), ...(spell.then ? { then: spell.then } : {}) } } : {};
+    const others = combat.marks.filter((mark) => !(mark.kind === 'condition' && mark.targetId === target.id && mark.condition === rider.condition));
     if (!limit && rider.repeats && repeat && combat.active) {
       // Saved against again at the end of each of the target's turns.
-      combat.marks = [
-        ...combat.marks.filter((mark) => !(mark.kind === 'condition' && mark.targetId === target.id && mark.condition === rider.condition)),
-        { kind: 'condition', attackerId: target.id, targetId: target.id, condition: rider.condition, ends: 'save', save: repeat, turnEndsLeft: 1 },
-      ];
+      combat.marks = [...others, { kind: 'condition', attackerId: target.id, targetId: target.id, condition: rider.condition, ends: 'save', save: repeat, turnEndsLeft: 1, ...link }];
       setCombatState(campaignId, combat);
     } else if (limit && combat.active) {
       const whose = limit.whose === 'source' ? source.id : target.id;
-      const others = combat.marks.filter(
-        (mark) => !(mark.kind === 'condition' && mark.targetId === target.id && mark.condition === rider.condition)
-      );
       const ownTurn = combat.currentTokenId === whose;
       combat.marks = [
         ...others,
-        { kind: 'condition', attackerId: whose, targetId: target.id, condition: rider.condition, ends: limit.ends, turnEndsLeft: limit.ends === 'end' && ownTurn ? 2 : 1 },
+        { kind: 'condition', attackerId: whose, targetId: target.id, condition: rider.condition, ends: limit.ends, turnEndsLeft: limit.ends === 'end' && ownTurn ? 2 : 1, ...link },
+      ];
+      setCombatState(campaignId, combat);
+    } else if (spell && combat.active) {
+      // Until the spell ends: its caster's concentration, damage, or the table.
+      combat.marks = [
+        ...others,
+        { kind: 'condition', attackerId: target.id, targetId: target.id, condition: rider.condition, ends: 'spell', turnEndsLeft: 1, ...(repeat ? { save: repeat } : {}), ...link },
       ];
       setCombatState(campaignId, combat);
     }
     lines.push(`${target.name} has the ${rider.condition} condition${rider.until ? ` until the ${rider.until}` : ''}`);
+  }
+  return lines;
+}
+
+/**
+ * What a spell in the table of spellConditions.ts gives a creature that failed its save, or that its attack hit:
+ * the conditions, marked to end as the spell says, and the log lines.
+ */
+async function applySpellConditions(
+  io: Server,
+  campaignId: string,
+  mapId: string,
+  caster: Token,
+  target: Token,
+  spell: Spell,
+  row: SpellConditions,
+  conditions: string[],
+  save: { ability: Ability; dc: number } | undefined
+): Promise<string[]> {
+  // Sleep: a creature with Immunity to the Exhaustion condition succeeds.
+  if (row.exhaustionImmune && immuneByStatBlock(target.statBlock?.conditionImmunities, 'Exhaustion')) {
+    return [`${target.name} is unaffected by ${spell.name} (Immunity to the Exhaustion condition)`];
+  }
+  const link: SpellLink = {
+    name: spell.name,
+    casterId: caster.id,
+    mapId,
+    concentration: spell.concentration,
+    ...(row.onDamage ? { onDamage: row.onDamage } : {}),
+    ...(row.then ? { then: row.then } : {}),
+  };
+  const riders: ConditionRider[] = conditions.map((condition) => ({
+    condition,
+    ...(row.ends === 'repeat' ? { repeats: true } : {}),
+    ...(row.ends === 'turn' ? { until: `${row.until} of ${caster.name}'s next turn` } : {}),
+  }));
+  if (!row.whileFirst) return applyRiders(io, campaignId, mapId, caster, target, riders, save, row.ends === 'none' ? undefined : link);
+  // Hypnotic Pattern: the later conditions come with the first, and not without it.
+  const first = await applyRiders(io, campaignId, mapId, caster, target, riders.slice(0, 1), save, link);
+  if (first.some((line) => line.includes(' is immune to '))) return first;
+  return [...first, ...(await applyRiders(io, campaignId, mapId, caster, target, riders.slice(1), save, link))];
+}
+
+/**
+ * Take off the conditions of marks a spell's end released, and say so: "Goblin is no longer Paralyzed (Hold
+ * Person ends)".
+ */
+async function releaseSpellConditions(io: Server, campaignId: string, released: readonly WeaponMark[]): Promise<string[]> {
+  const lines: string[] = [];
+  for (const mark of released) {
+    if (!mark.spell || !mark.condition) continue;
+    await takeCondition(io, campaignId, mark.spell.mapId, mark.targetId, mark.condition);
+    const map = await prisma.map.findUnique({ where: { id: mark.spell.mapId }, select: { tokens: true } });
+    const name = map ? readTokens(map.tokens).find((t) => t.id === mark.targetId)?.name : undefined;
+    lines.push(`${name ?? 'A creature'} is no longer ${mark.condition} (${mark.action} ends)`);
+  }
+  return lines;
+}
+
+/**
+ * A creature that takes damage and carries a spell's condition that damage ends: the spell ends on it (Charm
+ * Person, Hypnotic Pattern, Sleep), or it saves again, with Advantage for Hideous Laughter, and a success ends it.
+ */
+async function spellEndsOnDamage(io: Server, campaignId: string, mapId: string, token: Token, sheet: Record<string, unknown> | null): Promise<string[]> {
+  const combat = getCombatState(campaignId);
+  const marks = combat.marks.filter((mark) => mark.kind === 'condition' && mark.targetId === token.id && mark.spell?.onDamage);
+  const lines: string[] = [];
+  const settled = new Set<string>();
+  for (const mark of marks) {
+    const key = `${mark.spell!.casterId}:${mark.action}`;
+    if (settled.has(key)) continue;
+    settled.add(key);
+    const same = (kept: WeaponMark) => kept.kind === 'condition' && kept.targetId === token.id && kept.spell?.casterId === mark.spell!.casterId && kept.action === mark.action;
+    if (mark.spell!.onDamage !== 'end') {
+      if (!mark.save) continue;
+      const ability = mark.save.ability as Ability;
+      const dc = mark.save.dc;
+      const modifiers = saveModifiers(readConditions(token.conditions ?? [], typeof sheet?.exhaustionLevel === 'number' ? sheet.exhaustionLevel : undefined), ability, {
+        dangerSense: hasFeature(readFeatures(sheet), 'Danger Sense'),
+      });
+      const advantage = mark.spell!.onDamage === 'advantage';
+      const mode: RollMode = advantage ? (modifiers.mode === 'disadvantage' ? 'normal' : 'advantage') : modifiers.mode;
+      const aura = await auraFor(campaignId, mapId, token);
+      const outcome = savingThrow(
+        { bonus: (saveBonusOf(token, sheet, ability) ?? 0) + aura.bonus + modifiers.penalty, dc, mode, autoFail: modifiers.autoFail },
+        hasLuck(sheet) ? lucky(rollDie) : rollDie
+      );
+      const label = `${ABILITY_FULL[ability][0].toUpperCase()}${ABILITY_FULL[ability].slice(1)}`;
+      const rolled = outcome.roll ? `${outcome.roll.total} vs DC ${dc}` : `fails, DC ${dc}`;
+      lines.push(`${token.name} saves again against ${mark.action} on taking damage (${label} ${rolled}${advantage ? ', with Advantage' : ''}): ${outcome.success ? 'success' : 'failure'}`);
+      if (!outcome.success) continue;
+    }
+    const now = getCombatState(campaignId);
+    const ended = now.marks.filter(same);
+    now.marks = now.marks.filter((kept) => !same(kept));
+    setCombatState(campaignId, now);
+    lines.push(...(await releaseSpellConditions(io, campaignId, ended)));
   }
   return lines;
 }
@@ -2698,21 +2830,32 @@ function huntersMarkOf(campaignId: string, tokenId: string): string | null {
   return mark && mark.targetId !== tokenId ? mark.targetId : null;
 }
 
-/** `marked` is the creature a spell such as Hunter's Mark marks; the caster itself otherwise. */
-function startConcentration(campaignId: string, tokenId: string, spell: string, marked: string = tokenId): void {
+/** The condition marks of the concentration spell a caster held: they end with it. */
+const heldBy = (tokenId: string) => (mark: WeaponMark) => mark.kind === 'condition' && mark.spell?.casterId === tokenId && mark.spell.concentration;
+
+/**
+ * `marked` is the creature a spell such as Hunter's Mark marks; the caster itself otherwise. The concentration it
+ * ends takes its spell's conditions with it: their marks come back, for `releaseSpellConditions`.
+ */
+function startConcentration(campaignId: string, tokenId: string, spell: string, marked: string = tokenId): WeaponMark[] {
   const combat = getCombatState(campaignId);
-  if (!combat.active) return;
+  if (!combat.active) return [];
+  const released = combat.marks.filter(heldBy(tokenId));
   combat.marks = [
-    ...combat.marks.filter((mark) => !(mark.kind === 'concentration' && mark.attackerId === tokenId)),
+    ...combat.marks.filter((mark) => !(mark.kind === 'concentration' && mark.attackerId === tokenId) && !released.includes(mark)),
     { kind: 'concentration', attackerId: tokenId, targetId: marked, action: spell, turnEndsLeft: 1 },
   ];
   setCombatState(campaignId, combat);
+  return released;
 }
 
-function endConcentration(campaignId: string, tokenId: string): void {
+/** The caster's concentration ends, and the conditions its spell gave with it: their marks come back. */
+function endConcentration(campaignId: string, tokenId: string): WeaponMark[] {
   const combat = getCombatState(campaignId);
-  combat.marks = combat.marks.filter((mark) => !(mark.kind === 'concentration' && mark.attackerId === tokenId));
+  const released = combat.marks.filter(heldBy(tokenId));
+  combat.marks = combat.marks.filter((mark) => !(mark.kind === 'concentration' && mark.attackerId === tokenId) && !released.includes(mark));
   setCombatState(campaignId, combat);
+  return released;
 }
 
 /**
@@ -2720,17 +2863,18 @@ function endConcentration(campaignId: string, tokenId: string): void {
  * against DC 10 or half the damage, up to 30, and loses its concentration on
  * a failure, or at once at 0 Hit Points. The lines say what happened.
  */
-function keepConcentration(
+async function keepConcentration(
+  io: Server,
   campaignId: string,
   damaged: ReadonlyArray<{ token: Token; sheet: Record<string, unknown> | null; dealt: number; current: number }>
-): string[] {
+): Promise<string[]> {
   const lines: string[] = [];
   for (const { token, sheet, dealt, current } of damaged) {
     const spell = concentrationOf(campaignId, token.id);
     if (!spell || dealt <= 0) continue;
     if (current <= 0) {
-      endConcentration(campaignId, token.id);
-      lines.push(`${token.name} loses concentration on ${spell} (0 Hit Points)`);
+      const released = endConcentration(campaignId, token.id);
+      lines.push(`${token.name} loses concentration on ${spell} (0 Hit Points)`, ...(await releaseSpellConditions(io, campaignId, released)));
       continue;
     }
     // Relentless Hunter: damage cannot break a Ranger's concentration on Hunter's Mark.
@@ -2747,8 +2891,8 @@ function keepConcentration(
     const rolled = outcome.roll ? `${outcome.roll.total} vs DC ${dc}` : `DC ${dc}`;
     if (outcome.success) lines.push(`${token.name} keeps concentration on ${spell} (${rolled})`);
     else {
-      endConcentration(campaignId, token.id);
-      lines.push(`${token.name} loses concentration on ${spell} (${rolled})`);
+      const released = endConcentration(campaignId, token.id);
+      lines.push(`${token.name} loses concentration on ${spell} (${rolled})`, ...(await releaseSpellConditions(io, campaignId, released)));
     }
   }
   return lines;
@@ -2899,7 +3043,17 @@ async function repeatSavesAtTurnEnd(io: Server, socket: AuthenticatedSocket, cam
   const token = map ? readTokens(map.tokens).find((t) => t.id === tokenId) : undefined;
   if (!map || !token) return;
   const sheet = await sheetOf(token, campaignId);
+  // A spell's conditions are saved against once, as the spell: a success ends every one it gave (Hideous Laughter).
+  const sameSpell = (mark: WeaponMark) => (kept: WeaponMark) =>
+    kept.kind === 'condition' && kept.targetId === tokenId && (mark.spell ? kept.spell?.casterId === mark.spell.casterId && kept.action === mark.action : kept.condition === mark.condition);
+  const seen = new Set<string>();
   for (const mark of due) {
+    if (mark.spell) {
+      const key = `${mark.spell.casterId}:${mark.action}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    const against = mark.spell ? mark.action! : mark.condition!;
     const ability = mark.save!.ability as Ability;
     const dc = mark.save!.dc;
     const modifiers = saveModifiers(readConditions(token.conditions ?? [], typeof sheet?.exhaustionLevel === 'number' ? sheet.exhaustionLevel : undefined), ability, {
@@ -2911,11 +3065,35 @@ async function repeatSavesAtTurnEnd(io: Server, socket: AuthenticatedSocket, cam
       hasLuck(sheet) ? lucky(rollDie) : rollDie
     );
     const label = `${ABILITY_FULL[ability][0].toUpperCase()}${ABILITY_FULL[ability].slice(1)}`;
-    const summary = `${token.name} repeats the ${label} save against ${mark.condition}: ${outcome.roll ? `${outcome.roll.total} vs DC ${dc}` : `fails (DC ${dc})`}${outcome.success ? `, success: no longer ${mark.condition}` : ', failure'}`;
+    const ended = getCombatState(campaignId).marks.filter(sameSpell(mark));
+    const lost = [...new Set(ended.map((kept) => kept.condition!))];
+    // Sleep: a second failure turns the first condition into the next, for the rest of the spell.
+    const then = !outcome.success && mark.spell?.then ? mark.spell.then : null;
+    const result = outcome.success ? `, success: no longer ${lost.join(' and ') || mark.condition}` : then ? `, failure: ${mark.condition} becomes ${then}` : ', failure';
+    const summary = `${token.name} repeats the ${label} save against ${against}: ${outcome.roll ? `${outcome.roll.total} vs DC ${dc}` : `fails (DC ${dc})`}${result}`;
     if (outcome.success) {
-      await takeCondition(io, campaignId, map.id, tokenId, mark.condition!);
+      for (const condition of lost) await takeCondition(io, campaignId, map.id, tokenId, condition);
       const now = getCombatState(campaignId);
-      now.marks = now.marks.filter((kept) => !(kept.kind === 'condition' && kept.targetId === tokenId && kept.condition === mark.condition));
+      now.marks = now.marks.filter((kept) => !sameSpell(mark)(kept));
+      setCombatState(campaignId, now);
+    } else if (then) {
+      await takeCondition(io, campaignId, map.id, tokenId, mark.condition!);
+      await giveCondition(io, campaignId, map.id, tokenId, then);
+      const now = getCombatState(campaignId);
+      const { casterId, mapId: on, concentration, onDamage } = mark.spell!;
+      now.marks = [
+        ...now.marks.filter((kept) => !(kept.kind === 'condition' && kept.targetId === tokenId && (kept.condition === then || kept.condition === mark.condition))),
+        {
+          kind: 'condition',
+          attackerId: tokenId,
+          targetId: tokenId,
+          condition: then,
+          ends: 'spell',
+          turnEndsLeft: 1,
+          action: mark.action,
+          spell: { casterId, mapId: on, concentration, ...(onDamage ? { onDamage } : {}) },
+        },
+      ];
       setCombatState(campaignId, now);
     }
     const roll = outcome.roll;
@@ -3128,7 +3306,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.ATTACK — Make one attack from a token against another on the current map: the server checks reach, range and cover, rolls against Armor Class with the conditions of both and, on a lit map, whether each can see the other (darkness it cannot see into gives the attacker Disadvantage, or the target's unseen attacker Advantage), with `extra` makes a weapon's Cleave or Light extra attack on the attacker's turn (no positive ability modifier to the damage, once a turn each), adds a Rogue's Sneak Attack dice once on each turn to a Finesse or Ranged weapon hit with Advantage or with an ally beside the target, applies the damage to the target's hit points and records the roll in the dice log. With `readied: true` it is the attack the attacker readied against this target with `combat.ready`, made with its reaction. After a Melee weapon or Unarmed Strike hit, a Paladin with Divine Smite prepared and its Bonus Action left is asked (`combat.prompt`) which slot to smite with: 2d8 Radiant, 1d8 more a slot level above 1 and against a Fiend or Undead, doubled on a Critical Hit, spending the slot and the Bonus Action; a Paladin of level 2 or higher is also offered `Divine Smite (no slot)` once until a Long Rest (Paladin's Smite), cast as with a level 1 slot. A Paladin with Radiant Strikes adds 1d8 Radiant to a Melee weapon or Unarmed Strike hit. With `sacredWeapon: true` a Paladin with Sacred Weapon, as it takes the Attack action with a Melee weapon, spends a use of Channel Divinity: for 10 minutes that weapon adds the Charisma modifier (at least +1) to its attack rolls, and with `radiant: true` a hit with it deals Radiant damage instead of the weapon's own type. An attacker standing in an Aura of Courage is not affected by its Frightened condition. After a hit with a Monk weapon or an Unarmed Strike, a Monk with Stunning Strike and a Focus Point left is asked, once a turn: the point is spent and the target makes a Constitution save (DC 8 + Wisdom modifier + Proficiency Bonus), Stunned until the start of the Monk's next turn on a failure, its Speed halved and the next attack roll against it with Advantage on a success. With `cunning: 'poison' | 'trip' | 'withdraw'` a Rogue with Cunning Strike forgoes a Sneak Attack die for the effect, applied when Sneak Attack is dealt: a Constitution save (DC 8 + Dexterity modifier + Proficiency Bonus) or Poisoned, repeating the save at the end of each of its turns (with a Poisoner's Kit); a Large or smaller target's Dexterity save or Prone; or a note that the Rogue may withdraw half its Speed. `cunning` may be two different effects in an array with Improved Cunning Strike, paying the dice of each, and Devious Strikes adds `daze` (2d6: a Constitution save or a note that on its next turn the target only moves, or takes an action, or a Bonus Action), `knockOut` (6d6: a Constitution save or Unconscious, repeating the save at the end of each of its turns and ending when it takes damage) and `obscure` (3d6: a Dexterity save or Blinded until the end of its next turn); a Thief's Supreme Sneak adds `stealth` (1d6, while it has the Invisible condition: a note that the attack does not end it). A Rogue that took Steady Aim this turn makes its next attack roll with Advantage. No attack roll against a creature with Elusive has Advantage unless it is Incapacitated. A level 20 Rogue that misses, with Stroke of Luck unspent, is asked (`combat.prompt`) whether to turn the d20 into a 20, a Critical Hit. With `brutal: 'forceful' | 'hamstring'` a Barbarian with Brutal Strike, on a turn it attacks recklessly, once a turn, gives up Advantage on a Strength attack without Disadvantage: a hit adds 1d10 (2d10 from level 17) of the weapon's type and pushes the target 15 ft or takes 15 ft off its Speed until the Barbarian's next turn. With `reckless: true` (a Barbarian's Reckless Attack, with the first attack roll of its own turn) its attacks using Strength, and attacks against it, have Advantage until its next turn starts. A hit on a creature with Uncanny Dodge or Deflect Attacks and its reaction unspent waits while its controller is asked (`combat.prompt`, answered with `combat.react`), and the ack comes once that is settled. A Monk whose Deflect Attacks brings the damage to 0, with a Focus Point left and the attacker in sight within 5 feet (60 for a ranged attack), is then asked whether to redirect it: the point is spent and the attacker makes a Dexterity save (DC 8 + the Monk's Wisdom modifier + Proficiency Bonus) or takes two Martial Arts dice + the Monk's Dexterity modifier of the attack's damage type. After a hit with a Flurry of Blows strike (`extra: 'flurry'`), a Monk with Open Hand Technique is asked for Addle (no Opportunity Attacks for the target until its next turn starts), Push (a Strength save or pushed 15 ft) or Topple (a Dexterity save or Prone). A Lore Bard (Peerless Skill) that misses with a use of Bardic Inspiration left is asked whether to add its die, the use spent only on a hit. After a hit, a Bard with Cutting Words on another side, able to see the attacker within 60 feet, with its reaction and a use of Bardic Inspiration, is asked before the damage is shown whether `Cutting Words (attack roll)` takes its die off the attack roll, which may turn the hit into a miss (not asked on a natural 20); when it is declined, the Bard is asked again once the damage is rolled whether `Cutting Words (damage)` takes the die off the damage roll. With `opportunity: true` it is the Opportunity Attack the target's movement offered the attacker: one melee attack, with the attacker's reaction, against the target where it stood before it left reach. A Berserker's Frenzy adds as many d6s as its Rage Damage bonus to its first Strength-based hit on a turn it attacks recklessly while raging. A raging Barbarian with Relentless Rage that the damage would drop to 0 Hit Points without killing it outright is asked (`combat.prompt`, option `Relentless Rage`): a Constitution save of DC 10, 5 more for each use since its last rest, and on a success its Hit Points become twice its Barbarian level. Once the attack is answered, a damaged creature with Retaliation, within 5 feet of the attacker and with its reaction left, is asked (option `Retaliation`): a yes adds an offer with `reason: 'Retaliation'` to the combat state's `opportunities`, taken with `opportunity: true` like an Opportunity Attack. For a Ranger: a hit on the creature its Hunter's Mark marks adds 1d6 Force (1d10 with Foe Slayer) and its attack rolls against it have Advantage with Precise Hunter. For a Hunter whose sheet names the option: Colossus Slayer adds 1d8 of the weapon's type once per turn to a weapon hit on a creature missing Hit Points; `extra: 'horde'` is Horde Breaker, once on each of its turns, another attack with a weapon it has attacked with against a different creature within 5 feet of that attack's target that it has not attacked this turn; Opportunity Attacks against it have Disadvantage with Escape the Horde; a creature that has hit it this turn has Disadvantage on its other attack rolls against it with Multiattack Defense. With Superior Hunter's Prey, once per turn after damaging the marked creature, the Hunter's controller is asked which other creature within 30 feet of it takes the mark's die too. A Hunter with Superior Hunter's Defense and its reaction unspent is asked after a hit which of the damage types taken it resists until the turn ends. For an Evoker, a cantrip that misses deals half its damage (Potent Cantrip), a Wizard Evocation spell adds the Intelligence modifier to its damage (Empowered Evocation), and `overchannel: true` makes a Wizard spell cast with a slot of level 1–5 deal its maximum damage. With `pactDamage: 'necrotic' | 'psychic' | 'radiant'` a Warlock's pact weapon deals that type instead of its own; Thirsting Blade and Devouring Blade give it two and three attacks in the Attack action, all of them made with the pact weapon. After a hit with the pact weapon its Warlock is asked, once a turn each, about Eldritch Smite (a Pact Magic slot: 1d8 Force plus 1d8 per slot level, and Prone for a Huge or smaller target) and Lifedrinker (1d6 Necrotic, Psychic or Radiant, then a Hit Point Die spent to heal). After any hit a Fiend Patron Warlock with Hurl Through Hell is asked, once a turn: its use (or a Pact Magic slot once it is spent), and the target makes a Charisma save against the spell save DC or takes 8d10 Psychic damage (not a Fiend) and is Incapacitated until the end of the Warlock's next turn. A target dropped to 0 Hit Points gives Dark One's Blessing's Temporary Hit Points to an enemy Fiend Patron Warlock that did it or stands within 10 feet. An attacker whose character holds Heroic Inspiration is asked after a miss (`combat.prompt`, option `Heroic Inspiration`): one d20 is rolled again (with two dice, the lower), the new roll stands and the inspiration is expended. With the Grappler feat, attack rolls against a creature the attacker grappled with an Unarmed Strike have Advantage, and once per turn a hit with an Unarmed Strike of the Attack action on its own turn asks `Punch and Grab`: the target then saves against the Grapple as well. With the Boon of Combat Prowess a roll that still misses asks `Boon of Combat Prowess`, which turns it into a hit, once until the start of the attacker's next turn. With the Boon of Irresistible Offense the attacker's Bludgeoning, Piercing and Slashing damage ignores Resistance, and a 20 on the d20 adds damage equal to its Strength or Dexterity score. A hit on a creature with the Shield spell prepared, a spell slot and its reaction left, that +5 to its Armor Class would turn into a miss, waits before its damage is shown while its controller is asked (`combat.prompt`, option `Shield (level N slot)`, the lowest slot left): a yes spends the slot and the reaction, decides the same roll again against the higher Armor Class, and leaves a `shield` mark that keeps the +5 until the caster's next turn starts. A spell cast from a sheet (one with a Verbal, Somatic or Material component) first asks each creature on another side that has Counterspell prepared, a slot of level 3 or higher and its reaction, within 60 feet and seeing the caster (option `Counterspell (level N slot)`): a yes spends that slot and reaction and the caster makes a Constitution save against the reactor's spell save DC, and on a failure the spell dissipates, the ack carrying `countered: true`, the caster's action spent and its slot kept. Once the attack is answered, a creature it damaged that has Hellish Rebuke prepared, a slot and its reaction, and sees the attacker within 60 feet, is asked which slot to cast it with (options `Hellish Rebuke (level N slot)`): the attacker makes a Dexterity save against its spell save DC, 2d10 Fire damage and 1d10 more a slot level above 1, half on a success, logged as its own line. The DM, or the player who controls the attacker; a player may not target a hidden token.
+   * COMBAT.ATTACK — Make one attack from a token against another on the current map: the server checks reach, range and cover, rolls against Armor Class with the conditions of both and, on a lit map, whether each can see the other (darkness it cannot see into gives the attacker Disadvantage, or the target's unseen attacker Advantage), with `extra` makes a weapon's Cleave or Light extra attack on the attacker's turn (no positive ability modifier to the damage, once a turn each), adds a Rogue's Sneak Attack dice once on each turn to a Finesse or Ranged weapon hit with Advantage or with an ally beside the target, applies the damage to the target's hit points and records the roll in the dice log. With `readied: true` it is the attack the attacker readied against this target with `combat.ready`, made with its reaction. After a Melee weapon or Unarmed Strike hit, a Paladin with Divine Smite prepared and its Bonus Action left is asked (`combat.prompt`) which slot to smite with: 2d8 Radiant, 1d8 more a slot level above 1 and against a Fiend or Undead, doubled on a Critical Hit, spending the slot and the Bonus Action; a Paladin of level 2 or higher is also offered `Divine Smite (no slot)` once until a Long Rest (Paladin's Smite), cast as with a level 1 slot. A Paladin with Radiant Strikes adds 1d8 Radiant to a Melee weapon or Unarmed Strike hit. With `sacredWeapon: true` a Paladin with Sacred Weapon, as it takes the Attack action with a Melee weapon, spends a use of Channel Divinity: for 10 minutes that weapon adds the Charisma modifier (at least +1) to its attack rolls, and with `radiant: true` a hit with it deals Radiant damage instead of the weapon's own type. An attacker standing in an Aura of Courage is not affected by its Frightened condition. After a hit with a Monk weapon or an Unarmed Strike, a Monk with Stunning Strike and a Focus Point left is asked, once a turn: the point is spent and the target makes a Constitution save (DC 8 + Wisdom modifier + Proficiency Bonus), Stunned until the start of the Monk's next turn on a failure, its Speed halved and the next attack roll against it with Advantage on a success. With `cunning: 'poison' | 'trip' | 'withdraw'` a Rogue with Cunning Strike forgoes a Sneak Attack die for the effect, applied when Sneak Attack is dealt: a Constitution save (DC 8 + Dexterity modifier + Proficiency Bonus) or Poisoned, repeating the save at the end of each of its turns (with a Poisoner's Kit); a Large or smaller target's Dexterity save or Prone; or a note that the Rogue may withdraw half its Speed. `cunning` may be two different effects in an array with Improved Cunning Strike, paying the dice of each, and Devious Strikes adds `daze` (2d6: a Constitution save or a note that on its next turn the target only moves, or takes an action, or a Bonus Action), `knockOut` (6d6: a Constitution save or Unconscious, repeating the save at the end of each of its turns and ending when it takes damage) and `obscure` (3d6: a Dexterity save or Blinded until the end of its next turn); a Thief's Supreme Sneak adds `stealth` (1d6, while it has the Invisible condition: a note that the attack does not end it). A Rogue that took Steady Aim this turn makes its next attack roll with Advantage. No attack roll against a creature with Elusive has Advantage unless it is Incapacitated. A level 20 Rogue that misses, with Stroke of Luck unspent, is asked (`combat.prompt`) whether to turn the d20 into a 20, a Critical Hit. With `brutal: 'forceful' | 'hamstring'` a Barbarian with Brutal Strike, on a turn it attacks recklessly, once a turn, gives up Advantage on a Strength attack without Disadvantage: a hit adds 1d10 (2d10 from level 17) of the weapon's type and pushes the target 15 ft or takes 15 ft off its Speed until the Barbarian's next turn. With `reckless: true` (a Barbarian's Reckless Attack, with the first attack roll of its own turn) its attacks using Strength, and attacks against it, have Advantage until its next turn starts. A hit on a creature with Uncanny Dodge or Deflect Attacks and its reaction unspent waits while its controller is asked (`combat.prompt`, answered with `combat.react`), and the ack comes once that is settled. A Monk whose Deflect Attacks brings the damage to 0, with a Focus Point left and the attacker in sight within 5 feet (60 for a ranged attack), is then asked whether to redirect it: the point is spent and the attacker makes a Dexterity save (DC 8 + the Monk's Wisdom modifier + Proficiency Bonus) or takes two Martial Arts dice + the Monk's Dexterity modifier of the attack's damage type. After a hit with a Flurry of Blows strike (`extra: 'flurry'`), a Monk with Open Hand Technique is asked for Addle (no Opportunity Attacks for the target until its next turn starts), Push (a Strength save or pushed 15 ft) or Topple (a Dexterity save or Prone). A Lore Bard (Peerless Skill) that misses with a use of Bardic Inspiration left is asked whether to add its die, the use spent only on a hit. After a hit, a Bard with Cutting Words on another side, able to see the attacker within 60 feet, with its reaction and a use of Bardic Inspiration, is asked before the damage is shown whether `Cutting Words (attack roll)` takes its die off the attack roll, which may turn the hit into a miss (not asked on a natural 20); when it is declined, the Bard is asked again once the damage is rolled whether `Cutting Words (damage)` takes the die off the damage roll. With `opportunity: true` it is the Opportunity Attack the target's movement offered the attacker: one melee attack, with the attacker's reaction, against the target where it stood before it left reach. A Berserker's Frenzy adds as many d6s as its Rage Damage bonus to its first Strength-based hit on a turn it attacks recklessly while raging. A raging Barbarian with Relentless Rage that the damage would drop to 0 Hit Points without killing it outright is asked (`combat.prompt`, option `Relentless Rage`): a Constitution save of DC 10, 5 more for each use since its last rest, and on a success its Hit Points become twice its Barbarian level. Once the attack is answered, a damaged creature with Retaliation, within 5 feet of the attacker and with its reaction left, is asked (option `Retaliation`): a yes adds an offer with `reason: 'Retaliation'` to the combat state's `opportunities`, taken with `opportunity: true` like an Opportunity Attack. For a Ranger: a hit on the creature its Hunter's Mark marks adds 1d6 Force (1d10 with Foe Slayer) and its attack rolls against it have Advantage with Precise Hunter. For a Hunter whose sheet names the option: Colossus Slayer adds 1d8 of the weapon's type once per turn to a weapon hit on a creature missing Hit Points; `extra: 'horde'` is Horde Breaker, once on each of its turns, another attack with a weapon it has attacked with against a different creature within 5 feet of that attack's target that it has not attacked this turn; Opportunity Attacks against it have Disadvantage with Escape the Horde; a creature that has hit it this turn has Disadvantage on its other attack rolls against it with Multiattack Defense. With Superior Hunter's Prey, once per turn after damaging the marked creature, the Hunter's controller is asked which other creature within 30 feet of it takes the mark's die too. A Hunter with Superior Hunter's Defense and its reaction unspent is asked after a hit which of the damage types taken it resists until the turn ends. For an Evoker, a cantrip that misses deals half its damage (Potent Cantrip), a Wizard Evocation spell adds the Intelligence modifier to its damage (Empowered Evocation), and `overchannel: true` makes a Wizard spell cast with a slot of level 1–5 deal its maximum damage. With `pactDamage: 'necrotic' | 'psychic' | 'radiant'` a Warlock's pact weapon deals that type instead of its own; Thirsting Blade and Devouring Blade give it two and three attacks in the Attack action, all of them made with the pact weapon. After a hit with the pact weapon its Warlock is asked, once a turn each, about Eldritch Smite (a Pact Magic slot: 1d8 Force plus 1d8 per slot level, and Prone for a Huge or smaller target) and Lifedrinker (1d6 Necrotic, Psychic or Radiant, then a Hit Point Die spent to heal). After any hit a Fiend Patron Warlock with Hurl Through Hell is asked, once a turn: its use (or a Pact Magic slot once it is spent), and the target makes a Charisma save against the spell save DC or takes 8d10 Psychic damage (not a Fiend) and is Incapacitated until the end of the Warlock's next turn. A target dropped to 0 Hit Points gives Dark One's Blessing's Temporary Hit Points to an enemy Fiend Patron Warlock that did it or stands within 10 feet. An attacker whose character holds Heroic Inspiration is asked after a miss (`combat.prompt`, option `Heroic Inspiration`): one d20 is rolled again (with two dice, the lower), the new roll stands and the inspiration is expended. With the Grappler feat, attack rolls against a creature the attacker grappled with an Unarmed Strike have Advantage, and once per turn a hit with an Unarmed Strike of the Attack action on its own turn asks `Punch and Grab`: the target then saves against the Grapple as well. With the Boon of Combat Prowess a roll that still misses asks `Boon of Combat Prowess`, which turns it into a hit, once until the start of the attacker's next turn. With the Boon of Irresistible Offense the attacker's Bludgeoning, Piercing and Slashing damage ignores Resistance, and a 20 on the d20 adds damage equal to its Strength or Dexterity score. A hit on a creature with the Shield spell prepared, a spell slot and its reaction left, that +5 to its Armor Class would turn into a miss, waits before its damage is shown while its controller is asked (`combat.prompt`, option `Shield (level N slot)`, the lowest slot left): a yes spends the slot and the reaction, decides the same roll again against the higher Armor Class, and leaves a `shield` mark that keeps the +5 until the caster's next turn starts. A spell cast from a sheet (one with a Verbal, Somatic or Material component) first asks each creature on another side that has Counterspell prepared, a slot of level 3 or higher and its reaction, within 60 feet and seeing the caster (option `Counterspell (level N slot)`): a yes spends that slot and reaction and the caster makes a Constitution save against the reactor's spell save DC, and on a failure the spell dissipates, the ack carrying `countered: true`, the caster's action spent and its slot kept. Once the attack is answered, a creature it damaged that has Hellish Rebuke prepared, a slot and its reaction, and sees the attacker within 60 feet, is asked which slot to cast it with (options `Hellish Rebuke (level N slot)`): the attacker makes a Dexterity save against its spell save DC, 2d10 Fire damage and 1d10 more a slot level above 1, half on a success, logged as its own line. A spell attack whose hit gives a condition (Ray of Sickness: Poisoned until the end of the caster's next turn) gives it as `combat.save` does. The DM, or the player who controls the attacker; a player may not target a hidden token.
    */
   socket.on('combat.attack', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -3977,7 +4155,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       // A concentration spell cast starts its concentration, ending any other.
       const concentrating = action.spell ? findSpell(action.name) : null;
-      if (concentrating?.concentration) startConcentration(campaignId, attackerId, concentrating.name);
+      const released = concentrating?.concentration ? await releaseSpellConditions(io, campaignId, startConcentration(campaignId, attackerId, concentrating.name)) : [];
       if (vexed || sapped || helped || studied) useMarks(campaignId, [vexed, sapped, helped, studied]);
       // Studied Attacks: a miss gives the Fighter Advantage on its next attack roll against this creature.
       if (!result.outcome.hit && hasStudiedAttacks(attackerFeatures)) addMark(campaignId, { kind: 'studied', attackerId, targetId });
@@ -4011,10 +4189,17 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (attackerRaging && turnNow.currentTokenId === attackerId) keepRaging(campaignId, attackerId);
       const mastered = await applyMastery(io, campaignId, map, action, attackerToken, attackerSheet, targetToken, targetSheet, result, target.defences);
       // A stat block's hit can leave a condition: a grapple, a poison, a fall.
-      const riders =
+      const riders: string[] =
         action.source === 'statBlock' && result.outcome.hit && !result.dropped
           ? await applyRiders(io, campaignId, map.id, attackerToken, targetToken, conditionsOnHit(action.text ?? ''))
           : [];
+      riders.unshift(...released);
+      // A spell attack's hit can leave a condition too: Ray of Sickness poisons.
+      const hitSpell = action.spell && action.source === 'spell' ? findSpell(action.spell.id) : null;
+      const hitRow = hitSpell ? spellConditionsOf(hitSpell) : null;
+      if (hitSpell && hitRow?.onHit && result.outcome.hit && !result.dropped) {
+        riders.push(...(await applySpellConditions(io, campaignId, map.id, attackerToken, targetToken, hitSpell, hitRow, hitRow.conditions, undefined)));
+      }
       // The Advantage a saved Stunning Strike gave is used by this roll; the halved Speed stays.
       if (staggered) {
         const now = getCombatState(campaignId);
@@ -5295,7 +5480,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.CONCENTRATE — A token's caster starts concentrating on a spell its sheet has ready that needs Concentration (one it cast by hand, a buff the VTT does not roll), ending its concentration on any other; or, with `end: true`, ends its concentration. During combat. A concentration spell cast through `combat.attack` or `combat.save` starts concentration by itself, and damage makes the caster save to keep it. Hunter's Mark takes a `targetId`, the creature it marks (a Bonus Action on the Ranger's own turn): the caster's attack hits on it add 1d6 Force while the concentration lasts. The die is a d10 with Foe Slayer, and damage does not break this concentration with Relentless Hunter. A Hunter (Hunter's Lore) is answered with `lore`, the marked creature's Immunities, Resistances and Vulnerabilities, also added to the ack's `summary`. The DM, or the player who controls the token.
+   * COMBAT.CONCENTRATE — A token's caster starts concentrating on a spell its sheet has ready that needs Concentration (one it cast by hand, a buff the VTT does not roll), ending its concentration on any other; or, with `end: true`, ends its concentration. During combat. A concentration spell cast through `combat.attack` or `combat.save` starts concentration by itself, and damage makes the caster save to keep it. When concentration ends (ended here, replaced by another spell, a failed save on damage, 0 Hit Points), the conditions its spell gave come off and the summary says so ("Bandit is no longer Paralyzed (Hold Person ends)"). Hunter's Mark takes a `targetId`, the creature it marks (a Bonus Action on the Ranger's own turn): the caster's attack hits on it add 1d6 Force while the concentration lasts. The die is a d10 with Foe Slayer, and damage does not break this concentration with Relentless Hunter. A Hunter (Hunter's Lore) is answered with `lore`, the marked creature's Immunities, Resistances and Vulnerabilities, also added to the ack's `summary`. The DM, or the player who controls the token.
    */
   socket.on('combat.concentrate', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -5320,8 +5505,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (end) {
         const was = concentrationOf(campaignId, tokenId);
         if (!was) return refuseRequest(socket, ack, `${token.name} is not concentrating`);
-        endConcentration(campaignId, tokenId);
-        summary = `${token.name} ends concentration on ${was}`;
+        const released = await releaseSpellConditions(io, campaignId, endConcentration(campaignId, tokenId));
+        summary = [`${token.name} ends concentration on ${was}`, ...released].join('; ');
       } else {
         const sheet = await sheetOf(token, campaignId);
         const known = sheet ? concentrationSpellsOf(sheet as SheetSpellcasting) : [];
@@ -5343,9 +5528,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         const now = getCombatState(campaignId);
         const ownTurn = someoneActing(now) && now.currentTokenId === tokenId && now.turn !== null;
         if (marking && ownTurn && now.turn!.bonusAction) return refuseRequest(socket, ack, `${token.name} has used its Bonus Action this turn`);
-        startConcentration(campaignId, tokenId, chosen, marked?.id);
+        const released = await releaseSpellConditions(io, campaignId, startConcentration(campaignId, tokenId, chosen, marked?.id));
         if (marking && ownTurn) spendBonusAction(campaignId, tokenId);
-        summary = `${token.name} concentrates on ${chosen}${marked ? `, marking ${marked.name}` : ''}${was && was !== chosen ? `, ending ${was}` : ''}`;
+        summary = [`${token.name} concentrates on ${chosen}${marked ? `, marking ${marked.name}` : ''}${was && was !== chosen ? `, ending ${was}` : ''}`, ...released].join('; ');
         // Hunter's Lore: the Hunter knows what the creature it marks is immune, resistant and vulnerable to. Its player alone is told.
         if (marked && hasHunterFeature(sheet, "Hunter's Lore")) {
           lore = huntersLore(marked.name, combatant(marked, await sheetOf(marked, campaignId), [], isRaging(campaignId, marked.id)).defences);
@@ -5542,7 +5727,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.SAVE — Use an action or spell that calls for a saving throw against one or more tokens on the current map: the server rolls the damage once and a save for each target with its own conditions, cover and the best Aura of Protection it stands in, asks a Fighter that failed whether to roll again with Indomitable (and a Monk with Disciplined Survivor whether to roll again for a Focus Point) and a level 20 Rogue that failed whether to turn the d20 into a 20 with Stroke of Luck, asks a Bard of level 7 or more within 30 feet of a creature that failed a save against an effect applying Charmed or Frightened whether to take Countercharm (a Reaction: the save is rolled again with Advantage), refuses more targets than an action that chooses them allows (a Paladin's Abjure Foes: its Charisma modifier, at least one; a failed Wisdom save leaves the creature Frightened for 1 minute or until it takes damage, and spends a use of Channel Divinity), leaves a condition a stat block's effect gives off a creature that an Aura of Courage (Frightened) or Aura of Devotion (Charmed) keeps immune, applies full, half or no damage to each one's hit points and records the roll in the dice log. A Berserker's `Intimidating Presence` is one of its actions, a Bonus Action against creatures of its choice within 30 feet: a Wisdom save (DC 8 + Strength modifier + Proficiency Bonus) or the Frightened condition, saved against again at the end of each of the creature's turns; it spends its one use, and once that is gone it is listed as `Intimidating Presence (a use of Rage)` and spends a use of Rage. A raging creature with Mindless Rage takes neither the Charmed nor the Frightened condition from a failed save. A failed Strength save of a Barbarian with Indomitable Might uses its Strength score when that meets the DC. Relentless Rage and Retaliation are asked as for `combat.attack`. For an Evoker, `sculpt: { targetIds }` (Sculpt Spells) makes up to 1 + the slot's level of an Evocation spell's other targets succeed and take no damage, `overchannel: true` makes a Wizard spell cast with a slot of level 1–5 deal its maximum damage (later uses before a Long Rest deal the Wizard Necrotic damage), a cantrip saved against deals half damage (Potent Cantrip) and a Wizard Evocation spell adds the Intelligence modifier to its damage roll (Empowered Evocation). Magic Missile is cast here too, with no saving throw: `darts` says how many of its darts strike each of `targetIds`. The DM, or the player who controls the acting token; a player may not target a hidden token. A Land Druid's `Land's Aid` also takes `healId`, the creature in its area that regains Hit Points: the server rolls them after the damage, spends a use of Wild Shape, and answers with `healed`. A Hunter with Superior Hunter's Defense and its reaction unspent that takes damage from it is asked (`combat.prompt`) which of the damage types it resists until the turn ends. A Fiend Patron Warlock that failed, with a use of Dark One's Own Luck left, is asked whether to add 1d10; a target dropped to 0 Hit Points gives Dark One's Blessing's Temporary Hit Points to an enemy Fiend Patron Warlock that did it or stands within 10 feet. A target whose character holds Heroic Inspiration and fails a save it rolled is offered `Heroic Inspiration` in the same prompt as Indomitable: one d20 is rolled again, the new roll stands and the inspiration is expended. The damage of a source with the Boon of Irresistible Offense ignores Resistance to Bludgeoning, Piercing and Slashing. A spell cast from a sheet or from a stat block's Spellcasting can be answered with Counterspell as in `combat.attack` (by a character, or by a stat block that casts it, such as the Mage's Protective Magic): on the caster's failed Constitution save the ack carries `countered: true` and no targets, the action is spent and the slot, or the stat block's use a day, kept. A stat block's action or spell with uses a day is refused once they are gone, and spends one when resolved. Once the action is answered, each creature it damaged that has Hellish Rebuke prepared is asked as in `combat.attack`. A creature Magic Missile is cast at that could cast Shield is asked before the damage is shown (option `Shield (level N slot)`): a yes, or a Shield already up, means the darts deal it no damage.
+   * COMBAT.SAVE — Use an action or spell that calls for a saving throw against one or more tokens on the current map: the server rolls the damage once and a save for each target with its own conditions, cover and the best Aura of Protection it stands in, asks a Fighter that failed whether to roll again with Indomitable (and a Monk with Disciplined Survivor whether to roll again for a Focus Point) and a level 20 Rogue that failed whether to turn the d20 into a 20 with Stroke of Luck, asks a Bard of level 7 or more within 30 feet of a creature that failed a save against an effect applying Charmed or Frightened whether to take Countercharm (a Reaction: the save is rolled again with Advantage), refuses more targets than an action that chooses them allows (a Paladin's Abjure Foes: its Charisma modifier, at least one; a failed Wisdom save leaves the creature Frightened for 1 minute or until it takes damage, and spends a use of Channel Divinity), leaves a condition a stat block's effect gives off a creature that an Aura of Courage (Frightened) or Aura of Devotion (Charmed) keeps immune, applies full, half or no damage to each one's hit points and records the roll in the dice log. A Berserker's `Intimidating Presence` is one of its actions, a Bonus Action against creatures of its choice within 30 feet: a Wisdom save (DC 8 + Strength modifier + Proficiency Bonus) or the Frightened condition, saved against again at the end of each of the creature's turns; it spends its one use, and once that is gone it is listed as `Intimidating Presence (a use of Rage)` and spends a use of Rage. A raging creature with Mindless Rage takes neither the Charmed nor the Frightened condition from a failed save. A failed Strength save of a Barbarian with Indomitable Might uses its Strength score when that meets the DC. Relentless Rage and Retaliation are asked as for `combat.attack`. For an Evoker, `sculpt: { targetIds }` (Sculpt Spells) makes up to 1 + the slot's level of an Evocation spell's other targets succeed and take no damage, `overchannel: true` makes a Wizard spell cast with a slot of level 1–5 deal its maximum damage (later uses before a Long Rest deal the Wizard Necrotic damage), a cantrip saved against deals half damage (Potent Cantrip) and a Wizard Evocation spell adds the Intelligence modifier to its damage roll (Empowered Evocation). Magic Missile is cast here too, with no saving throw: `darts` says how many of its darts strike each of `targetIds`. The DM, or the player who controls the acting token; a player may not target a hidden token. A Land Druid's `Land's Aid` also takes `healId`, the creature in its area that regains Hit Points: the server rolls them after the damage, spends a use of Wild Shape, and answers with `healed`. A Hunter with Superior Hunter's Defense and its reaction unspent that takes damage from it is asked (`combat.prompt`) which of the damage types it resists until the turn ends. A Fiend Patron Warlock that failed, with a use of Dark One's Own Luck left, is asked whether to add 1d10; a target dropped to 0 Hit Points gives Dark One's Blessing's Temporary Hit Points to an enemy Fiend Patron Warlock that did it or stands within 10 feet. A target whose character holds Heroic Inspiration and fails a save it rolled is offered `Heroic Inspiration` in the same prompt as Indomitable: one d20 is rolled again, the new roll stands and the inspiration is expended. The damage of a source with the Boon of Irresistible Offense ignores Resistance to Bludgeoning, Piercing and Slashing. A spell cast from a sheet or from a stat block's Spellcasting can be answered with Counterspell as in `combat.attack` (by a character, or by a stat block that casts it, such as the Mage's Protective Magic): on the caster's failed Constitution save the ack carries `countered: true` and no targets, the action is spent and the slot, or the stat block's use a day, kept. A stat block's action or spell with uses a day is refused once they are gone, and spends one when resolved. Once the action is answered, each creature it damaged that has Hellish Rebuke prepared is asked as in `combat.attack`. A creature Magic Missile is cast at that could cast Shield is asked before the damage is shown (option `Shield (level N slot)`): a yes, or a Shield already up, means the darts deal it no damage. A spell that gives a condition (the table in `rules/dnd/spellConditions.ts`: Hold Person, Sleep, Hideous Laughter, Charm Person, Hypnotic Pattern, Entangle and others) gives it to each creature that fails, unless an aura, Mindless Rage, Nature's Ward or its stat block's Condition Immunities keep it off; it lasts as the spell says: saved against again at the end of each of the creature's turns (one save for all the spell's conditions; Sleep's second failure turns Incapacitated into Unconscious), until the start or end of the caster's next turn, ended by damage (or, for Hideous Laughter and the Dominate spells, a save on damage), and for a concentration spell until the caster's concentration ends. Blindness/Deafness takes `condition` ('Blinded' or 'Deafened'), refused when missing or given for another spell. A spell that adds a creature for each slot level above its own (Hold Person, Charm Person) is refused more targets than the slot allows, and Hold Person, Charm Person, Dominate Person, Animal Friendship and Dominate Beast refuse a stat block of another creature type. The action list's `save` carries `conditions` (or `chooseCondition`) and `targetsPerSlot` for these spells.
    */
   socket.on('combat.save', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -5552,7 +5737,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!withinCeiling(socket, 'combat.save', ack)) return;
       const parsed = CombatSaveSchema.safeParse(data);
       if (!parsed.success) return refuseRequest(socket, ack, parsed.error.issues[0]?.message ?? 'Invalid request');
-      const { sourceId, targetIds, action: actionIndex, slotLevel, point, metamagic, healId, sculpt, overchannel, darts } = parsed.data;
+      const { sourceId, targetIds, action: actionIndex, slotLevel, point, metamagic, healId, sculpt, overchannel, darts, condition: chosenCondition } = parsed.data;
 
       const map = await currentMap(campaignId);
       if (!map) return refuseRequest(socket, ack, 'Combat is resolved for D&D campaigns, on the map on screen');
@@ -5635,6 +5820,16 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
             ? distanceFeet(standing(healed), { cell: point, size: { width: 1, height: 1 } }, board) > radius
             : targetTokens.some((token) => distanceFeet(standing(healed), standing(token), board) > 2 * radius));
         if (outside) return refuseRequest(socket, ack, `${healed.name} is not in the area of ${action.name}`);
+      }
+      // A spell that gives a condition: the caster's choice of one (Blindness/Deafness), and the creature type it targets.
+      const castSpell = action.spell && action.source === 'spell' ? findSpell(action.spell.id) : null;
+      const spellRow = castSpell ? spellConditionsOf(castSpell) : null;
+      const spellGives = spellRow && !spellRow.onHit ? chosenConditions(spellRow, castSpell!.name, chosenCondition) : chosenCondition ? [] : null;
+      if (chosenCondition && (!spellRow || spellRow.onHit)) return refuseRequest(socket, ack, `${action.name} gives no condition to choose`);
+      if (spellGives && 'error' in spellGives) return refuseRequest(socket, ack, spellGives.error);
+      if (spellRow?.creatureType) {
+        const other = targetTokens.find((token) => !targetableType(spellRow, token.statBlock?.creatureType));
+        if (other) return refuseRequest(socket, ack, `${other.name} is not a ${spellRow.creatureType}, which ${action.name} targets`);
       }
       // Turn Undead chooses Undead only.
       if (action.onlyCreatureType) {
@@ -6031,7 +6226,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       // A Bard that took Countercharm spends its Reaction.
       for (const bard of countercharmed.values()) await spendReaction(io, campaignId, bard.id);
       const concentrating = action.spell ? findSpell(action.name) : null;
-      if (concentrating?.concentration) startConcentration(campaignId, sourceId, concentrating.name);
+      // A new concentration ends the old, and the conditions its spell gave.
+      const released = concentrating?.concentration ? await releaseSpellConditions(io, campaignId, startConcentration(campaignId, sourceId, concentrating.name)) : [];
       const endured = await applyDealt(
         io,
         campaignId,
@@ -6050,7 +6246,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         ))
       );
       // A stat block's effect can leave a condition on each creature that fails.
-      const riders: string[] = [];
+      const riders: string[] = [...released];
       // Land's Aid: the creature named regains its dice of Hit Points, after the damage.
       let restored: number | null = null;
       if (healed && action.areaHeal) {
@@ -6063,6 +6259,15 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         for (const [index, target] of result.targets.entries()) {
           if (!target.outcome.success && !target.dropped) riders.push(
             ...(await applyRiders(io, campaignId, map.id, sourceToken, targetTokens[index], written, action.save ? { ability: action.save.ability, dc: action.save.dc } : undefined))
+          );
+        }
+      }
+      // A spell of the table in spellConditions.ts: Hold Person paralyzes, Sleep incapacitates, Charm Person charms.
+      if (castSpell && spellRow && spellGives && !('error' in spellGives)) {
+        for (const [index, target] of result.targets.entries()) {
+          if (target.outcome.success || target.dropped) continue;
+          riders.push(
+            ...(await applySpellConditions(io, campaignId, map.id, sourceToken, targetTokens[index], castSpell, spellRow, spellGives, { ability: action.save!.ability, dc: action.save!.dc }))
           );
         }
       }

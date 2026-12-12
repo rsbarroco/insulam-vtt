@@ -23,6 +23,7 @@ import {
   type DamageComponent,
 } from './actions';
 import { resourcesOf } from './resources';
+import { spellTargetCount } from './spellConditions';
 
 export interface Spell {
   /** The name in lower case with hyphens: "fire-bolt". */
@@ -234,6 +235,9 @@ export function actionFromSpell(spell: Spell, caster: Caster, slotLevel: number 
   } else if (mechanics.save) {
     action.save = { ability: mechanics.save, dc: caster.spellSaveDC, damage, halfOnSuccess: mechanics.halfOnSuccess };
   }
+  // Hold Person and its kind: one creature more for each slot level above the spell's.
+  const targets = spellTargetCount(spell, slotLevel);
+  if (targets !== null && action.save) action.maxTargets = targets;
   return action;
 }
 
