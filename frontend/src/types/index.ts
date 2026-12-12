@@ -1655,6 +1655,8 @@ export interface WeaponMark {
   ends?: 'start' | 'end' | 'save' | 'spell';
   /** For `ends: 'save'`: the save the target repeats at the end of each of its turns. */
   save?: { ability: string; dc: number };
+  /** For a `condition` mark a spell gave (its name in `action`): the caster, its map, whether it ends with the caster's concentration, what damage does to it, and the condition a failed repeated save gives in its place (Sleep). */
+  spell?: { casterId: string; mapId: string; concentration: boolean; onDamage?: 'end' | 'save' | 'advantage'; then?: string };
   /** For a `recharge` mark: the action spent, until a d6 at the start of the creature's turn gives it back. */
   action?: string;
 }
