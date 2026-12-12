@@ -298,6 +298,8 @@ export default function AttackMenu({
   const [radiant, setRadiant] = useState(false);
   // The other creatures an action that chooses several (Abjure Foes) is also aimed at, by action index.
   const [alsoAt, setAlsoAt] = useState<Record<number, string[]>>({});
+  /** The condition chosen for a spell that lets its caster choose one (Blindness/Deafness), by action. */
+  const [chosenCondition, setChosenCondition] = useState<Record<number, string>>({});
   // An Evoker's choices as a spell is cast: the creatures Sculpt Spells protects, and Overchannel.
   const [sculpted, setSculpted] = useState<string[]>([]);
   const [overchannel, setOverchannel] = useState(false);
@@ -393,9 +395,19 @@ export default function AttackMenu({
     onResolved({ ok: true, summary: lines.join(' · '), landed });
   };
 
-  /** The other creatures within range of an action that chooses several: Abjure Foes takes as many as it says. */
+  /**
+   * How many more creatures than the one aimed at an action can choose: Abjure Foes as many as it says, Hold Person
+   * one more for each slot level above its own, up to the highest slot left (the server checks the slot cast with).
+   */
+  const extraTargets = (action: CombatActionSummary) =>
+    (action.save?.maxTargets ?? 1) -
+    1 +
+    (action.save?.targetsPerSlot && action.spell
+      ? Math.max(0, Math.max(action.spell.level, ...action.spell.slotLevels) - action.spell.level)
+      : 0);
+  /** The other creatures within range of an action that chooses several. */
   const othersInRange = (action: CombatActionSummary) =>
-    (action.save?.maxTargets ?? 1) > 1 && action.save?.rangeFeet
+    extraTargets(action) > 0 && action.save?.rangeFeet
       ? caughtBy({ shape: 'emanation', sizeFeet: action.save.rangeFeet }).filter(
           (creature) => creature.id !== attacker.id && creature.id !== target.id
         )
@@ -497,6 +509,13 @@ export default function AttackMenu({
         ? { metamagic: { option: meta, ...(metaPicks ? { targetIds: metaPicks } : {}), ...(meta === 'transmuted' ? { damageType: transmuteTo } : {}) } }
         : {}),
       ...(action.sculpt && sculptPicks.length > 0 ? { sculpt: { targetIds: sculptPicks } } : {}),
+      ...(action.save?.chooseCondition
+        ? {
+            condition: (chosenCondition[action.index] ?? action.save.chooseCondition[0]) as
+              | 'Blinded'
+              | 'Deafened',
+          }
+        : {}),
       ...maximum,
     });
     setBusy(false);
@@ -667,7 +686,7 @@ export default function AttackMenu({
                   />
                   {othersInRange(action).length > 0 && (
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 text-xs text-ink-muted">
-                      Also, up to {action.save!.maxTargets! - 1} more:
+                      Also, up to {extraTargets(action)} more:
                       {othersInRange(action).map((creature) => {
                         const picked = alsoAt[action.index] ?? [];
                         const checked = picked.includes(creature.id);
@@ -676,7 +695,7 @@ export default function AttackMenu({
                             <input
                               type="checkbox"
                               checked={checked}
-                              disabled={!checked && picked.length >= action.save!.maxTargets! - 1}
+                              disabled={!checked && picked.length >= extraTargets(action)}
                               onChange={() =>
                                 setAlsoAt((all) => ({
                                   ...all,
@@ -691,6 +710,25 @@ export default function AttackMenu({
                         );
                       })}
                     </span>
+                  )}
+                  {action.save?.chooseCondition && (
+                    <label className="flex items-center gap-2 px-2 pb-1 text-xs text-ink-muted">
+                      Condition:
+                      <select
+                        aria-label={`${action.name}: condition`}
+                        className="input-cozy text-xs py-0.5"
+                        value={chosenCondition[action.index] ?? action.save.chooseCondition[0]}
+                        onChange={(event) =>
+                          setChosenCondition((all) => ({ ...all, [action.index]: event.target.value }))
+                        }
+                      >
+                        {action.save.chooseCondition.map((condition) => (
+                          <option key={condition} value={condition}>
+                            {condition}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   )}
                   {action.sculpt && action.save?.area && (
                     <SculptPicks

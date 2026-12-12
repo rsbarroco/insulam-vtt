@@ -81,6 +81,8 @@ export const CombatSaveSchema = z
     overchannel: z.literal(true).optional(),
     /** Magic Missile: how many darts strike each of `targetIds`, in the same order; all at the one target when left out. */
     darts: z.array(z.number().int().min(1).max(11)).min(1).max(11).optional(),
+    /** The condition a spell that lets its caster choose one gives (Blindness/Deafness: Blinded or Deafened). */
+    condition: z.enum(['Blinded', 'Deafened']).optional(),
   })
   .strict()
   .refine((save) => new Set(save.targetIds).size === save.targetIds.length, { message: 'A target is named twice' })
