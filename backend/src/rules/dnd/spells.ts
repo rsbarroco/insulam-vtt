@@ -24,6 +24,7 @@ import {
 } from './actions';
 import { resourcesOf } from './resources';
 import { spellTargetCount } from './spellConditions';
+import { BUFF_SPELLS, FAILED_SAVE_SPELLS, targetsAt } from './spellEffects';
 
 export interface Spell {
   /** The name in lower case with hyphens: "fire-bolt". */
@@ -223,6 +224,18 @@ export function actionFromSpell(spell: Spell, caster: Caster, slotLevel: number 
     if (action.rangeFeet === undefined) action.rangeFeet = 5;
     return action;
   }
+  // A spell that helps the creatures it chooses (Bless, Haste, Mage Armor, Aid…): cast with `combat.heal` and targetIds.
+  const buff = BUFF_SPELLS[spell.id];
+  if (buff) {
+    action.buff = {
+      maxTargets: targetsAt(spell, buff, slotLevel) ?? 1,
+      ...(buff.self ? { self: true } : {}),
+      ...(buff.choice ? { choice: buff.choice } : {}),
+      ...(spell.id === 'heroism' ? { amount: Math.max(0, caster.abilityModifier ?? 0) } : {}),
+    };
+    if (action.rangeFeet === undefined) action.rangeFeet = 5;
+    return action;
+  }
   // Magic Missile: darts that strike with no roll, one more for each slot level above the spell's.
   if (spell.id === 'magic-missile' && damage[0]) {
     action.darts = { count: 3 + Math.max(0, Math.min(9, slotLevel) - spell.level), damage: damage[0] };
@@ -234,6 +247,9 @@ export function actionFromSpell(spell: Spell, caster: Caster, slotLevel: number 
     action.attack = { kind: 'ranged', bonus: caster.spellAttackBonus, rangeFeet: { normal: mechanics.rangeFeet, long: null }, damage };
   } else if (mechanics.save) {
     action.save = { ability: mechanics.save, dc: caster.spellSaveDC, damage, halfOnSuccess: mechanics.halfOnSuccess };
+    // Bane and Slow choose so many creatures; what a failed save leaves is in spellEffects.ts.
+    const chooses = FAILED_SAVE_SPELLS[spell.id] ? targetsAt(spell, FAILED_SAVE_SPELLS[spell.id], slotLevel) : undefined;
+    if (chooses !== undefined) action.maxTargets = chooses;
   }
   // Hold Person and its kind: one creature more for each slot level above the spell's.
   const targets = spellTargetCount(spell, slotLevel);

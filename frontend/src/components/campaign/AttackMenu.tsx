@@ -19,6 +19,27 @@ import type {
 import type socketService from '@/services/socket';
 import Button from '@/components/ui/Button';
 import LandsAidPicker from './LandsAidPicker';
+import { SKILL_LABELS } from '@/components/character/dnd/builderState';
+
+/** The damage types the Resistance spell can be cast against. */
+const RESISTANCE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'lightning', 'necrotic', 'piercing', 'poison', 'radiant', 'slashing', 'thunder'];
+
+/** A spell cast on creatures it chooses: how many, and how far. */
+function buffText(buff: NonNullable<CombatActionSummary['buff']>): string {
+  const reach = buff.rangeFeet <= 0 ? 'self' : buff.rangeFeet <= 5 ? 'touch' : `range ${buff.rangeFeet} ft`;
+  if (buff.self) return `on yourself · ${reach}`;
+  const more = buff.perSlotLevel > 0 ? `, ${buff.perSlotLevel} more a slot level above` : '';
+  return `on up to ${buff.maxTargets} ${buff.maxTargets === 1 ? 'creature' : 'creatures'}${more} · ${reach}`;
+}
+
+/** How many creatures a spell cast on chosen creatures can take with the highest slot the caster has for it. */
+function buffCap(action: CombatActionSummary): number {
+  const buff = action.buff;
+  if (!buff) return 1;
+  const level = action.spell?.level ?? 0;
+  const highest = Math.max(level, ...(action.spell?.slotLevels ?? []));
+  return buff.maxTargets + buff.perSlotLevel * Math.max(0, highest - level);
+}
 
 interface AttackMenuProps {
   socket: typeof socketService;
@@ -203,7 +224,9 @@ function ActionRow({
 }) {
   const what = action.attack
     ? attackText(action.attack)
-    : action.heal
+    : action.buff
+      ? buffText(action.buff)
+      : action.heal
       ? `heals ${action.heal.dice} · ${action.heal.rangeFeet <= 5 ? 'touch' : `range ${action.heal.rangeFeet} ft`}`
       : action.darts
         ? `${action.darts.count} darts, ${action.darts.damage} each · no roll · range ${action.darts.rangeFeet} ft`
@@ -306,6 +329,8 @@ export default function AttackMenu({
   const [overchannelUses, setOverchannelUses] = useState(0);
   const [pactWeapons, setPactWeapons] = useState<number[]>([]);
   const [pactDamage, setPactDamage] = useState<'' | PactDamageType>('');
+  // A spell cast on creatures it chooses: what the caster chooses as it casts (Guidance's skill, Resistance's type).
+  const [buffChoice, setBuffChoice] = useState<Record<number, string>>({});
 
   useEffect(() => {
     let current = true;
@@ -332,7 +357,11 @@ export default function AttackMenu({
   const attacks = (actions ?? []).filter((action) =>
     point
       ? action.save?.area !== undefined && action.save !== null
-      : action.attack !== null || action.save !== null || action.heal !== undefined || action.darts !== undefined
+      : action.attack !== null ||
+        action.save !== null ||
+        action.heal !== undefined ||
+        action.darts !== undefined ||
+        action.buff !== undefined
   );
   const anyAttackRoll = attacks.some((action) => action.attack !== null);
   const multiattacks = point ? [] : (actions ?? []).filter((action) => (action.multiattack ?? []).length > 0);
@@ -412,6 +441,13 @@ export default function AttackMenu({
           (creature) => creature.id !== attacker.id && creature.id !== target.id
         )
       : [];
+  /** The other creatures a spell cast on chosen creatures can also take: those within its range, the caster too. */
+  const buffOthers = (action: CombatActionSummary) =>
+    action.buff && !action.buff.self && buffCap(action) > 1
+      ? caughtBy({ shape: 'emanation', sizeFeet: Math.max(5, action.buff.rangeFeet) }).filter(
+          (creature) => creature.id !== target.id
+        )
+      : [];
   /** Whether this attack is, or is being made, a Sacred Weapon: a Melee weapon attack of the sheet's. */
   const sacredFor = (action: CombatActionSummary) =>
     sacred !== null && action.attack?.kind === 'melee' && !action.spell && (imbue || sacred.imbued === action.name);
@@ -449,6 +485,24 @@ export default function AttackMenu({
         darts: [count],
         ...maximum,
         ...(meta === 'distant' || meta === 'quickened' ? { metamagic: { option: meta } } : {}),
+      });
+      setBusy(false);
+      onResolved(answer.ok ? { ok: true, summary: answer.summary, landed: true } : answer);
+      return;
+    }
+    // Bless, Haste, Mage Armor, Aid…: the creature the menu is on and the others ticked, or the caster alone.
+    if (action.buff) {
+      const others = new Set(buffOthers(action).map((creature) => creature.id));
+      const choice = buffChoice[action.index] ?? (action.buff.choice === 'skill' ? 'perception' : 'fire');
+      const answer = await socket.heal({
+        casterId: attacker.id,
+        action: action.index,
+        targetIds: action.buff.self
+          ? [attacker.id]
+          : [target.id, ...(alsoAt[action.index] ?? []).filter((id) => others.has(id))],
+        ...slot,
+        ...(action.buff.choice === 'skill' ? { skill: choice } : {}),
+        ...(action.buff.choice === 'damageType' ? { damageType: choice } : {}),
       });
       setBusy(false);
       onResolved(answer.ok ? { ok: true, summary: answer.summary, landed: true } : answer);
@@ -729,6 +783,59 @@ export default function AttackMenu({
                         ))}
                       </select>
                     </label>
+                  )}
+                  {action.buff?.choice && (
+                    <label className="flex items-center gap-2 px-2 pb-1 text-xs text-ink-muted">
+                      {action.buff.choice === 'skill' ? 'Skill' : 'Damage type'}
+                      <select
+                        aria-label={`${action.name}: ${action.buff.choice === 'skill' ? 'skill' : 'damage type'}`}
+                        className="input-cozy text-xs py-0.5"
+                        value={buffChoice[action.index] ?? (action.buff.choice === 'skill' ? 'perception' : 'fire')}
+                        onChange={(event) =>
+                          setBuffChoice((all) => ({ ...all, [action.index]: event.target.value }))
+                        }
+                      >
+                        {action.buff.choice === 'skill'
+                          ? Object.entries(SKILL_LABELS).map(([key, label]) => (
+                              <option key={key} value={key}>
+                                {label}
+                              </option>
+                            ))
+                          : RESISTANCE_TYPES.map((type) => (
+                              <option key={type} value={type}>
+                                {type[0].toUpperCase() + type.slice(1)}
+                              </option>
+                            ))}
+                      </select>
+                    </label>
+                  )}
+                  {buffOthers(action).length > 0 && (
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 text-xs text-ink-muted">
+                      Also, up to {buffCap(action) - 1} more:
+                      {buffOthers(action).map((creature) => {
+                        const picked = alsoAt[action.index] ?? [];
+                        const checked = picked.includes(creature.id);
+                        return (
+                          <label key={creature.id} className="flex items-center gap-1 text-ink">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              aria-label={`${action.name}: also ${creature.name}`}
+                              disabled={!checked && picked.length >= buffCap(action) - 1}
+                              onChange={() =>
+                                setAlsoAt((all) => ({
+                                  ...all,
+                                  [action.index]: checked
+                                    ? picked.filter((id) => id !== creature.id)
+                                    : [...picked, creature.id],
+                                }))
+                              }
+                            />
+                            {creature.id === attacker.id ? `${creature.name} (yourself)` : creature.name}
+                          </label>
+                        );
+                      })}
+                    </span>
                   )}
                   {action.sculpt && action.save?.area && (
                     <SculptPicks

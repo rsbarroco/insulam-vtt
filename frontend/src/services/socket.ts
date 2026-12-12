@@ -826,13 +826,19 @@ class SocketClient {
     return this.askFor<CombatUndoAck>('combat.undo', {}, ROLL_ANSWER_TIMEOUT_MS, 'No answer from the server');
   }
 
-  /** A caster casts one of its healing spells on a creature; the server rolls it, heals and spends the slot. With `shares`, Preserve Life is divided among the creatures chosen. */
+  /**
+   * A caster casts one of its healing spells on a creature; the server rolls it, heals and spends the slot. With `shares`, Preserve Life is divided among the creatures chosen.
+   * With `targetIds`, a spell cast on the creatures it chooses (Bless, Haste, Mage Armor, Aid…), with Guidance's `skill` or Resistance's `damageType`.
+   */
   heal(cast: {
     casterId: string;
     targetId?: string;
     action: number;
     slotLevel?: number;
     shares?: Array<{ targetId: string; amount: number }>;
+    targetIds?: string[];
+    skill?: string;
+    damageType?: string;
   }): Promise<CombatHealAck> {
     return this.askFor<CombatHealAck>('combat.heal', cast, REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');
   }

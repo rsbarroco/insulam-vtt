@@ -330,6 +330,59 @@ describe('AttackMenu extra attacks', () => {
     });
   });
 
+  it('casts Bless on the creature and the others ticked within range', async () => {
+    const socket = {
+      listCombatActions: vi.fn().mockResolvedValue({
+        ok: true,
+        actions: [
+          {
+            index: 0,
+            name: 'Bless',
+            cost: 'action',
+            attack: null,
+            save: null,
+            spell: { level: 1, slotLevels: [1, 2] },
+            buff: { maxTargets: 3, perSlotLevel: 1, rangeFeet: 30 },
+          },
+        ],
+      }),
+      resolveAttack: vi.fn(),
+      resolveSave: vi.fn(),
+      heal: vi.fn().mockResolvedValue({ ok: true, summary: 'Cleric casts Bless (level 1): Ally, Cleric: under Bless' }),
+      help: vi.fn(),
+      ready: vi.fn(),
+    };
+    render(
+      <AttackMenu
+        socket={socket as unknown as typeof socketService}
+        attacker={{ id: 'cleric', name: 'Cleric' }}
+        target={{ id: 'ally', name: 'Ally' }}
+        situation={null}
+        style={{}}
+        caughtBy={() => [
+          { id: 'cleric', name: 'Cleric' },
+          { id: 'ally', name: 'Ally' },
+          { id: 'ogre', name: 'Ogre' },
+        ]}
+        onAim={() => {}}
+        onResolved={vi.fn()}
+        onClose={() => {}}
+      />
+    );
+    expect(await screen.findByText(/on up to 3 creatures, 1 more a slot level above · range 30 ft/)).toBeInTheDocument();
+    expect(screen.getByText(/Also, up to 3 more/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Bless: also Cleric' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cast Bless with a level 1 slot' }));
+    await waitFor(() =>
+      expect(socket.heal).toHaveBeenCalledWith({
+        casterId: 'cleric',
+        action: 0,
+        targetIds: ['ally', 'cleric'],
+        slotLevel: 1,
+      })
+    );
+  });
+
   it('aims an area at an empty square, on the creatures it catches', async () => {
     const fireball = {
       index: 0,

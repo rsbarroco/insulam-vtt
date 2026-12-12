@@ -14,7 +14,7 @@ import { lucky } from './species';
 import { coverBetween, distanceFeet, type Cover } from '../../utils/boardSight';
 import type { CombatAction } from './actions';
 import { canAct, readConditions, saveModifiers, type Ability } from './conditions';
-import { coverBonus, rollDie, savingThrow, type RollDie, type SaveInput, type SaveOutcome } from './d20';
+import { coverBonus, rollDie, rollMode, savingThrow, type RollDie, type SaveInput, type SaveOutcome } from './d20';
 import { adjustedDamage, applyDamage, halfDamage, rollDamage, type DamageType, type HitPoints, type RolledDamage } from './damage';
 import type { AttackRefusal, AttackRequest, Combatant } from './resolveAttack';
 
@@ -25,6 +25,10 @@ export interface SaveTarget extends Combatant {
   disadvantage?: boolean;
   /** Careful Spell: the save succeeds, and half damage becomes none. */
   protected?: boolean;
+  /** Haste: Advantage on this save (a Dexterity one). */
+  advantage?: boolean;
+  /** What spells added to the save, already in `saveBonus`, for the summary: "Bless +2". */
+  note?: string;
 }
 
 export interface SaveRequest {
@@ -133,7 +137,10 @@ export function resolveSave(request: SaveRequest, roll: RollDie = rollDie): Save
     const modifiers = saveModifiers(state, profile.ability, { dangerSense: target.dangerSense });
     const cover = profile.ability === 'dex' && covers[index] !== 'total' ? coverBonus(covers[index]) : 0;
     // Heightened Spell's Disadvantage meets whatever Advantage the creature has, as any other.
-    const mode = target.disadvantage ? (modifiers.mode === 'advantage' ? 'normal' : 'disadvantage') : modifiers.mode;
+    const mode = rollMode(
+      modifiers.mode === 'advantage' || target.advantage === true,
+      modifiers.mode === 'disadvantage' || target.disadvantage === true
+    );
     const input: SaveInput = { bonus: target.saveBonus! + modifiers.penalty + cover, dc: profile.dc, mode, autoFail: modifiers.autoFail };
     // A save rolled again (Indomitable) stands as rolled; on a second pass the others are not rolled anew.
     const fixed = request.fixed?.saves[index];
@@ -180,8 +187,9 @@ export function resolveSave(request: SaveRequest, roll: RollDie = rollDie): Save
   });
 
   const rolled = damage.map((entry) => `${entry.rolled.total}${entry.type ? ` ${entry.type}` : ''}`).join(' + ');
-  const each = results.map((result) => {
-    const rolledSave = result.outcome.roll ? ` (${result.outcome.roll.total})` : ' (no roll)';
+  const each = results.map((result, index) => {
+    const note = targets[index].note;
+    const rolledSave = result.outcome.roll ? ` (${result.outcome.roll.total}${note ? `, ${note}` : ''})` : ' (no roll)';
     // A die added before Stroke of Luck is in the total the luck turned: it is said with that total.
     const added = result.turned ? result.turned.roll : result.outcome.roll;
     const inspiration = result.inspired && added ? `fails (${added.total - result.inspired}), ${result.inspiredBy ?? 'Bardic Inspiration'} +${result.inspired}: ` : '';

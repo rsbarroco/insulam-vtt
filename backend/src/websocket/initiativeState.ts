@@ -112,9 +112,15 @@ export interface CombatState {
  * counted as ten of its own turns ending.
  * Shield: the caster of the Shield spell (both ids) has +5 to its Armor Class
  * until the start of its next turn.
+ * Spell: a spell (`action`, its name) the `attackerId` creature cast changes the
+ * target's numbers (Bless, Bane, Shield of Faith, Haste, Slow, Guidance with
+ * its skill in `detail`, Resistance with its damage type, Heroism with its
+ * Temporary Hit Points in `amount`, Blur, Faerie Fire; spellEffects.ts), until
+ * the caster's concentration on it ends; Slow's `save` is repeated at the end
+ * of each of the target's turns.
  */
 export interface WeaponMark {
-  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield';
+  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell';
   attackerId: string;
   targetId: string;
   turnEndsLeft: number;
@@ -134,6 +140,10 @@ export interface WeaponMark {
   spell?: { casterId: string; mapId: string; concentration: boolean; onDamage?: 'end' | 'save' | 'advantage'; then?: string };
   /** For a `recharge` mark: the action spent, until a d6 at the start of the creature's turn gives it back. */
   action?: string;
+  /** For a `spell` mark: what its caster chose (Guidance's skill, Resistance's damage type). */
+  detail?: string;
+  /** For a `spell` mark: a number it keeps (Heroism's Temporary Hit Points). */
+  amount?: number;
 }
 
 /** The combat state as a member is sent it: an offered attack without where its target stood. */
@@ -190,6 +200,7 @@ export function advanceTurn(state: CombatState): void {
       (mark.kind === 'condition' && (mark.ends === 'save' || mark.ends === 'spell')) ||
       mark.kind === 'recharge' ||
       mark.kind === 'concentration' ||
+      mark.kind === 'spell' ||
       mark.attackerId !== state.currentTokenId
   );
 }
