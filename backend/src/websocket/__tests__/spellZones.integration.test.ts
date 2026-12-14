@@ -26,6 +26,7 @@ let playerId: string;
 let campaignId: string;
 let mapId: string;
 let heroCharacterId: string;
+let fighterCharacterId: string;
 let dm: ClientSocket;
 let player: ClientSocket;
 
@@ -33,6 +34,7 @@ const HERO = randomUUID();
 const ALLY = randomUUID();
 const BANDIT = randomUUID();
 const GOBLIN = randomUUID();
+const FIGHTER = randomUUID();
 
 interface Answer {
   ok: boolean;
@@ -69,7 +71,23 @@ const freshTokens = () => [
   token(ALLY, 'Ally', 6, 5, { hp: { current: 40, max: 40, temp: 0 }, statBlock: block, disposition: 'friendly' }),
   token(BANDIT, 'Bandit', 7, 5, { hp: { current: 60, max: 60, temp: 0 }, statBlock: block }),
   token(GOBLIN, 'Goblin', 12, 5, { hp: { current: 50, max: 50, temp: 0 }, statBlock: block }),
+  token(FIGHTER, 'Fighter', 25, 25, { controlledBy: playerId, characterId: fighterCharacterId, type: 'player' }),
 ];
+const fighterSheet = () => ({
+  class: 'Fighter',
+  level: 9,
+  hp: { current: 40, maximum: 40, temporary: 0 },
+  armorClass: 18,
+  savingThrows: {
+    strength: { bonus: 7 },
+    dexterity: { bonus: 1 },
+    constitution: { bonus: 6 },
+    intelligence: { bonus: 0 },
+    wisdom: { bonus: 1 },
+    charisma: { bonus: 0 },
+  },
+  proficiencyBonus: 4,
+});
 const heroSheet = () => ({
   hp: { current: 40, maximum: 40, temporary: 0 },
   armorClass: 16,
@@ -110,10 +128,13 @@ beforeAll(async () => {
   heroCharacterId = (
     await prisma.character.create({ data: { userId: playerId, campaignId, name: 'Hero', gameSystem: 'DND_5E', data: toJson(heroSheet()) } })
   ).id;
+  fighterCharacterId = (
+    await prisma.character.create({ data: { userId: playerId, campaignId, name: 'Fighter', gameSystem: 'DND_5E', data: toJson(fighterSheet()) } })
+  ).id;
   await prisma.campaignMembership.createMany({
     data: [
       { userId: dmId, campaignId, role: 'DM', characterIds: [] },
-      { userId: playerId, campaignId, role: 'PLAYER', characterIds: [heroCharacterId] },
+      { userId: playerId, campaignId, role: 'PLAYER', characterIds: [heroCharacterId, fighterCharacterId] },
     ],
   });
   mapId = (
@@ -140,6 +161,7 @@ beforeEach(async () => {
   clearState(campaignId);
   await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson(freshTokens()) } });
   await prisma.character.update({ where: { id: heroCharacterId }, data: { data: toJson(heroSheet()) } });
+  await prisma.character.update({ where: { id: fighterCharacterId }, data: { data: toJson(fighterSheet()) } });
   rolls = [];
   jest.spyOn(d20, 'rollDie').mockImplementation((sides: number) => rolls.shift() ?? Math.ceil(sides / 2));
   dm = await server.connectAndAuth(await server.loginAs(dmId), campaignId);
@@ -249,6 +271,22 @@ describe('Spirit Guardians', () => {
     expect(getState(campaignId).zones).toEqual([]);
   });
 
+  it('is undone: the zone and the concentration go, and no save falls at the end of a turn', async () => {
+    fight();
+    expect((await cast('Spirit Guardians', [], { zone: { spared: [ALLY] } })).ok).toBe(true);
+    expect(getState(campaignId).zones).toHaveLength(1);
+    await next(); // the hero's turn ends
+    const undone = await ask(dm, 'combat.undo', {});
+    expect(undone.ok).toBe(true);
+    expect(getState(campaignId).zones).toEqual([]);
+    expect(getState(campaignId).marks).toEqual([]);
+    expect(getState(campaignId).currentTokenId).toBe(BANDIT);
+    // The bandit ends its turn beside the hero: nothing to save against.
+    rolls = [4, 4, 4, 3];
+    await next();
+    expect((await tokenOf(BANDIT)).hp?.current).toBe(60);
+  });
+
   it('refuses a creature to spare on a spell that spares none', async () => {
     fight();
     expect((await cast('Web', [], { point: { x: 12, y: 5 }, zone: { spared: [ALLY] } })).error).toBe('Web spares no creature');
@@ -326,5 +364,82 @@ describe('Spike Growth', () => {
     rolls = [2, 2];
     await move(dm, BANDIT, 11, 5);
     expect((await tokenOf(BANDIT)).hp?.current).toBe(50);
+  });
+});
+
+describe('The saves a zone calls for', () => {
+  /** Answer the next prompt `socket` is shown with `choice`; what was asked comes back. */
+  const answerWith = (socket: ClientSocket, choice: string | null) => {
+    const asked: Array<{ promptId: string; text: string; options: string[] }> = [];
+    socket.once('combat.prompt', (offer: { promptId: string; text: string; options: string[] }) => {
+      asked.push(offer);
+      socket.emit('combat.react', { promptId: offer.promptId, choice }, () => undefined);
+    });
+    return asked;
+  };
+  const settle = async (done: () => Promise<boolean>) => {
+    for (let tries = 0; tries < 50 && !(await done()); tries++) await wait(100);
+  };
+  const putAt = async (id: string, x: number, y: number) => {
+    const tokens = freshTokens().map((t) => (t.id === id ? { ...t, position: { x, y } } : t));
+    await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
+  };
+
+  it('offers a Fighter that fails Spirit Guardians at the end of its turn Indomitable, and the new roll stands', async () => {
+    await putAt(FIGHTER, 5, 6);
+    setState(campaignId, {
+      active: true,
+      round: 1,
+      currentTokenId: HERO,
+      combatants: [entry(HERO, 'Hero', 20), entry(FIGHTER, 'Fighter', 15), entry(GOBLIN, 'Goblin', 10)],
+      turn: { ...fresh },
+    });
+    expect((await cast('Spirit Guardians', [])).ok).toBe(true);
+    await next(); // the hero's turn ends; the fighter's starts beside it
+    expect(getState(campaignId).currentTokenId).toBe(FIGHTER);
+    // The prompt holds the turn while it waits: a second Next sent meanwhile is refused, and passes nothing.
+    const asked: Array<{ promptId: string; text: string; options: string[] }> = [];
+    const refused: string[] = [];
+    dm.on('error', (error: { message: string }) => refused.push(error.message));
+    player.once('combat.prompt', (offer: { promptId: string; text: string; options: string[] }) => {
+      asked.push(offer);
+      dm.emit('initiative.next');
+      setTimeout(() => player.emit('combat.react', { promptId: offer.promptId, choice: 'Indomitable' }, () => undefined), 300);
+    });
+    // 3d8 Radiant, then the Wisdom save: 3 + 1 fails; Indomitable: 10 + 1 + 9 = 20 saves.
+    rolls = [4, 4, 4, 3, 10];
+    dm.emit('initiative.next');
+    await settle(async () => getState(campaignId).currentTokenId === GOBLIN);
+    await wait();
+    expect(getState(campaignId).currentTokenId).toBe(GOBLIN);
+    expect(refused).toEqual(['The turn is still passing']);
+    expect(asked).toEqual([expect.objectContaining({ options: ['Indomitable'], text: 'Fighter fails the wisdom save against Spirit Guardians (4 vs DC 15).' })]);
+    const sheet = (await prisma.character.findUniqueOrThrow({ where: { id: fighterCharacterId } })).data as {
+      hp: { current: number };
+      featureUses?: Record<string, number>;
+    };
+    // The save stands: not the 12 of a failure.
+    expect(sheet.hp.current).toBeGreaterThan(28);
+    expect(sheet.featureUses?.Indomitable).toBe(1);
+    expect(await lastLog()).toContain('Fighter fails (4), Indomitable: saves (20)');
+  });
+
+  it('offers a creature holding a Bardic Inspiration die that fails the Web save at the start of its turn the die', async () => {
+    const until = Date.now() + 600_000;
+    const tokens = freshTokens().map((t) => (t.id === GOBLIN ? { ...t, metadata: { bardicInspiration: { sides: 8, from: 'Bard', until } } } : t));
+    await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
+    fight();
+    expect((await cast('Web', [], { point: { x: 12, y: 5 } })).ok).toBe(true);
+    await next();
+    await next();
+    const asked = answerWith(dm, 'Bardic Inspiration');
+    // 7 + 1 fails against DC 15; the d8 adds 8: 16 saves.
+    rolls = [7, 8];
+    dm.emit('initiative.next');
+    await settle(async () => (await lastLog()).includes('Goblin starts its turn in Web'));
+    expect(asked).toEqual([expect.objectContaining({ options: ['Bardic Inspiration'] })]);
+    expect(asked[0].text).toContain('Goblin fails the dexterity save against Web (8 vs DC 15).');
+    expect((await tokenOf(GOBLIN)).conditions).toEqual([]);
+    expect(((await tokenOf(GOBLIN)) as { metadata?: Record<string, unknown> }).metadata?.bardicInspiration).toBeUndefined();
   });
 });

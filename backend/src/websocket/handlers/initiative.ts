@@ -256,6 +256,25 @@ async function takeOffEndedConditions(
   }
 }
 
+/**
+ * The campaigns whose turn is passing: the hooks of the turn's end and the next one's start run first, and one may
+ * wait up to 30 s on a prompt (a zone's save offering Indomitable, Self-Restoration). A second Next or End Turn
+ * sent meanwhile is refused, so the hooks do not run twice for the same turn.
+ */
+const passing = new Set<string>();
+
+/** Run `pass` unless a turn of the campaign is already passing; false when one is. */
+async function passTurnOnce(campaignId: string, pass: () => Promise<void>): Promise<boolean> {
+  if (passing.has(campaignId)) return false;
+  passing.add(campaignId);
+  try {
+    await pass();
+  } finally {
+    passing.delete(campaignId);
+  }
+  return true;
+}
+
 export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSocket): void {
   /** Send the order to every member, each as they may see it, after a change. */
   async function broadcastInitiativeState(campaignId: string) {
@@ -718,7 +737,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
   });
 
   /**
-   * INITIATIVE.NEXT — DM advances to the next combatant.
+   * INITIATIVE.NEXT — DM advances to the next combatant. Refused (`error`: `The turn is still passing`) while an earlier Next or End Turn is still running the end and start of the turn, such as a zone's save waiting on a prompt.
    */
   socket.on('initiative.next', async () => {
     try {
@@ -729,16 +748,20 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const current = getCombatState(socket.campaignId);
       if (!current.active || current.combatants.length === 0) { socket.emit('error', { message: 'Combat is not active' }); return; }
 
-      // What the rules make happen as the turn ends (a repeated save) happens first.
-      if (current.currentTokenId) await runTurnEnd(io, socket, socket.campaignId, current.currentTokenId);
-      const state = getCombatState(socket.campaignId);
-      const marksBefore = state.marks;
-      advanceTurn(state);
-      setCombatState(socket.campaignId, state);
-      await takeOffEndedConditions(io, socket.campaignId, state, endedConditions(marksBefore, getCombatState(socket.campaignId).marks));
-      if (state.currentTokenId) await runTurnStart(io, socket, socket.campaignId, state.currentTokenId);
-      await broadcastInitiativeState(socket.campaignId);
-      logger.debug('initiative.next', { round: state.round, current: state.currentTokenId, campaignId: socket.campaignId });
+      const campaignId = socket.campaignId;
+      const passed = await passTurnOnce(campaignId, async () => {
+        // What the rules make happen as the turn ends (a repeated save) happens first.
+        if (current.currentTokenId) await runTurnEnd(io, socket, campaignId, current.currentTokenId);
+        const state = getCombatState(campaignId);
+        const marksBefore = state.marks;
+        advanceTurn(state);
+        setCombatState(campaignId, state);
+        await takeOffEndedConditions(io, campaignId, state, endedConditions(marksBefore, getCombatState(campaignId).marks));
+        if (state.currentTokenId) await runTurnStart(io, socket, campaignId, state.currentTokenId);
+        await broadcastInitiativeState(campaignId);
+        logger.debug('initiative.next', { round: state.round, current: state.currentTokenId, campaignId });
+      });
+      if (!passed) socket.emit('error', { message: 'The turn is still passing' });
     } catch (error) {
       logger.error('initiative.next failed', { err: error });
       socket.emit('error', { message: 'Failed to advance initiative' });
@@ -832,7 +855,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
   });
 
   /**
-   * TURN.END — End the named combatant's turn and pass to the next in the order. The DM, or the player who controls that token. Ignored when it is no longer that combatant's turn.
+   * TURN.END — End the named combatant's turn and pass to the next in the order. The DM, or the player who controls that token. Ignored when it is no longer that combatant's turn, or while the turn is already passing.
    */
   socket.on('turn.end', async (data: unknown) => {
     try {
@@ -851,16 +874,20 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // The turn is named, so an end sent twice, or after the DM has moved
       // on, passes one turn and not two.
       if (!someoneActing(getCombatState(socket.campaignId)) || getCombatState(socket.campaignId).currentTokenId !== tokenId) return;
-      await runTurnEnd(io, socket, socket.campaignId, tokenId);
-      const state = getCombatState(socket.campaignId);
-      if (!someoneActing(state) || state.currentTokenId !== tokenId) return;
-      const marksBefore = state.marks;
-      advanceTurn(state);
-      setCombatState(socket.campaignId, state);
-      await takeOffEndedConditions(io, socket.campaignId, state, endedConditions(marksBefore, getCombatState(socket.campaignId).marks));
-      if (state.currentTokenId) await runTurnStart(io, socket, socket.campaignId, state.currentTokenId);
-      await broadcastInitiativeState(socket.campaignId);
-      logger.debug('turn.end', { round: state.round, current: state.currentTokenId, campaignId: socket.campaignId });
+      const campaignId = socket.campaignId;
+      // An end sent while the turn is already passing (its hooks waiting on a prompt) passes nothing more.
+      await passTurnOnce(campaignId, async () => {
+        await runTurnEnd(io, socket, campaignId, tokenId);
+        const state = getCombatState(campaignId);
+        if (!someoneActing(state) || state.currentTokenId !== tokenId) return;
+        const marksBefore = state.marks;
+        advanceTurn(state);
+        setCombatState(campaignId, state);
+        await takeOffEndedConditions(io, campaignId, state, endedConditions(marksBefore, getCombatState(campaignId).marks));
+        if (state.currentTokenId) await runTurnStart(io, socket, campaignId, state.currentTokenId);
+        await broadcastInitiativeState(campaignId);
+        logger.debug('turn.end', { round: state.round, current: state.currentTokenId, campaignId });
+      });
     } catch (error) {
       logger.error('turn.end failed', { err: error });
       socket.emit('error', { message: 'Failed to end the turn' });

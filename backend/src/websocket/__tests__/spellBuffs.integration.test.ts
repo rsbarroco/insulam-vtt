@@ -233,6 +233,21 @@ describe('Bless', () => {
     expect(spellMarks()).toEqual([]);
   });
 
+  it('is undone: the marks go, and a later attack gets no d4', async () => {
+    fight();
+    expect((await cast('Bless', [HERO, ALLY])).ok).toBe(true);
+    expect(spellMarks()).toHaveLength(2);
+    expect((await ask(dm, 'combat.undo', {})).ok).toBe(true);
+    expect(spellMarks()).toEqual([]);
+    expect(getState(campaignId).marks).toEqual([]);
+    expect(getState(campaignId).turn?.action).toBeNull();
+    // The d20 and the damage only: 4 + 5 = 9 against AC 11 misses.
+    rolls = [4, 4];
+    const attack = await ask(player, 'combat.attack', { attackerId: HERO, targetId: OGRE, action: 0 });
+    expect(attack.hit).toBe(false);
+    expect(attack.summary).not.toContain('Bless');
+  });
+
   it('chooses no more creatures than its slot allows', async () => {
     fight();
     expect((await cast('Bless', [HERO, ALLY, MAGE, OGRE])).error).toBe('Bless chooses 3 creatures at most at this level');
