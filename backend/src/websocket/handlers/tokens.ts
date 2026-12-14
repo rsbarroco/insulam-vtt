@@ -19,7 +19,7 @@ import { readTokens, toJson } from '../../utils/prisma-json';
 import { withMapsLocked, clampTokenPosition } from '../../utils/mapTokens';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { bestEffort, campaignSockets, stillInCampaign } from '../utils';
-import { offerOpportunityAttacks } from './combat';
+import { offerOpportunityAttacks, zonesAfterMove } from './combat';
 
 /** How one member is sent a dragged token. */
 interface FrameRecipient {
@@ -672,6 +672,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         await bestEffort('opportunity attacks after a move', () =>
           offerOpportunityAttacks(io, campaignId, map, updatedTokens, tokenId, cameFrom)
         );
+        // Entering a spell's area (Moonbeam, Web…), moving through Spike Growth, or carrying Spirit Guardians onto creatures.
+        await bestEffort('spell areas after a move', () => zonesAfterMove(io, socket, campaignId, map, updatedTokens, tokenId, cameFrom));
       }
 
       logger.debug('token.move.end', { tokenId, x, y, userId: socket.userId });
