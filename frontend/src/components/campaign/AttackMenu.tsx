@@ -20,6 +20,7 @@ import type socketService from '@/services/socket';
 import Button from '@/components/ui/Button';
 import { useGameStore } from '@/stores/gameStore';
 import LandsAidPicker from './LandsAidPicker';
+import WallPicker, { type WallPlan } from './WallPicker';
 import { SKILL_LABELS } from '@/components/character/dnd/builderState';
 
 /** The damage types the Resistance spell can be cast against. */
@@ -100,12 +101,17 @@ const ABILITY_LABELS = {
 /** A spell that leaves an area: its size, and that it lasts on the map. */
 function zoneText(zone: NonNullable<CombatActionSummary['zone']>): string {
   const reach = zone.follows ? 'round you' : `range ${zone.rangeFeet} ft`;
+  if (zone.wall) {
+    return `a wall up to ${zone.wall.lineFeet} ft long or a ring ${zone.wall.ringFeet} ft across · ${reach}${zone.wall.blocks ? ' · nothing moves through it' : ''}`;
+  }
   return `${zone.sizeFeet} ft ${zone.shape} · ${reach} · stays on the map${zone.visual ? ' (drawn only)' : ''}`;
 }
 
-/** The area an action is aimed with: its save's, or the one it leaves on the map. */
+/** The area an action is aimed with: its save's, or the one it leaves on the map (a wall is placed with its picker). */
 function areaOf(action: CombatActionSummary): Area | null {
-  return action.save?.area ?? (action.zone ? { shape: action.zone.shape, sizeFeet: action.zone.sizeFeet } : null);
+  if (action.save?.area) return action.save.area;
+  const zone = action.zone;
+  return zone && zone.shape !== 'wall' ? { shape: zone.shape, sizeFeet: zone.sizeFeet } : null;
 }
 
 function saveText(save: NonNullable<CombatActionSummary['save']>): string {
@@ -348,6 +354,8 @@ export default function AttackMenu({
   // A spell that leaves an area: the creatures Spirit Guardians spares, and its Necrotic damage, by action.
   const [spared, setSpared] = useState<Record<number, string[]>>({});
   const [necrotic, setNecrotic] = useState(false);
+  // Where a wall spell goes, by action: the line's start and end, or the ring's centre and radius.
+  const [wallPlans, setWallPlans] = useState<Record<number, WallPlan | null>>({});
   // The areas this creature's spells left on the map, for Moonbeam's move to the square aimed at.
   const zones = useGameStore((s) => s.combat.zones);
 
@@ -561,6 +569,30 @@ export default function AttackMenu({
       return;
     }
     // A spell that leaves an area: the creatures in it save only when the spell says so as it appears.
+    // A wall: the server lays its squares and finds the creatures in them.
+    if (action.zone?.wall) {
+      const plan = wallPlans[action.index];
+      if (!plan) {
+        setBusy(false);
+        onResolved({ ok: false, error: `Place ${action.name} first: start a line, or choose a ring` });
+        return;
+      }
+      const answer = await socket.resolveSave({
+        sourceId: attacker.id,
+        targetIds: [],
+        action: action.index,
+        ...slot,
+        point: plan.point,
+        zone: { wall: plan.wall },
+      });
+      setBusy(false);
+      onResolved(
+        answer.ok
+          ? { ok: true, summary: answer.summary, landed: answer.targets.some((t) => !t.saved) }
+          : answer
+      );
+      return;
+    }
     if (action.zone) {
       const zone = action.zone;
       const caught = zone.castSave ? targetsOf(action) : point || zone.follows ? [] : [target.id];
@@ -816,6 +848,14 @@ export default function AttackMenu({
                     busy={busy}
                     onMake={(extra) => void make(action, undefined, extra)}
                   />
+                  {action.zone?.wall && (
+                    <WallPicker
+                      attackerId={attacker.id}
+                      action={action}
+                      point={point}
+                      onChange={(plan) => setWallPlans((all) => ({ ...all, [action.index]: plan }))}
+                    />
+                  )}
                   {othersInRange(action).length > 0 && (
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 text-xs text-ink-muted">
                       Also, up to {extraTargets(action)} more:

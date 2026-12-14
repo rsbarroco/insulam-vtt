@@ -99,7 +99,7 @@ const ROWS: Readonly<Record<string, SpellConditions>> = {
     ends: 'spell',
     onDamage: 'end',
     whileFirst: true,
-    table: 'its Speed of 0, and another creature shaking it out of its stupor',
+    table: 'another creature shaking it out of its stupor (its Speed of 0 is shown in the reach and the turn bar)',
   },
   fear: {
     conditions: ['Frightened'],

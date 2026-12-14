@@ -306,3 +306,36 @@ export function lapsedSpellMarks<T extends SpellMark>(marks: readonly T[], conce
   }
   return { kept, lapsed };
 }
+
+/** The spells whose condition leaves a creature with a Speed of 0 while it lasts: Haste's lethargy, Hypnotic Pattern. */
+export const SPEED_ZERO_SPELLS: readonly string[] = ['Haste', 'Hypnotic Pattern'];
+
+/** A condition mark as `spellSpeed` reads it. */
+interface ConditionMark {
+  kind: string;
+  targetId: string;
+  action?: string;
+  condition?: string;
+}
+
+/**
+ * A creature's Speed with the spells on it: 0 under Haste's lethargy or Hypnotic Pattern (a condition mark the
+ * spell left), doubled by Haste, halved by Slow (rounded down). The speed it starts from has the creature's
+ * conditions and other effects already counted. With each spell that changed it, for the bar.
+ */
+export function spellSpeed(speed: number, tokenId: string, marks: readonly (SpellMark | ConditionMark)[]): { speed: number; notes: string[] } {
+  const stopped = marks.find((mark) => mark.kind === 'condition' && mark.targetId === tokenId && mark.action && SPEED_ZERO_SPELLS.includes(mark.action));
+  if (stopped) return { speed: 0, notes: [`${stopped.action}: Speed 0`] };
+  const on = new Set(marks.filter((mark) => mark.kind === 'spell' && mark.targetId === tokenId).map((mark) => mark.action));
+  let feet = speed;
+  const notes: string[] = [];
+  if (on.has('Haste')) {
+    feet *= 2;
+    notes.push('Haste: Speed doubled');
+  }
+  if (on.has('Slow')) {
+    feet = Math.floor(feet / 2);
+    notes.push('Slow: Speed halved');
+  }
+  return { speed: feet, notes };
+}

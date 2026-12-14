@@ -1650,12 +1650,15 @@ export interface CombatState {
  * An area a spell left on a map, as the server keeps it: centred on a square, or round its caster for an Emanation
  * (`center` null). The server rolls its saves; the map draws it.
  */
+/** The side of a wall that burns: of a line, the compass side; of a ring, its inside or its outside. */
+export type WallSide = 'north' | 'south' | 'east' | 'west' | 'inside' | 'outside';
+
 export interface SpellZone {
   id: string;
   spell: string;
   casterId: string;
   mapId: string;
-  shape: 'sphere' | 'cube' | 'cylinder' | 'emanation';
+  shape: 'sphere' | 'cube' | 'cylinder' | 'emanation' | 'wall';
   sizeFeet: number;
   center: { x: number; y: number } | null;
   save: { ability: string; dc: number } | null;
@@ -1665,6 +1668,16 @@ export interface SpellZone {
   endsRound?: number;
   /** A damage type its caster chose in place of the spell's first (Spirit Guardians' Necrotic). */
   damageType?: string;
+  /** A wall's squares (Wall of Fire, Blade Barrier, Wall of Force…). */
+  cells?: Array<{ x: number; y: number }>;
+  /** The squares within 10 feet of Wall of Fire's burning side. */
+  hot?: Array<{ x: number; y: number }>;
+  /** Each foot moved into a square of it costs this many feet more (1: Difficult Terrain). */
+  difficult?: number;
+  /** A creature it affects (not its caster, nor those spared) has its Speed halved in it: Spirit Guardians. */
+  halvesSpeed?: true;
+  /** Nobody moves through its squares: Wall of Force, Stone, Ice. */
+  blocks?: true;
 }
 
 /** A lasting weapon mastery on a creature, as the server keeps it. */
@@ -1774,6 +1787,8 @@ export interface CombatActionSummary {
     movable?: number;
     follows?: true;
     visual?: true;
+    /** A wall: a line up to `lineFeet` long or a ring up to `ringFeet` across; `blocks` movement; its caster picks a burning side (`hotSide`). */
+    wall?: { lineFeet: number; ringFeet: number; blocks?: true; hotSide?: true };
   };
   /** An Evoker's Sculpt Spells can protect creatures from this spell. */
   sculpt?: boolean;
@@ -1896,7 +1911,12 @@ export interface CombatSaveEvent {
   /** Blindness/Deafness: the condition the caster chooses. */
   condition?: 'Blinded' | 'Deafened';
   /** A spell that leaves an area: the creatures Spirit Guardians spares, and its Necrotic damage. */
-  zone?: { spared?: string[]; damageType?: 'necrotic' };
+  zone?: {
+    spared?: string[];
+    damageType?: 'necrotic';
+    /** A wall from `point`: a line to `to`, or a ring of `radiusFeet` round it; `side` burns (Wall of Fire). */
+    wall?: { to?: { x: number; y: number }; radiusFeet?: number; side?: WallSide };
+  };
 }
 /** `dc` and `ability` are absent for Magic Missile, which calls for no save. */
 export type CombatSaveAck =

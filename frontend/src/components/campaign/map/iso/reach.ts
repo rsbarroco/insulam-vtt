@@ -18,9 +18,13 @@
 //     cannot be climbed. A drop that tall can still be jumped, and is a fall.
 //
 // A Prone creature crawls: each foot of the way costs a foot more. So does
-// each foot into a square the DM marked as Difficult Terrain.
+// each foot into a square the DM marked as Difficult Terrain, or that a
+// spell's area makes Difficult Terrain (three more in Wall of Thorns); the
+// dearest Difficult Terrain counts, they do not add up. Where a spell halves
+// the creature's Speed (Spirit Guardians), each foot costs double.
 //
-// Nobody enters a square the DM marked impassable (a tree, a boulder). A
+// Nobody enters a square the DM marked impassable (a tree, a boulder), nor a
+// square of a wall spell that blocks (Wall of Force, Stone, Ice). A
 // creature walks through others on its own side and round the rest, and
 // round objects, and stops on no occupied square. One larger than a square
 // moves as a block and stands on the tallest ground it covers.
@@ -56,6 +60,8 @@ export interface ReachBoard {
   readonly blocked: (origin: Cell) => boolean;
   /** Whether the creature, with its footprint at this cell, would overlap anyone at all. */
   readonly occupied: (origin: Cell) => boolean;
+  /** What the spell areas make of a footprint at this cell (map/zoneTerrain.ts): Difficult Terrain, halved Speed, a wall. */
+  readonly terrain?: ((origin: Cell) => { extra: number; halved: boolean; blocked: boolean }) | null;
 }
 
 /** One cell the creature can stop on. */
@@ -215,6 +221,8 @@ export function computeReach(unit: ReachUnit, board: ReachBoard): Reach {
     for (const step of STEPS) {
       const to = { x: state.cell.x + step.x, y: state.cell.y + step.y };
       if (!fits(to) || board.blocked(to) || impassableUnder(to, unit.size, board.heights)) continue;
+      const spell = board.terrain?.(to) ?? null;
+      if (spell?.blocked) continue;
       const parity: 0 | 1 = step.diagonal ? (state.parity === 0 ? 1 : 0) : state.parity;
       const key = stateKey(to, parity);
       if (settled.has(key)) continue;
@@ -225,9 +233,11 @@ export function computeReach(unit: ReachUnit, board: ReachBoard): Reach {
       const rise = groundUnder(to, unit.size, board.heights) - ground;
       if (isCliff(rise, board.heights)) continue;
       const height = heightCost(rise, square);
-      // Crawling and Difficult Terrain each add a foot to every foot of the way.
-      const slow = (unit.crawling ? 1 : 0) + (difficultUnder(to, unit.size, board.heights) ? 1 : 0);
-      const feet = state.feet + across * (1 + slow) + height.extraFeet;
+      // Crawling and Difficult Terrain each add a foot to every foot of the way;
+      // a spell's Difficult Terrain counts as the map's, the dearest of them.
+      const terrain = Math.max(difficultUnder(to, unit.size, board.heights) ? 1 : 0, spell?.extra ?? 0);
+      const slow = (unit.crawling ? 1 : 0) + terrain;
+      const feet = state.feet + (across * (1 + slow) + height.extraFeet) * (spell?.halved ? 2 : 1);
       if (feet > speed) continue;
       queue.push({
         cell: to,

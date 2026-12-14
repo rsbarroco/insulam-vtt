@@ -7,7 +7,8 @@ import { useMemo } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import type { Token } from '@/types';
 import type { DrawnZone } from './layers/drawZones';
-import { zoneCells, zoneLabelCell, type Footprint } from './zoneCells';
+import { zoneCells, zoneLabelCell } from './zoneCells';
+import { footprintOf } from './zoneTerrain';
 
 interface ZoneMap {
   id: string;
@@ -17,15 +18,6 @@ interface ZoneMap {
   diagonalRule?: string;
 }
 
-const footprintOf = (token: Token | undefined): Footprint | null =>
-  token
-    ? {
-        x: Math.floor(token.position.x),
-        y: Math.floor(token.position.y),
-        width: token.size?.width ?? 1,
-        height: token.size?.height ?? 1,
-      }
-    : null;
 
 export function useSpellZones(
   map: ZoneMap | null | undefined,
@@ -45,11 +37,16 @@ export function useSpellZones(
       .filter((zone) => zone.mapId === map.id)
       .map((zone) => {
         const caster = footprintOf(tokens.find((token) => token.id === zone.casterId));
+        const inside = (cell: { x: number; y: number }) =>
+          cell.x >= 0 && cell.y >= 0 && cell.x < board.cols && cell.y < board.rows;
         return {
           id: zone.id,
           spell: zone.spell,
           cells: zoneCells(zone, caster, board),
           label: zoneLabelCell(zone, caster),
+          // A wall's burning side, and a wall nobody moves through, are drawn apart.
+          ...(zone.hot ? { hot: zone.hot.filter(inside) } : {}),
+          ...(zone.blocks ? { blocks: true } : {}),
         };
       });
   }, [map, zones, tokens]);

@@ -16,7 +16,7 @@ import {
   type ReachBoard,
   type ReachUnit,
 } from '../iso/reach';
-import { createHeightGrid, withBlocked, withCliff, withHeight, type HeightGrid } from '../iso/heightGrid';
+import { createHeightGrid, withBlocked, withCliff, withDifficult, withHeight, type HeightGrid } from '../iso/heightGrid';
 import type { Cell } from '../iso/projection';
 
 const COLS = 9;
@@ -366,5 +366,53 @@ describe('the cliff height', () => {
     const reach = computeReach(unit({ speed: 30 }), board({ heights: ledge(0) }));
 
     expect(feetTo(reach, 5, 4)).toBe(15);
+  });
+});
+
+describe('spell areas', () => {
+  const step = (extra: number, halved = false, blocked = false) => ({ extra, halved, blocked });
+  const terrainAt = (cells: Cell[], made: ReturnType<typeof step>) => (origin: Cell) =>
+    at(cells)(origin) ? made : step(0);
+  const row = (y: number, from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => ({ x: from + i, y }));
+  // The columns from x = `from` to `to`, the whole board's height.
+  const columns = (from: number, to: number) =>
+    Array.from({ length: ROWS }, (_, y) => row(y, from, to)).flat();
+
+  it('doubles the cost of each square entered in Difficult Terrain (Spike Growth, Web)', () => {
+    const terrain = terrainAt(columns(5, 8), step(1));
+    const reach = computeReach(unit({ speed: 20 }), board({ terrain }));
+    expect(feetTo(reach, 5, 4)).toBe(10);
+    expect(feetTo(reach, 6, 4)).toBe(20);
+    expect(feetTo(reach, 7, 4)).toBeUndefined();
+    // Leaving it costs nothing more.
+    expect(feetTo(reach, 3, 4)).toBe(5);
+  });
+
+  it('does not stack a spell’s Difficult Terrain with the map’s, and Wall of Thorns costs 4 feet a foot', () => {
+    const grid = withDifficult(createHeightGrid(COLS, ROWS), 5, 4, true);
+    const terrain = terrainAt(row(4, 5, 5), step(1));
+    expect(feetTo(computeReach(unit({ speed: 20 }), board({ heights: grid, terrain })), 5, 4)).toBe(10);
+    const thorns = terrainAt(row(4, 5, 5), step(3));
+    expect(feetTo(computeReach(unit({ speed: 20 }), board({ terrain: thorns })), 5, 4)).toBe(20);
+  });
+
+  it('halves the Speed in Spirit Guardians: each foot there costs double, and more again in Difficult Terrain', () => {
+    const guardians = terrainAt(columns(5, 8), step(0, true));
+    const reach = computeReach(unit({ speed: 30 }), board({ terrain: guardians }));
+    expect(feetTo(reach, 5, 4)).toBe(10);
+    expect(feetTo(reach, 7, 4)).toBe(30);
+    expect(feetTo(reach, 8, 4)).toBeUndefined();
+    const both = terrainAt(columns(5, 8), step(1, true));
+    expect(feetTo(computeReach(unit({ speed: 30 }), board({ terrain: both })), 5, 4)).toBe(20);
+  });
+
+  it('goes round a wall nobody moves through (Wall of Force), and never onto it', () => {
+    // A wall from (5, 2) to (5, 6): round its end, six squares to the square beyond it.
+    const wall = terrainAt([2, 3, 4, 5, 6].map((y) => ({ x: 5, y })), step(0, false, true));
+    const reach = computeReach(unit({ speed: 25 }), board({ terrain: wall }));
+    expect(feetTo(reach, 5, 4)).toBeUndefined();
+    expect(feetTo(reach, 6, 4)).toBeUndefined();
+    expect(feetTo(computeReach(unit({ speed: 30 }), board({ terrain: wall })), 6, 4)).toBe(30);
   });
 });
