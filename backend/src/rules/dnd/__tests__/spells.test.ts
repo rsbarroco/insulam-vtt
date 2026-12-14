@@ -92,6 +92,15 @@ describe('reading a spell', () => {
   it('reads a save with no damage', () => {
     expect(spellMechanics(spell('Hold Person'))).toMatchObject({ save: 'wis', damage: [], halfOnSuccess: false });
   });
+
+  it('halves the damage on a save however the SRD words it', () => {
+    for (const name of ['Fireball', 'Spirit Guardians', 'Moonbeam', 'Thunderwave', 'Harm', 'Sunburst', 'Vitriolic Sphere', 'Prismatic Spray', 'Dissonant Whispers']) {
+      expect([name, spellMechanics(spell(name)).halfOnSuccess]).toEqual([name, true]);
+    }
+    for (const name of ['Sacred Flame', 'Hold Person', 'Resilient Sphere']) {
+      expect([name, spellMechanics(spell(name)).halfOnSuccess]).toEqual([name, false]);
+    }
+  });
 });
 
 describe('casting', () => {

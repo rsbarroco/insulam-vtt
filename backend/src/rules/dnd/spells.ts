@@ -149,7 +149,7 @@ export function spellMechanics(spell: Spell): SpellMechanics {
     attack: attack ? (attack[1].toLowerCase() as 'melee' | 'ranged') : null,
     save: save ? ABILITY_NAMES[save[1].toLowerCase()] : null,
     damage: damageOf(text),
-    halfOnSuccess: /half as much damage on a successful (one|save)/i.test(text),
+    halfOnSuccess: HALF_ON_SUCCESS.some((pattern) => pattern.test(text)),
     area: areaOf(text),
     perSlotLevel: perSlot ? parseDamageRoll(perSlot[1]) : null,
     cantripUpgrade:
@@ -158,6 +158,18 @@ export function spellMechanics(spell: Spell): SpellMechanics {
         : null,
   };
 }
+
+/**
+ * The SRD's ways of saying a successful save halves the damage: "takes half as
+ * much damage on a successful save", "On a successful save, the creature takes
+ * half as much damage (only)", "…half the initial damage only", and the
+ * Prismatic spells' "Successful Save: Half as much damage."
+ */
+const HALF_ON_SUCCESS: readonly RegExp[] = [
+  /half as much damage on a successful (one|save)/i,
+  /on a successful save, [^.]*\btakes half (as much|the initial) damage/i,
+  /successful save: half as much damage/i,
+];
 
 /** The caster's numbers a spell is cast with. */
 export interface Caster {
