@@ -4,8 +4,9 @@
  * (backend/src/rules/dnd/spellZones.ts): a Sphere or a Cylinder takes every
  * square within its radius of the square aimed at, a Cube the squares of its
  * side laid round that square, an Emanation every square within its size of
- * its caster's footprint (not the caster's own squares). Counted flat, as the
- * server does, so what is drawn is what the saves are rolled for.
+ * its caster's footprint (not the caster's own squares), a wall the squares
+ * the server laid for it. Counted flat, as the server does, so what is drawn
+ * is what the saves are rolled for.
  */
 
 import type { SpellZone } from '@/types';
@@ -45,7 +46,7 @@ function feetBetween(cell: Cell, other: Footprint, board: ZoneBoard): number {
 
 /** The squares the zone covers now, or [] when it cannot be placed (an Emanation whose caster is not on the map). */
 export function zoneCells(
-  zone: Pick<SpellZone, 'shape' | 'sizeFeet' | 'center'>,
+  zone: Pick<SpellZone, 'shape' | 'sizeFeet' | 'center' | 'cells'>,
   caster: Footprint | null,
   board: ZoneBoard
 ): Cell[] {
@@ -53,6 +54,7 @@ export function zoneCells(
   const reach = Math.floor(zone.sizeFeet / per);
   const inside = (cell: Cell) =>
     cell.x >= 0 && cell.y >= 0 && cell.x < board.cols && cell.y < board.rows;
+  if (zone.shape === 'wall') return (zone.cells ?? []).filter(inside);
   const cells: Cell[] = [];
   if (zone.shape === 'emanation') {
     if (!caster) return [];

@@ -684,3 +684,78 @@ describe('AttackMenu spell areas', () => {
     );
   });
 });
+
+describe('AttackMenu walls', () => {
+  const fire = {
+    index: 0,
+    name: 'Wall of Fire',
+    cost: 'action',
+    attack: null,
+    spell: { level: 4, slotLevels: [4] },
+    save: { ability: 'dex', dc: 15, halfOnSuccess: true, damage: '5d8 fire', rangeFeet: 120 },
+    zone: { shape: 'wall', sizeFeet: 60, castSave: true, rangeFeet: 120, wall: { lineFeet: 60, ringFeet: 20, hotSide: true } },
+  };
+  const renderWall = (point: { x: number; y: number }) => {
+    const socket = {
+      listCombatActions: vi.fn().mockResolvedValue({ ok: true, actions: [fire] }),
+      resolveAttack: vi.fn(),
+      resolveSave: vi.fn().mockResolvedValue({ ok: true, summary: 'cast', targets: [] }),
+      help: vi.fn(),
+      ready: vi.fn(),
+    };
+    const onResolved = vi.fn();
+    const view = render(
+      <AttackMenu
+        socket={socket as unknown as typeof socketService}
+        attacker={{ id: 'wizard', name: 'Wizard' }}
+        target={{ id: '', name: 'the square' }}
+        point={point}
+        situation={null}
+        style={{}}
+        caughtBy={() => []}
+        onAim={() => {}}
+        onResolved={onResolved}
+        onClose={() => {}}
+      />
+    );
+    return { socket, onResolved, view };
+  };
+
+  it('starts a line on one square and casts it from the square where it ends, with its burning side', async () => {
+    const first = renderWall({ x: 10, y: 3 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Start here' }));
+    first.view.unmount();
+
+    const { socket } = renderWall({ x: 10, y: 8 });
+    expect(await screen.findByText('From square 11, 4 to here (30 ft)')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Wall of Fire: burning side' }), { target: { value: 'west' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cast Wall of Fire with a level 4 slot' }));
+    await waitFor(() =>
+      expect(socket.resolveSave).toHaveBeenCalledWith({
+        sourceId: 'wizard',
+        targetIds: [],
+        action: 0,
+        slotLevel: 4,
+        point: { x: 10, y: 3 },
+        zone: { wall: { to: { x: 10, y: 8 }, side: 'west' } },
+      })
+    );
+  });
+
+  it('rings the square the menu is open on', async () => {
+    const { socket } = renderWall({ x: 5, y: 5 });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Wall of Fire: shape' }), { target: { value: 'ring' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Wall of Fire: radius' }), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cast Wall of Fire with a level 4 slot' }));
+    await waitFor(() =>
+      expect(socket.resolveSave).toHaveBeenCalledWith({
+        sourceId: 'wizard',
+        targetIds: [],
+        action: 0,
+        slotLevel: 4,
+        point: { x: 5, y: 5 },
+        zone: { wall: { radiusFeet: 10, side: 'inside' } },
+      })
+    );
+  });
+});

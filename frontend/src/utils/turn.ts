@@ -77,6 +77,30 @@ export function slowedSpeed(speed: number, marks: CombatState['marks'], tokenId:
   return marks.some((mark) => mark.kind === 'stunning' && mark.targetId === tokenId) ? Math.floor(reduced / 2) : reduced;
 }
 
+/** The spells whose condition leaves a creature with a Speed of 0: Haste's lethargy, Hypnotic Pattern. */
+export const SPEED_ZERO_SPELLS: readonly string[] = ['Haste', 'Hypnotic Pattern'];
+
+/**
+ * A Speed with the spells on the creature, as the server's spellSpeed counts
+ * it (backend rules/dnd/spellEffects.ts): 0 under Haste's lethargy or
+ * Hypnotic Pattern, doubled by Haste, halved (rounded down) by Slow.
+ */
+export function spelledSpeed(speed: number, marks: CombatState['marks'], tokenId: string): number {
+  const on = marks.filter((mark) => mark.targetId === tokenId);
+  if (on.some((mark) => mark.kind === 'condition' && mark.action && SPEED_ZERO_SPELLS.includes(mark.action))) return 0;
+  const spells = new Set(on.filter((mark) => mark.kind === 'spell').map((mark) => mark.action));
+  const hasted = spells.has('Haste') ? speed * 2 : speed;
+  return spells.has('Slow') ? Math.floor(hasted / 2) : hasted;
+}
+
+/**
+ * A creature's Speed in the fight: the Slow mastery, Hamstring Blow and a
+ * saved Stunning Strike (slowedSpeed), then its spells (spelledSpeed).
+ */
+export function fightSpeed(speed: number, marks: CombatState['marks'], tokenId: string): number {
+  return spelledSpeed(slowedSpeed(speed, marks, tokenId), marks, tokenId);
+}
+
 /** A Speed on a turn the creature took Steady Aim: 0 until the turn ends. */
 export function steadiedSpeed(speed: number, turn: Pick<TurnState, 'steadyAim'> | null): number {
   return turn?.steadyAim ? 0 : speed;

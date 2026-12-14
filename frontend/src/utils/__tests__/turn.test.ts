@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { actionChange, formatFeet, markLabels, movementBudget, movementLeft, slowedSpeed, STANDARD_ACTIONS, steadiedSpeed } from '../turn';
+import { actionChange, fightSpeed, formatFeet, markLabels, movementBudget, movementLeft, slowedSpeed, spelledSpeed, STANDARD_ACTIONS, steadiedSpeed } from '../turn';
 
 describe('movement on a turn', () => {
   it('is the speed, once more for each Dash', () => {
@@ -106,5 +106,30 @@ describe('steadiedSpeed', () => {
     expect(steadiedSpeed(30, { steadyAim: 'used' })).toBe(0);
     expect(steadiedSpeed(30, {})).toBe(30);
     expect(steadiedSpeed(30, null)).toBe(30);
+  });
+});
+
+describe('Speed with spells', () => {
+  const spell = (action: string, targetId = 't') => ({ kind: 'spell' as const, attackerId: 'c', targetId, turnEndsLeft: 1, action });
+
+  it('doubles under Haste and halves under Slow, in the movement budget with a Dash', () => {
+    expect(spelledSpeed(30, [spell('Haste')], 't')).toBe(60);
+    expect(movementBudget(fightSpeed(30, [spell('Haste')], 't'), { dashes: 1 })).toBe(120);
+    expect(spelledSpeed(30, [spell('Slow')], 't')).toBe(15);
+    expect(movementLeft(fightSpeed(30, [spell('Slow')], 't'), { dashes: 0, movementSpent: 10 })).toBe(5);
+    expect(spelledSpeed(25, [spell('Slow')], 't')).toBe(12);
+    expect(spelledSpeed(30, [spell('Haste', 'other')], 't')).toBe(30);
+  });
+
+  it('takes the Slow mastery off before Haste doubles what is left', () => {
+    const marks = [{ kind: 'slow' as const, attackerId: 'a', targetId: 't', turnEndsLeft: 1 }, spell('Haste')];
+    expect(fightSpeed(30, marks, 't')).toBe(40);
+  });
+
+  it('is 0 under Haste’s lethargy and Hypnotic Pattern', () => {
+    const lethargy = { kind: 'condition' as const, attackerId: 't', targetId: 't', turnEndsLeft: 1, condition: 'Incapacitated', ends: 'end' as const, action: 'Haste' };
+    expect(fightSpeed(30, [lethargy], 't')).toBe(0);
+    const pattern = { kind: 'condition' as const, attackerId: 'c', targetId: 't', turnEndsLeft: 1, condition: 'Charmed', ends: 'spell' as const, action: 'Hypnotic Pattern' };
+    expect(fightSpeed(30, [pattern, spell('Haste')], 't')).toBe(0);
   });
 });

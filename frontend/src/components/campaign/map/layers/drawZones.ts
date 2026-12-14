@@ -17,9 +17,15 @@ export interface DrawnZone {
   cells: readonly Cell[];
   /** Where the name goes. */
   label: Cell | null;
+  /** The squares within 10 feet of a wall's burning side (Wall of Fire), tinted on their own. */
+  hot?: readonly Cell[];
+  /** A wall nobody moves through (Wall of Force, Stone, Ice): its squares are drawn solid. */
+  blocks?: boolean;
 }
 
 const FILL = 'rgba(124, 92, 196, 0.22)';
+const WALL_FILL = 'rgba(70, 60, 110, 0.6)';
+const HOT_FILL = 'rgba(230, 110, 30, 0.22)';
 const EDGE = 'rgba(124, 92, 196, 0.9)';
 const LABEL_PILL = 'rgba(0, 0, 0, 0.72)';
 const LABEL_TEXT = '#ffffff';
@@ -34,7 +40,9 @@ export function drawZones(
     if (zone.cells.length === 0) continue;
     ctx.save();
     const covered = new Set(zone.cells.map((cell) => `${cell.x},${cell.y}`));
-    ctx.fillStyle = FILL;
+    ctx.fillStyle = HOT_FILL;
+    for (const cell of zone.hot ?? []) ctx.fillRect(cell.x * g, cell.y * g, g, g);
+    ctx.fillStyle = zone.blocks ? WALL_FILL : FILL;
     for (const cell of zone.cells) ctx.fillRect(cell.x * g, cell.y * g, g, g);
     // The outline: each square's side that has no square of the zone beyond it.
     ctx.strokeStyle = EDGE;

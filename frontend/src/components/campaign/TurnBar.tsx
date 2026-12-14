@@ -32,10 +32,10 @@ import { controlsToken } from '@/utils/tokenOwnership';
 import { tokenDisplayName } from '@/utils/tokenDisplayName';
 import {
   actionChange,
+  fightSpeed,
   formatFeet,
   movementBudget,
   movementLeft,
-  slowedSpeed,
   steadiedSpeed,
   STANDARD_ACTIONS,
 } from '@/utils/turn';
@@ -328,7 +328,7 @@ export default function TurnBar() {
   };
 
   const baseSpeed = acting ? movingSpeed(acting) : null;
-  const speed = baseSpeed === null ? null : steadiedSpeed(slowedSpeed(baseSpeed, combat.marks, actingId), turn);
+  const speed = baseSpeed === null ? null : steadiedSpeed(fightSpeed(baseSpeed, combat.marks, actingId), turn);
   // Prone: it crawls, or gets up for half its Speed.
   const prone = acting !== null && isProne(acting);
   const standCost = speed === null ? 0 : standUpCost(speed);
