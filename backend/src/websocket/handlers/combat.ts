@@ -815,15 +815,38 @@ function shielded<T extends { armorClass: number | null }>(campaignId: string, t
   return up && creature.armorClass !== null ? { ...creature, armorClass: creature.armorClass + SHIELD_BONUS } : creature;
 }
 
-/** What the spells on a creature do to its numbers: the marks of the fight and the lasting spells on its token. */
-function spellEffectsOf(campaignId: string, token: Token): SpellEffects {
-  return spellEffectsOn(token.id, getCombatState(campaignId).marks, lastingSpellsOf(token.metadata));
+/**
+ * What the spells on a creature do to its numbers: the marks of the fight and the lasting spells on its token.
+ * `castingFrom` is a caster starting a concentration spell, whose rolls are made as it casts: its concentration
+ * has already ended then (the moment it starts casting, as the rules say), so the spells it held up (Bless,
+ * Bane, Haste…) count no more, though their marks come off only once the cast goes through.
+ */
+function spellEffectsOf(campaignId: string, token: Token, castingFrom: string | null = null): SpellEffects {
+  return spellEffectsOn(token.id, marksAsCasting(getCombatState(campaignId).marks, castingFrom), lastingSpellsOf(token.metadata));
+}
+
+/** The marks of the fight as they stand once `casterId`'s concentration ends; unchanged without a caster. */
+function marksAsCasting(marks: WeaponMark[], casterId: string | null): WeaponMark[] {
+  if (casterId === null || !marks.some((mark) => mark.kind === 'concentration' && mark.attackerId === casterId)) return marks;
+  const without = marks.filter((mark) => !(mark.kind === 'concentration' && mark.attackerId === casterId));
+  return lapsedSpellMarks(without, (spell) => findSpell(spell)?.concentration === true).kept;
+}
+
+/** The caster whose concentration a cast of `action` ends as it starts, or null for anything else. */
+function concentrationCaster(action: CombatAction, casterId: string): string | null {
+  return action.spell && findSpell(action.name)?.concentration === true ? casterId : null;
 }
 
 /** A creature's Armor Class with Mage Armor, Barkskin, Shield of Faith, Haste and Slow, and the notes that say so. */
-function spellArmored<T extends { armorClass: number | null }>(campaignId: string, token: Token, sheet: Record<string, unknown> | null, creature: T): T & { spellNotes: string[] } {
+function spellArmored<T extends { armorClass: number | null }>(
+  campaignId: string,
+  token: Token,
+  sheet: Record<string, unknown> | null,
+  creature: T,
+  castingFrom: string | null = null
+): T & { spellNotes: string[] } {
   const worn = sheet ? armorClassOf({ dex: 0, classes: [], features: [], equipped: readInventory(sheet).filter((item) => item.equipped).map((item) => item.name) }) : null;
-  const armored = armorWithSpells(creature.armorClass, spellEffectsOf(campaignId, token), {
+  const armored = armorWithSpells(creature.armorClass, spellEffectsOf(campaignId, token, castingFrom), {
     dex: abilityModifierOf(token, sheet, 'dex') ?? 0,
     armored: worn?.armor != null,
     shield: worn?.shield === true,
@@ -832,8 +855,8 @@ function spellArmored<T extends { armorClass: number | null }>(campaignId: strin
 }
 
 /** Bless, Bane, Haste and Slow on a creature's saving throw with `ability`, the d4s rolled now. */
-function spellSave(campaignId: string, token: Token, ability: Ability): { bonus: number; advantage: boolean; note: string | null } {
-  return saveWithSpells(spellEffectsOf(campaignId, token), ability);
+function spellSave(campaignId: string, token: Token, ability: Ability, castingFrom: string | null = null): { bonus: number; advantage: boolean; note: string | null } {
+  return saveWithSpells(spellEffectsOf(campaignId, token, castingFrom), ability);
 }
 
 /**
@@ -4602,9 +4625,15 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         const twoWeapons = extra === 'light' && attackerSheet !== null && hasTwoWeaponFighting(readFeatures(attackerSheet));
         if (!twoWeapons) action = withoutAbilityModifier(action, attackAbilityModifier(action, attackerToken, attackerSheet));
       }
+      // A concentration spell's attack is made with its caster's old concentration already ended.
+      const casting = concentrationCaster(action, attackerId);
       // A Shield spell the target cast lasts until its next turn starts: +5 to its Armor Class.
       // Mage Armor, Barkskin, Shield of Faith, Haste and Slow change it first.
-      const targetAsItStands = shielded(campaignId, targetId, spellArmored(campaignId, targetToken, targetSheet, resistingThisTurn(campaignId, targetId, combatant(targetToken, targetSheet, turnNow.dodging, isRaging(campaignId, targetId)))));
+      const targetAsItStands = shielded(
+        campaignId,
+        targetId,
+        spellArmored(campaignId, targetToken, targetSheet, resistingThisTurn(campaignId, targetId, combatant(targetToken, targetSheet, turnNow.dodging, isRaging(campaignId, targetId))), casting)
+      );
       // Boon of Irresistible Offense: the attacker's Bludgeoning, Piercing and Slashing damage ignores Resistance.
       const target = { ...targetAsItStands, defences: overcomeDefences(attackerSheet ? readFeatures(attackerSheet) : [], targetAsItStands.defences) };
       // A raging barbarian casts no spells, and its Strength attacks deal its Rage Damage.
@@ -4641,7 +4670,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (radiant && !sacred) return refuseRequest(socket, ack, `${action.name} is not a Sacred Weapon`);
       if (sacred && attackerSheet) action = withSacredWeapon(action, sacredWeaponBonus(attackerSheet), radiant === true);
       // Bless and Bane: a d4 added to the attack roll or taken off it, rolled as it is made.
-      const blessed = rollSpellDice(spellEffectsOf(campaignId, attackerToken).attackDice);
+      const blessed = rollSpellDice(spellEffectsOf(campaignId, attackerToken, casting).attackDice);
       if (blessed.total !== 0 && action.attack) action = { ...action, attack: { ...action.attack, bonus: action.attack.bonus + blessed.total } };
 
       // A Vex the attacker holds on this target, and a Sap on the attacker, are used by this roll.
@@ -4758,7 +4787,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         : undefined;
       // Blur gives attack rolls against its caster Disadvantage; Faerie Fire gives Advantage to an attacker that sees the creature.
       extraReasons.push(
-        ...spellEffectsOf(campaignId, targetToken)
+        ...spellEffectsOf(campaignId, targetToken, casting)
           .attackedWith.filter((reason) => !(reason === 'Advantage: Faerie Fire' && lit?.target))
           .map((reason) => `${reason} (${targetToken.name})`)
       );
@@ -5186,7 +5215,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         }
       }
       // Resistance: once a turn, 1d4 off a hit's damage of the type chosen as it was cast.
-      const resisting = spellEffectsOf(campaignId, targetToken).resisting;
+      const resisting = spellEffectsOf(campaignId, targetToken, casting).resisting;
       if (resisting && result.outcome.hit && result.dealt > 0 && !usedThisTurn(spellResistances, campaignId, targetId)) {
         const before = result;
         result = withReaction(result, target, action.name, { kind: 'reduce', reduction: { label: 'Resistance', roll: { count: 1, sides: 4, bonus: 0 }, types: [resisting] } });
@@ -7033,7 +7062,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const overcoming = <T extends { defences?: Defences }>(creature: T): T =>
         creature.defences ? { ...creature, defences: overcomeDefences(sourceSheet ? readFeatures(sourceSheet) : [], creature.defences) } : creature;
       // Bless, Bane, Haste and Slow on each target's save, their d4s rolled now.
-      const spelled = targetTokens.map((token) => spellSave(campaignId, token, ability));
+      // A concentration spell's saves are made with its caster's old concentration already ended.
+      const casting = concentrationCaster(action, sourceId);
+      const spelled = targetTokens.map((token) => spellSave(campaignId, token, ability, casting));
       const saveRequest: Parameters<typeof resolveSave>[0] = {
         source: combatant(sourceToken, sourceSheet),
         targets: targetTokens.map((token, index) => ({

@@ -273,6 +273,17 @@ describe('Bane', () => {
     expect(attack.hit).toBe(false);
     expect(attack.summary).toContain('Bane -4');
   });
+
+  it('is gone from the saves against a new concentration spell, which ends it as it is cast', async () => {
+    fight();
+    rolls = [5];
+    expect((await ask(player, 'combat.save', { sourceId: HERO, targetIds: [OGRE], action: await indexOf('Bane') })).summary).toContain('Ogre fails');
+    // Casting Bane again ends the first the moment it starts: 15 - 2 = 13 meets DC 13, with no d4 off.
+    rolls = [15];
+    const again = await ask(player, 'combat.save', { sourceId: HERO, targetIds: [OGRE], action: await indexOf('Bane') });
+    expect(again.summary).toContain('Ogre saves');
+    expect(again.summary).not.toContain('Bane -');
+  });
 });
 
 describe('Shield of Faith', () => {
