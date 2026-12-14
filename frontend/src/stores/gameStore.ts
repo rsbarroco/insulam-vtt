@@ -49,6 +49,7 @@ const EMPTY_COMBAT: CombatState = {
   dodging: [],
   opportunities: [],
   marks: [],
+  zones: [],
 };
 
 interface GameState {
@@ -109,8 +110,8 @@ interface GameState {
    * has no turn fields, and is stored with nobody's turn recorded.
    */
   setCombatState: (
-    combat: Omit<CombatState, 'turn' | 'reactionsSpent' | 'dodging' | 'opportunities' | 'marks'> &
-      Partial<Pick<CombatState, 'turn' | 'reactionsSpent' | 'dodging' | 'opportunities' | 'marks'>>
+    combat: Omit<CombatState, 'turn' | 'reactionsSpent' | 'dodging' | 'opportunities' | 'marks' | 'zones'> &
+      Partial<Pick<CombatState, 'turn' | 'reactionsSpent' | 'dodging' | 'opportunities' | 'marks' | 'zones'>>
   ) => void;
   /** Point at a token from either side; pass null to clear. */
   setPeekToken: (tokenId: string | null, source: 'tracker' | 'map') => void;
@@ -202,6 +203,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         dodging: combat.dodging ?? [],
         opportunities: combat.opportunities ?? [],
         marks: combat.marks ?? [],
+        zones: combat.zones ?? [],
       },
     }),
 

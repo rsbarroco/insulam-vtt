@@ -18,7 +18,29 @@ import type {
 } from '@/types';
 import type socketService from '@/services/socket';
 import Button from '@/components/ui/Button';
+import { useGameStore } from '@/stores/gameStore';
 import LandsAidPicker from './LandsAidPicker';
+import { SKILL_LABELS } from '@/components/character/dnd/builderState';
+
+/** The damage types the Resistance spell can be cast against. */
+const RESISTANCE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'lightning', 'necrotic', 'piercing', 'poison', 'radiant', 'slashing', 'thunder'];
+
+/** A spell cast on creatures it chooses: how many, and how far. */
+function buffText(buff: NonNullable<CombatActionSummary['buff']>): string {
+  const reach = buff.rangeFeet <= 0 ? 'self' : buff.rangeFeet <= 5 ? 'touch' : `range ${buff.rangeFeet} ft`;
+  if (buff.self) return `on yourself · ${reach}`;
+  const more = buff.perSlotLevel > 0 ? `, ${buff.perSlotLevel} more a slot level above` : '';
+  return `on up to ${buff.maxTargets} ${buff.maxTargets === 1 ? 'creature' : 'creatures'}${more} · ${reach}`;
+}
+
+/** How many creatures a spell cast on chosen creatures can take with the highest slot the caster has for it. */
+function buffCap(action: CombatActionSummary): number {
+  const buff = action.buff;
+  if (!buff) return 1;
+  const level = action.spell?.level ?? 0;
+  const highest = Math.max(level, ...(action.spell?.slotLevels ?? []));
+  return buff.maxTargets + buff.perSlotLevel * Math.max(0, highest - level);
+}
 
 interface AttackMenuProps {
   socket: typeof socketService;
@@ -74,6 +96,17 @@ const ABILITY_LABELS = {
   wis: 'Wisdom',
   cha: 'Charisma',
 } as const;
+
+/** A spell that leaves an area: its size, and that it lasts on the map. */
+function zoneText(zone: NonNullable<CombatActionSummary['zone']>): string {
+  const reach = zone.follows ? 'round you' : `range ${zone.rangeFeet} ft`;
+  return `${zone.sizeFeet} ft ${zone.shape} · ${reach} · stays on the map${zone.visual ? ' (drawn only)' : ''}`;
+}
+
+/** The area an action is aimed with: its save's, or the one it leaves on the map. */
+function areaOf(action: CombatActionSummary): Area | null {
+  return action.save?.area ?? (action.zone ? { shape: action.zone.shape, sizeFeet: action.zone.sizeFeet } : null);
+}
 
 function saveText(save: NonNullable<CombatActionSummary['save']>): string {
   const parts = [`DC ${save.dc} ${ABILITY_LABELS[save.ability]} save`];
@@ -203,11 +236,15 @@ function ActionRow({
 }) {
   const what = action.attack
     ? attackText(action.attack)
-    : action.heal
+    : action.buff
+      ? buffText(action.buff)
+      : action.heal
       ? `heals ${action.heal.dice} · ${action.heal.rangeFeet <= 5 ? 'touch' : `range ${action.heal.rangeFeet} ft`}`
       : action.darts
         ? `${action.darts.count} darts, ${action.darts.damage} each · no roll · range ${action.darts.rangeFeet} ft`
-        : saveText(action.save!);
+        : action.save
+          ? `${saveText(action.save)}${action.zone ? ' · stays on the map' : ''}`
+          : zoneText(action.zone!);
   const caught = catches
     ? `${what} · ${catches.length > 0 ? `catches ${catches.join(', ')}` : 'catches nobody'}`
     : what;
@@ -298,12 +335,21 @@ export default function AttackMenu({
   const [radiant, setRadiant] = useState(false);
   // The other creatures an action that chooses several (Abjure Foes) is also aimed at, by action index.
   const [alsoAt, setAlsoAt] = useState<Record<number, string[]>>({});
+  /** The condition chosen for a spell that lets its caster choose one (Blindness/Deafness), by action. */
+  const [chosenCondition, setChosenCondition] = useState<Record<number, string>>({});
   // An Evoker's choices as a spell is cast: the creatures Sculpt Spells protects, and Overchannel.
   const [sculpted, setSculpted] = useState<string[]>([]);
   const [overchannel, setOverchannel] = useState(false);
   const [overchannelUses, setOverchannelUses] = useState(0);
   const [pactWeapons, setPactWeapons] = useState<number[]>([]);
   const [pactDamage, setPactDamage] = useState<'' | PactDamageType>('');
+  // A spell cast on creatures it chooses: what the caster chooses as it casts (Guidance's skill, Resistance's type).
+  const [buffChoice, setBuffChoice] = useState<Record<number, string>>({});
+  // A spell that leaves an area: the creatures Spirit Guardians spares, and its Necrotic damage, by action.
+  const [spared, setSpared] = useState<Record<number, string[]>>({});
+  const [necrotic, setNecrotic] = useState(false);
+  // The areas this creature's spells left on the map, for Moonbeam's move to the square aimed at.
+  const zones = useGameStore((s) => s.combat.zones);
 
   useEffect(() => {
     let current = true;
@@ -329,8 +375,15 @@ export default function AttackMenu({
 
   const attacks = (actions ?? []).filter((action) =>
     point
-      ? action.save?.area !== undefined && action.save !== null
-      : action.attack !== null || action.save !== null || action.heal !== undefined || action.darts !== undefined
+      ? // An area round its caster (Spirit Guardians) is not aimed at a square.
+        !action.zone?.follows &&
+        ((action.save?.area !== undefined && action.save !== null) || action.zone !== undefined)
+      : action.attack !== null ||
+        action.save !== null ||
+        action.zone !== undefined ||
+        action.heal !== undefined ||
+        action.darts !== undefined ||
+        action.buff !== undefined
   );
   const anyAttackRoll = attacks.some((action) => action.attack !== null);
   const multiattacks = point ? [] : (actions ?? []).filter((action) => (action.multiattack ?? []).length > 0);
@@ -393,11 +446,28 @@ export default function AttackMenu({
     onResolved({ ok: true, summary: lines.join(' · '), landed });
   };
 
-  /** The other creatures within range of an action that chooses several: Abjure Foes takes as many as it says. */
+  /**
+   * How many more creatures than the one aimed at an action can choose: Abjure Foes as many as it says, Hold Person
+   * one more for each slot level above its own, up to the highest slot left (the server checks the slot cast with).
+   */
+  const extraTargets = (action: CombatActionSummary) =>
+    (action.save?.maxTargets ?? 1) -
+    1 +
+    (action.save?.targetsPerSlot && action.spell
+      ? Math.max(0, Math.max(action.spell.level, ...action.spell.slotLevels) - action.spell.level)
+      : 0);
+  /** The other creatures within range of an action that chooses several. */
   const othersInRange = (action: CombatActionSummary) =>
-    (action.save?.maxTargets ?? 1) > 1 && action.save?.rangeFeet
+    extraTargets(action) > 0 && action.save?.rangeFeet
       ? caughtBy({ shape: 'emanation', sizeFeet: action.save.rangeFeet }).filter(
           (creature) => creature.id !== attacker.id && creature.id !== target.id
+        )
+      : [];
+  /** The other creatures a spell cast on chosen creatures can also take: those within its range, the caster too. */
+  const buffOthers = (action: CombatActionSummary) =>
+    action.buff && !action.buff.self && buffCap(action) > 1
+      ? caughtBy({ shape: 'emanation', sizeFeet: Math.max(5, action.buff.rangeFeet) }).filter(
+          (creature) => creature.id !== target.id
         )
       : [];
   /** Whether this attack is, or is being made, a Sacred Weapon: a Melee weapon attack of the sheet's. */
@@ -442,6 +512,24 @@ export default function AttackMenu({
       onResolved(answer.ok ? { ok: true, summary: answer.summary, landed: true } : answer);
       return;
     }
+    // Bless, Haste, Mage Armor, Aid…: the creature the menu is on and the others ticked, or the caster alone.
+    if (action.buff) {
+      const others = new Set(buffOthers(action).map((creature) => creature.id));
+      const choice = buffChoice[action.index] ?? (action.buff.choice === 'skill' ? 'perception' : 'fire');
+      const answer = await socket.heal({
+        casterId: attacker.id,
+        action: action.index,
+        targetIds: action.buff.self
+          ? [attacker.id]
+          : [target.id, ...(alsoAt[action.index] ?? []).filter((id) => others.has(id))],
+        ...slot,
+        ...(action.buff.choice === 'skill' ? { skill: choice } : {}),
+        ...(action.buff.choice === 'damageType' ? { damageType: choice } : {}),
+      });
+      setBusy(false);
+      onResolved(answer.ok ? { ok: true, summary: answer.summary, landed: true } : answer);
+      return;
+    }
     if (action.heal) {
       const answer = await socket.heal({ casterId: attacker.id, targetId: target.id, action: action.index, ...slot });
       setBusy(false);
@@ -472,6 +560,33 @@ export default function AttackMenu({
       onResolved(answer.ok ? { ok: true, summary: answer.summary, landed: answer.hit } : answer);
       return;
     }
+    // A spell that leaves an area: the creatures in it save only when the spell says so as it appears.
+    if (action.zone) {
+      const zone = action.zone;
+      const caught = zone.castSave ? targetsOf(action) : point || zone.follows ? [] : [target.id];
+      const answer = await socket.resolveSave({
+        sourceId: attacker.id,
+        targetIds: caught,
+        action: action.index,
+        ...slot,
+        ...(point ? { point } : {}),
+        ...((spared[action.index] ?? []).length > 0 || (zone.spares && necrotic)
+          ? {
+              zone: {
+                ...((spared[action.index] ?? []).length > 0 ? { spared: spared[action.index] } : {}),
+                ...(zone.spares && necrotic ? { damageType: 'necrotic' as const } : {}),
+              },
+            }
+          : {}),
+      });
+      setBusy(false);
+      onResolved(
+        answer.ok
+          ? { ok: true, summary: answer.summary, landed: answer.targets.some((t) => !t.saved) }
+          : answer
+      );
+      return;
+    }
     const targetIds = targetsOf(action);
     if (targetIds.length === 0) {
       setBusy(false);
@@ -497,6 +612,13 @@ export default function AttackMenu({
         ? { metamagic: { option: meta, ...(metaPicks ? { targetIds: metaPicks } : {}), ...(meta === 'transmuted' ? { damageType: transmuteTo } : {}) } }
         : {}),
       ...(action.sculpt && sculptPicks.length > 0 ? { sculpt: { targetIds: sculptPicks } } : {}),
+      ...(action.save?.chooseCondition
+        ? {
+            condition: (chosenCondition[action.index] ?? action.save.chooseCondition[0]) as
+              | 'Blinded'
+              | 'Deafened',
+          }
+        : {}),
       ...maximum,
     });
     setBusy(false);
@@ -625,15 +747,42 @@ export default function AttackMenu({
         </div>
       ))}
 
+      {point &&
+        zones
+          .filter(
+            (zone) =>
+              zone.casterId === attacker.id &&
+              zone.center !== null &&
+              (actions ?? []).some((action) => action.name === zone.spell && action.zone?.movable)
+          )
+          .map((zone) => (
+            <Button
+              key={zone.id}
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              title="A Magic action: the area moves up to its spell's distance, and each creature it moves onto makes the save."
+              onClick={async () => {
+                setBusy(true);
+                const answer = await socket.changeZone({ zoneId: zone.id, op: 'move', point });
+                setBusy(false);
+                onResolved(answer.ok ? { ok: true, summary: answer.summary, landed: true } : answer);
+              }}
+            >
+              Move {zone.spell} here
+            </Button>
+          ))}
+
       {attacks.length > 0 && (
         <>
           <ul className="space-y-1">
             {attacks.map((action) => (
               <li key={action.index}>
                 <div
-                  onPointerEnter={() => onAim(action.save?.area ?? null)}
+                  onPointerEnter={() => onAim(areaOf(action))}
                   onPointerLeave={() => onAim(null)}
-                  onFocus={() => onAim(action.save?.area ?? null)}
+                  onFocus={() => onAim(areaOf(action))}
                   onBlur={() => onAim(null)}
                 >
                   {action.areaHeal && action.save ? (
@@ -650,7 +799,9 @@ export default function AttackMenu({
                       action={action}
                       busy={busy}
                       catches={
-                        action.save?.area ? caughtBy(action.save.area).map((c) => c.name) : null
+                        areaOf(action) && !(action.zone && !action.zone.castSave)
+                          ? caughtBy(areaOf(action)!).map((c) => c.name)
+                          : null
                       }
                       sculpting={
                         action.sculpt && action.save?.area
@@ -667,7 +818,7 @@ export default function AttackMenu({
                   />
                   {othersInRange(action).length > 0 && (
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 text-xs text-ink-muted">
-                      Also, up to {action.save!.maxTargets! - 1} more:
+                      Also, up to {extraTargets(action)} more:
                       {othersInRange(action).map((creature) => {
                         const picked = alsoAt[action.index] ?? [];
                         const checked = picked.includes(creature.id);
@@ -676,7 +827,7 @@ export default function AttackMenu({
                             <input
                               type="checkbox"
                               checked={checked}
-                              disabled={!checked && picked.length >= action.save!.maxTargets! - 1}
+                              disabled={!checked && picked.length >= extraTargets(action)}
                               onChange={() =>
                                 setAlsoAt((all) => ({
                                   ...all,
@@ -687,6 +838,118 @@ export default function AttackMenu({
                               }
                             />
                             {creature.name}
+                          </label>
+                        );
+                      })}
+                    </span>
+                  )}
+                  {action.zone?.spares && (
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 text-xs text-ink-muted">
+                      Unaffected:
+                      {caughtBy({ shape: 'emanation', sizeFeet: 300 })
+                        .filter((creature) => creature.id !== attacker.id)
+                        .map((creature) => {
+                          const picked = spared[action.index] ?? [];
+                          const checked = picked.includes(creature.id);
+                          return (
+                            <label key={creature.id} className="flex items-center gap-1 text-ink">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                aria-label={`${action.name}: spare ${creature.name}`}
+                                onChange={() =>
+                                  setSpared((all) => ({
+                                    ...all,
+                                    [action.index]: checked
+                                      ? picked.filter((id) => id !== creature.id)
+                                      : [...picked, creature.id],
+                                  }))
+                                }
+                              />
+                              {creature.name}
+                            </label>
+                          );
+                        })}
+                      <label
+                        className="flex items-center gap-1 text-ink"
+                        title="An evil caster's spirits deal Necrotic damage instead of Radiant."
+                      >
+                        <input
+                          type="checkbox"
+                          checked={necrotic}
+                          onChange={(event) => setNecrotic(event.target.checked)}
+                        />
+                        Necrotic
+                      </label>
+                    </span>
+                  )}
+                  {action.save?.chooseCondition && (
+                    <label className="flex items-center gap-2 px-2 pb-1 text-xs text-ink-muted">
+                      Condition:
+                      <select
+                        aria-label={`${action.name}: condition`}
+                        className="input-cozy text-xs py-0.5"
+                        value={chosenCondition[action.index] ?? action.save.chooseCondition[0]}
+                        onChange={(event) =>
+                          setChosenCondition((all) => ({ ...all, [action.index]: event.target.value }))
+                        }
+                      >
+                        {action.save.chooseCondition.map((condition) => (
+                          <option key={condition} value={condition}>
+                            {condition}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {action.buff?.choice && (
+                    <label className="flex items-center gap-2 px-2 pb-1 text-xs text-ink-muted">
+                      {action.buff.choice === 'skill' ? 'Skill' : 'Damage type'}
+                      <select
+                        aria-label={`${action.name}: ${action.buff.choice === 'skill' ? 'skill' : 'damage type'}`}
+                        className="input-cozy text-xs py-0.5"
+                        value={buffChoice[action.index] ?? (action.buff.choice === 'skill' ? 'perception' : 'fire')}
+                        onChange={(event) =>
+                          setBuffChoice((all) => ({ ...all, [action.index]: event.target.value }))
+                        }
+                      >
+                        {action.buff.choice === 'skill'
+                          ? Object.entries(SKILL_LABELS).map(([key, label]) => (
+                              <option key={key} value={key}>
+                                {label}
+                              </option>
+                            ))
+                          : RESISTANCE_TYPES.map((type) => (
+                              <option key={type} value={type}>
+                                {type[0].toUpperCase() + type.slice(1)}
+                              </option>
+                            ))}
+                      </select>
+                    </label>
+                  )}
+                  {buffOthers(action).length > 0 && (
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 text-xs text-ink-muted">
+                      Also, up to {buffCap(action) - 1} more:
+                      {buffOthers(action).map((creature) => {
+                        const picked = alsoAt[action.index] ?? [];
+                        const checked = picked.includes(creature.id);
+                        return (
+                          <label key={creature.id} className="flex items-center gap-1 text-ink">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              aria-label={`${action.name}: also ${creature.name}`}
+                              disabled={!checked && picked.length >= buffCap(action) - 1}
+                              onChange={() =>
+                                setAlsoAt((all) => ({
+                                  ...all,
+                                  [action.index]: checked
+                                    ? picked.filter((id) => id !== creature.id)
+                                    : [...picked, creature.id],
+                                }))
+                              }
+                            />
+                            {creature.id === attacker.id ? `${creature.name} (yourself)` : creature.name}
                           </label>
                         );
                       })}

@@ -1642,21 +1642,50 @@ export interface CombatState {
   opportunities: OpportunityOffer[];
   /** What a weapon's mastery left on a creature: Sap, Slow or Vex, until it is used or runs out. */
   marks: WeaponMark[];
+  /** The areas spells left on the map (Spirit Guardians, Moonbeam, Web…), until they end. */
+  zones: SpellZone[];
+}
+
+/**
+ * An area a spell left on a map, as the server keeps it: centred on a square, or round its caster for an Emanation
+ * (`center` null). The server rolls its saves; the map draws it.
+ */
+export interface SpellZone {
+  id: string;
+  spell: string;
+  casterId: string;
+  mapId: string;
+  shape: 'sphere' | 'cube' | 'cylinder' | 'emanation';
+  sizeFeet: number;
+  center: { x: number; y: number } | null;
+  save: { ability: string; dc: number } | null;
+  slotLevel: number;
+  spared: string[];
+  concentration: boolean;
+  endsRound?: number;
+  /** A damage type its caster chose in place of the spell's first (Spirit Guardians' Necrotic). */
+  damageType?: string;
 }
 
 /** A lasting weapon mastery on a creature, as the server keeps it. */
 export interface WeaponMark {
-  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield';
+  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell';
   attackerId: string;
   targetId: string;
   turnEndsLeft: number;
-  /** For a `condition` mark: the condition, and whether it ends as that turn starts or ends, or on a repeated save. */
+  /** For a `condition` mark: the condition, and whether it ends as that turn starts or ends, on a repeated save, or with the spell that gave it. */
   condition?: string;
-  ends?: 'start' | 'end' | 'save';
+  ends?: 'start' | 'end' | 'save' | 'spell';
   /** For `ends: 'save'`: the save the target repeats at the end of each of its turns. */
   save?: { ability: string; dc: number };
-  /** For a `recharge` mark: the action spent, until a d6 at the start of the creature's turn gives it back. */
+  /** For a `condition` mark a spell gave (its name in `action`): the caster, its map, whether it ends with the caster's concentration, what damage does to it, and the condition a failed repeated save gives in its place (Sleep). */
+  spell?: { casterId: string; mapId: string; concentration: boolean; onDamage?: 'end' | 'save' | 'advantage'; then?: string };
+  /** For a `recharge` mark: the action spent, until a d6 at the start of the creature's turn gives it back. For a `spell` mark: the spell. */
   action?: string;
+  /** For a `spell` mark: what its caster chose (Guidance's skill, Resistance's damage type). */
+  detail?: string;
+  /** For a `spell` mark: a number it keeps (Heroism's Temporary Hit Points). */
+  amount?: number;
 }
 
 /** An Opportunity Attack on offer: who may attack whom. Where the target stood is the server's to keep. */
@@ -1694,8 +1723,14 @@ export interface CombatActionSummary {
     damage: string;
     rangeFeet?: number;
     area?: { shape: 'sphere' | 'cone' | 'cube' | 'line' | 'cylinder' | 'emanation'; sizeFeet: number };
-    /** The most creatures it can choose, when it chooses them: Abjure Foes. */
+    /** The most creatures it can choose, when it chooses them: Abjure Foes, Hold Person. */
     maxTargets?: number;
+    /** The conditions a failed save gives, for a spell the server applies them for (Hold Person: Paralyzed). */
+    conditions?: string[];
+    /** A spell whose caster picks the condition it gives, sent as `condition` (Blindness/Deafness). */
+    chooseCondition?: string[];
+    /** One creature more for each slot level above the spell's (Hold Person). */
+    targetsPerSlot?: true;
   } | null;
   /** The extra attacks the weapon can be made as: Cleave after a hit, or the Light weapon's extra attack. */
   extras?: CombatExtraAttack[];
@@ -1719,6 +1754,27 @@ export interface CombatActionSummary {
   areaHeal?: string;
   /** Magic Missile, made with `combat.save` and `darts`: how many darts at its own level, what each deals and its range. */
   darts?: { count: number; damage: string; rangeFeet: number };
+  /**
+   * A spell cast on creatures it chooses (Bless, Haste, Mage Armor, Aid…), made with `combat.heal` and `targetIds`:
+   * how many it chooses at its own level and how many more a slot level above, its range, whether it is the caster's
+   * alone, and what the caster chooses as it casts (`skill` or `damageType`).
+   */
+  buff?: { maxTargets: number; perSlotLevel: number; rangeFeet: number; self?: true; choice?: 'skill' | 'damageType' };
+  /**
+   * A spell that leaves an area on the map, cast with `combat.save`: its shape and size, whether the creatures in it
+   * save as it is cast, whether its caster spares creatures (Spirit Guardians), how far its caster can move it
+   * (Moonbeam), whether it is round its caster, and whether it is drawn only (Silence, Darkness, Fog Cloud).
+   */
+  zone?: {
+    shape: SpellZone['shape'];
+    sizeFeet: number;
+    castSave: boolean;
+    rangeFeet: number;
+    spares?: true;
+    movable?: number;
+    follows?: true;
+    visual?: true;
+  };
   /** An Evoker's Sculpt Spells can protect creatures from this spell. */
   sculpt?: boolean;
   /** An Evoker's Overchannel can make this spell deal its maximum damage, with a slot of level 1–5. */
@@ -1837,6 +1893,10 @@ export interface CombatSaveEvent {
   overchannel?: true;
   /** Magic Missile: how many darts strike each of `targetIds`, in the same order. */
   darts?: number[];
+  /** Blindness/Deafness: the condition the caster chooses. */
+  condition?: 'Blinded' | 'Deafened';
+  /** A spell that leaves an area: the creatures Spirit Guardians spares, and its Necrotic damage. */
+  zone?: { spared?: string[]; damageType?: 'necrotic' };
 }
 /** `dc` and `ability` are absent for Magic Missile, which calls for no save. */
 export type CombatSaveAck =
@@ -1850,8 +1910,13 @@ export type CombatSaveAck =
       healed?: { tokenId: string; amount: number };
       /** A Counterspell made the spell dissipate: nobody saved. */
       countered?: boolean;
+      /** The area the spell left on the map. */
+      zone?: SpellZone;
     }
   | { ok: false; error: string };
+
+/** `combat.zone`: an area a spell left on the map moved (Moonbeam) or removed (the DM). */
+export type CombatZoneAck = { ok: true; summary: string } | { ok: false; error: string };
 
 /** `combat.check`: an ability check a token makes: one of a skill, a bare ability, or the Hide action. */
 export interface CombatCheckEvent {
@@ -1942,7 +2007,8 @@ export type CombatHealAck =
   | {
       ok: true;
       summary: string;
-      healed: number;
+      /** Absent for a spell cast on creatures it chooses (Bless, Haste, Aid…), which heals nothing. */
+      healed?: number;
       /** Preserve Life: what each creature chosen regained. */
       restored?: Array<{ tokenId: string; healed: number }>;
       /** A Counterspell made the spell dissipate. */

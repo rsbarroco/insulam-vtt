@@ -109,6 +109,11 @@ export interface AttackRequest {
    * Prowess): the roll as made, which stays, and the feature's name.
    */
   hitInstead?: { roll: AttackOutcome['roll']; label: string };
+  /**
+   * What spells did to the numbers of this roll, for the bonuses line: "Bless +3", "Shield of Faith: +2 AC". Kept
+   * through every time the roll is decided again.
+   */
+  notes?: readonly string[];
 }
 
 export interface AttackRefusal {
@@ -241,7 +246,7 @@ export function resolveAttack(request: AttackRequest, roll: RollDie = rollDie): 
   );
 
   const damage: AttackResult['damage'] = [];
-  const bonuses: string[] = [];
+  const bonuses: string[] = [...(request.notes ?? [])];
   if (request.inspired && !request.kept) bonuses.push(`${request.inspired.label} ${request.inspired.added < 0 ? '-' : '+'}${Math.abs(request.inspired.added)}`);
   if (turned && !request.kept) bonuses.push(`${turned.label}: the d20 becomes a 20`);
   if (rerolled && request.rerolled) bonuses.push(`${rerolled.label}: the d20 is rolled again (${Math.min(...request.rerolled.roll.dice)} becomes ${rerolled.roll.dice[rerolled.roll.dice.length - 1]})`);

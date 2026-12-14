@@ -26,7 +26,7 @@ import type {
   CombatFeatureName,
   LayOnHandsCure,
   CombatRestAck,
-  CombatStandAck, CombatHelpAck, CombatReadyAck, CombatConcentrateAck, CombatHealAck, CombatUndoAck,
+  CombatStandAck, CombatHelpAck, CombatReadyAck, CombatConcentrateAck, CombatZoneAck, CombatHealAck, CombatUndoAck,
   CombatSaveAck,
   CombatSaveEvent,
   ChatMessageBroadcast,
@@ -826,13 +826,19 @@ class SocketClient {
     return this.askFor<CombatUndoAck>('combat.undo', {}, ROLL_ANSWER_TIMEOUT_MS, 'No answer from the server');
   }
 
-  /** A caster casts one of its healing spells on a creature; the server rolls it, heals and spends the slot. With `shares`, Preserve Life is divided among the creatures chosen. */
+  /**
+   * A caster casts one of its healing spells on a creature; the server rolls it, heals and spends the slot. With `shares`, Preserve Life is divided among the creatures chosen.
+   * With `targetIds`, a spell cast on the creatures it chooses (Bless, Haste, Mage Armor, Aid…), with Guidance's `skill` or Resistance's `damageType`.
+   */
   heal(cast: {
     casterId: string;
     targetId?: string;
     action: number;
     slotLevel?: number;
     shares?: Array<{ targetId: string; amount: number }>;
+    targetIds?: string[];
+    skill?: string;
+    damageType?: string;
   }): Promise<CombatHealAck> {
     return this.askFor<CombatHealAck>('combat.heal', cast, REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');
   }
@@ -840,6 +846,11 @@ class SocketClient {
   /** A token's caster concentrates on one of its spells, or ends its concentration. */
   concentrate(tokenId: string, change: { spell: string; targetId?: string } | { end: true }): Promise<CombatConcentrateAck> {
     return this.askFor<CombatConcentrateAck>('combat.concentrate', { tokenId, ...change }, ROLL_ANSWER_TIMEOUT_MS, 'No answer from the server');
+  }
+
+  /** Move an area a spell left on the map to a square (Moonbeam, as its caster's Magic action), or remove it (the DM). */
+  changeZone(change: { zoneId: string; op: 'move'; point: { x: number; y: number } } | { zoneId: string; op: 'remove' }): Promise<CombatZoneAck> {
+    return this.askFor<CombatZoneAck>('combat.zone', change, REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');
   }
 
   /** A Prone token stands up: the server takes the condition off it. */

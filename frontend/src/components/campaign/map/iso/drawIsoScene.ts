@@ -69,6 +69,8 @@ export interface IsoScene {
   } | null;
   /** Squares an area of effect being aimed covers, as `x,y`. */
   readonly area?: ReadonlySet<string> | null;
+  /** The areas spells left on the map: the squares each covers, as `x,y`, and where its name goes. */
+  readonly zones?: ReadonlyArray<{ readonly spell: string; readonly cells: ReadonlySet<string>; readonly label: Cell | null }>;
   /** Cells a token can walk to this move, and the way to the pointed one. */
   readonly reach?: {
     /** Bottom-left cells the token can stop on, as `x,y`. */
@@ -91,6 +93,9 @@ export const ISO_COLOURS = {
   reach: 'rgba(80, 150, 255, 0.3)',
   path: 'rgba(80, 150, 255, 0.6)',
   area: 'rgba(235, 95, 50, 0.42)',
+  zone: 'rgba(124, 92, 196, 0.34)',
+  zoneLabel: 'rgba(0, 0, 0, 0.72)',
+  zoneText: '#ffffff',
   difficult: 'rgba(92, 64, 38, 0.38)',
   impassable: 'rgba(28, 24, 30, 0.5)',
   impassableCross: 'rgba(235, 225, 210, 0.85)',
@@ -402,6 +407,8 @@ export function drawIsoScene(
     if (isDifficult(scene.heights, cell.x, cell.y))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.difficult, scene);
     if (isBlocked(scene.heights, cell.x, cell.y)) drawImpassable(ctx, diamond, camera.zoom);
+    if (scene.zones?.some((zone) => zone.cells.has(key)))
+      tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zone, scene);
     if (scene.area?.has(key))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.area, scene);
     else if (pathCells.has(key))
@@ -426,6 +433,23 @@ export function drawIsoScene(
     if (tokens) {
       for (const token of tokens) drawToken(ctx, token, scene);
     }
+  }
+
+  // Each spell area's name, over its centre square (or its caster), above everything on the board.
+  for (const zone of scene.zones ?? []) {
+    if (!zone.label) continue;
+    const top = cellDiamond(zone.label, heightAt(heights, zone.label.x, zone.label.y), view).top;
+    const fontSize = Math.max(10, 11 / camera.zoom);
+    ctx.font = `bold ${fontSize}px 'Inter', system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const pad = 4 / camera.zoom;
+    const w = ctx.measureText(zone.spell).width;
+    const h = fontSize + pad * 2;
+    ctx.fillStyle = ISO_COLOURS.zoneLabel;
+    ctx.fillRect(top.x - w / 2 - pad, top.y - h, w + pad * 2, h);
+    ctx.fillStyle = ISO_COLOURS.zoneText;
+    ctx.fillText(zone.spell, top.x, top.y - h / 2);
   }
 
   // Over everything, so the line reads even where a tile hides one end.

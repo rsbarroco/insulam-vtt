@@ -42,6 +42,7 @@ import { controlsToken } from '@/utils/tokenOwnership';
 import { tokenDisplayName } from '@/utils/tokenDisplayName';
 import Button from '@/components/ui/Button';
 import AttackMenu from './AttackMenu';
+import { useSpellZones } from './map/useSpellZones';
 import { useLongPress } from '@/hooks/useLongPress';
 import { areaCells, standsIn, type AreaOfEffect } from '@/utils/boardArea';
 import { formatFeet, movementLeft, slowedSpeed, steadiedSpeed } from '@/utils/turn';
@@ -591,6 +592,18 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       : null;
   }, [held, dropCell, isDM, tokens, characterHpCache, sceneTokens, reach, dropPath, boardHeights]);
 
+  // The areas spells left on this map, drawn for everyone.
+  const spellZones = useSpellZones(currentMap, tokens);
+  const zoneScene = useMemo(
+    () =>
+      spellZones.map((zone) => ({
+        spell: zone.spell,
+        cells: new Set(zone.cells.map((cell) => `${cell.x},${cell.y}`)),
+        label: zone.label,
+      })),
+    [spellZones]
+  );
+
   // ── Drawing ────────────────────────────────────────────────────────────
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -617,6 +630,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           reach: sceneReach,
           sightLine,
           area: aimedCells,
+          zones: zoneScene,
         },
         { zoom: camera.zoom * ratio, pan: { x: camera.pan.x * ratio, y: camera.pan.y * ratio } },
         { width, height }
@@ -635,6 +649,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     sceneReach,
     sightLine,
     aimedCells,
+    zoneScene,
     camera,
     canvasSize,
   ]);

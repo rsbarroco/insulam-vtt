@@ -330,6 +330,59 @@ describe('AttackMenu extra attacks', () => {
     });
   });
 
+  it('casts Bless on the creature and the others ticked within range', async () => {
+    const socket = {
+      listCombatActions: vi.fn().mockResolvedValue({
+        ok: true,
+        actions: [
+          {
+            index: 0,
+            name: 'Bless',
+            cost: 'action',
+            attack: null,
+            save: null,
+            spell: { level: 1, slotLevels: [1, 2] },
+            buff: { maxTargets: 3, perSlotLevel: 1, rangeFeet: 30 },
+          },
+        ],
+      }),
+      resolveAttack: vi.fn(),
+      resolveSave: vi.fn(),
+      heal: vi.fn().mockResolvedValue({ ok: true, summary: 'Cleric casts Bless (level 1): Ally, Cleric: under Bless' }),
+      help: vi.fn(),
+      ready: vi.fn(),
+    };
+    render(
+      <AttackMenu
+        socket={socket as unknown as typeof socketService}
+        attacker={{ id: 'cleric', name: 'Cleric' }}
+        target={{ id: 'ally', name: 'Ally' }}
+        situation={null}
+        style={{}}
+        caughtBy={() => [
+          { id: 'cleric', name: 'Cleric' },
+          { id: 'ally', name: 'Ally' },
+          { id: 'ogre', name: 'Ogre' },
+        ]}
+        onAim={() => {}}
+        onResolved={vi.fn()}
+        onClose={() => {}}
+      />
+    );
+    expect(await screen.findByText(/on up to 3 creatures, 1 more a slot level above · range 30 ft/)).toBeInTheDocument();
+    expect(screen.getByText(/Also, up to 3 more/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Bless: also Cleric' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cast Bless with a level 1 slot' }));
+    await waitFor(() =>
+      expect(socket.heal).toHaveBeenCalledWith({
+        casterId: 'cleric',
+        action: 0,
+        targetIds: ['ally', 'cleric'],
+        slotLevel: 1,
+      })
+    );
+  });
+
   it('aims an area at an empty square, on the creatures it catches', async () => {
     const fireball = {
       index: 0,
@@ -507,6 +560,126 @@ describe('AttackMenu for a Paladin', () => {
         sourceId: 'hero',
         targetIds: ['ogre', 'goblin'],
         action: 1,
+      })
+    );
+  });
+});
+
+describe('AttackMenu spell conditions', () => {
+  it('sends the condition chosen for Blindness/Deafness', async () => {
+    const { socket } = renderMenu({
+      actions: [
+        {
+          index: 0,
+          name: 'Blindness/Deafness',
+          cost: 'action',
+          attack: null,
+          spell: { level: 2, slotLevels: [], noSlot: true },
+          save: { ability: 'con', dc: 14, halfOnSuccess: false, damage: '', rangeFeet: 120, chooseCondition: ['Blinded', 'Deafened'] },
+        },
+      ],
+    });
+    socket.resolveSave.mockResolvedValue({ ok: true, summary: 'Ogre has the Deafened condition', targets: [] });
+    fireEvent.change(await screen.findByLabelText('Blindness/Deafness: condition'), { target: { value: 'Deafened' } });
+    fireEvent.click(screen.getByRole('button', { name: /Blindness\/Deafness/ }));
+    await waitFor(() => expect(socket.resolveSave).toHaveBeenCalled());
+    expect(socket.resolveSave.mock.calls[0][0]).toMatchObject({ targetIds: ['ogre'], condition: 'Deafened' });
+  });
+
+  it('lets Hold Person choose one more creature for each slot level above its own', async () => {
+    renderMenu(
+      {
+        actions: [
+          {
+            index: 0,
+            name: 'Hold Person',
+            cost: 'action',
+            attack: null,
+            spell: { level: 2, slotLevels: [2, 3, 4] },
+            save: { ability: 'wis', dc: 14, halfOnSuccess: false, damage: '', rangeFeet: 60, maxTargets: 1, conditions: ['Paralyzed'], targetsPerSlot: true },
+          },
+        ],
+      },
+      () => [
+        { id: 'bandit', name: 'Bandit' },
+        { id: 'guard', name: 'Guard' },
+      ]
+    );
+    expect(await screen.findByText(/Also, up to 2 more/)).toBeInTheDocument();
+  });
+});
+
+describe('AttackMenu spell areas', () => {
+  const renderZones = (point?: { x: number; y: number }) => {
+    const spikes = {
+      index: 0,
+      name: 'Spike Growth',
+      cost: 'action',
+      attack: null,
+      spell: { level: 2, slotLevels: [2] },
+      save: null,
+      zone: { shape: 'sphere', sizeFeet: 20, castSave: false, rangeFeet: 150 },
+    };
+    const guardians = {
+      index: 1,
+      name: 'Spirit Guardians',
+      cost: 'action',
+      attack: null,
+      spell: { level: 3, slotLevels: [3] },
+      save: { ability: 'wis', dc: 15, halfOnSuccess: true, damage: '3d8 radiant', rangeFeet: 0, area: { shape: 'emanation', sizeFeet: 15 } },
+      zone: { shape: 'emanation', sizeFeet: 15, castSave: false, rangeFeet: 0, spares: true, follows: true },
+    };
+    const socket = {
+      listCombatActions: vi.fn().mockResolvedValue({ ok: true, actions: [spikes, guardians] }),
+      resolveAttack: vi.fn(),
+      resolveSave: vi.fn().mockResolvedValue({ ok: true, summary: 'cast', targets: [] }),
+      help: vi.fn(),
+      ready: vi.fn(),
+    };
+    render(
+      <AttackMenu
+        socket={socket as unknown as typeof socketService}
+        attacker={{ id: 'hero', name: 'Hero' }}
+        target={{ id: 'ogre', name: 'Ogre' }}
+        {...(point ? { point } : {})}
+        situation={null}
+        style={{}}
+        caughtBy={() => [{ id: 'ally', name: 'Ally' }]}
+        onAim={() => {}}
+        onResolved={() => {}}
+        onClose={() => {}}
+      />
+    );
+    return socket;
+  };
+
+  it('casts a spell that leaves an area at the square, with nobody to save', async () => {
+    const socket = renderZones({ x: 12, y: 5 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cast Spike Growth with a level 2 slot' }));
+    await waitFor(() =>
+      expect(socket.resolveSave).toHaveBeenCalledWith({
+        sourceId: 'hero',
+        targetIds: [],
+        action: 0,
+        slotLevel: 2,
+        point: { x: 12, y: 5 },
+      })
+    );
+    // Spirit Guardians is round its caster, not aimed at a square.
+    expect(screen.queryByText('Spirit Guardians')).toBeNull();
+  });
+
+  it('casts Spirit Guardians round its caster, sparing the creatures ticked', async () => {
+    const socket = renderZones();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Spirit Guardians: spare Ally' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cast Spirit Guardians with a level 3 slot' }));
+    await waitFor(() =>
+      expect(socket.resolveSave).toHaveBeenCalledWith({
+        sourceId: 'hero',
+        targetIds: [],
+        action: 1,
+        slotLevel: 3,
+        zone: { spared: ['ally'] },
       })
     );
   });

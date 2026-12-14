@@ -6,14 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
-
-### Fixed
-
-- **A new install builds again.** `docker compose up -d --build` stopped at the backend with `postgresql16-client (no such package)`: the `node:26-alpine` image moved to Alpine 3.25, which no longer packages the PostgreSQL 16 client that backups use. The images now start from `node:26-alpine3.24`, so the backup client stays the one nearest the PostgreSQL 15 database. Upgrading needs nothing beyond the usual `git pull origin main` and `docker compose up -d --build`.
-
----
-
 ## [1.5.4] - 2026-10-25
 
 ### Upgrading from 1.5.3
