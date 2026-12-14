@@ -84,14 +84,15 @@ export interface CombatState {
  * (rules/dnd/spellZones.ts). `center` is the square it was aimed at, or null for an Emanation round its caster.
  * `save` is what a creature rolls against it, null when it has none (Spike Growth, Silence). `spared`: the creatures
  * its caster chose to be unaffected (Spirit Guardians). `endsRound`: the round it ends in, as its caster's turn
- * starts, for a spell the server times (Grease); one with Concentration ends with it.
+ * starts, for a spell the server times (Grease); one with Concentration ends with it. A wall (`shape: 'wall'`) is
+ * the squares in `cells`, its line's first square or its ring's centre in `center`.
  */
 export interface SpellZone {
   id: string;
   spell: string;
   casterId: string;
   mapId: string;
-  shape: 'sphere' | 'cube' | 'cylinder' | 'emanation';
+  shape: 'sphere' | 'cube' | 'cylinder' | 'emanation' | 'wall';
   sizeFeet: number;
   center: { x: number; y: number } | null;
   save: { ability: string; dc: number } | null;
@@ -101,6 +102,19 @@ export interface SpellZone {
   endsRound?: number;
   /** A damage type its caster chose in place of the spell's first (Spirit Guardians' Necrotic). */
   damageType?: string;
+  /** A wall's squares (Wall of Fire, Blade Barrier, Wall of Force…). */
+  cells?: Array<{ x: number; y: number }>;
+  /** The squares within 10 feet of Wall of Fire's burning side. */
+  hot?: Array<{ x: number; y: number }>;
+  /**
+   * Movement in it, for the reach the table is shown (movement is counted, not enforced): each foot into a square of
+   * it costs `difficult` feet more (1 for Difficult Terrain), double for a creature whose Speed it halves
+   * (`halvesSpeed`, Spirit Guardians: not its caster nor the creatures spared), and nobody moves through a square of a
+   * wall that `blocks` (Wall of Force, Stone, Ice).
+   */
+  difficult?: number;
+  halvesSpeed?: true;
+  blocks?: true;
 }
 
 /**

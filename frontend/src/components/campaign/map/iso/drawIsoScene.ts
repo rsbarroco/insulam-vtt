@@ -70,7 +70,15 @@ export interface IsoScene {
   /** Squares an area of effect being aimed covers, as `x,y`. */
   readonly area?: ReadonlySet<string> | null;
   /** The areas spells left on the map: the squares each covers, as `x,y`, and where its name goes. */
-  readonly zones?: ReadonlyArray<{ readonly spell: string; readonly cells: ReadonlySet<string>; readonly label: Cell | null }>;
+  readonly zones?: ReadonlyArray<{
+    readonly spell: string;
+    readonly cells: ReadonlySet<string>;
+    readonly label: Cell | null;
+    /** The squares within 10 feet of a wall's burning side (Wall of Fire). */
+    readonly hot?: ReadonlySet<string>;
+    /** A wall nobody moves through (Wall of Force, Stone, Ice). */
+    readonly blocks?: boolean;
+  }>;
   /** Cells a token can walk to this move, and the way to the pointed one. */
   readonly reach?: {
     /** Bottom-left cells the token can stop on, as `x,y`. */
@@ -94,6 +102,8 @@ export const ISO_COLOURS = {
   path: 'rgba(80, 150, 255, 0.6)',
   area: 'rgba(235, 95, 50, 0.42)',
   zone: 'rgba(124, 92, 196, 0.34)',
+  zoneWall: 'rgba(70, 60, 110, 0.7)',
+  zoneHot: 'rgba(230, 110, 30, 0.3)',
   zoneLabel: 'rgba(0, 0, 0, 0.72)',
   zoneText: '#ffffff',
   difficult: 'rgba(92, 64, 38, 0.38)',
@@ -407,8 +417,12 @@ export function drawIsoScene(
     if (isDifficult(scene.heights, cell.x, cell.y))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.difficult, scene);
     if (isBlocked(scene.heights, cell.x, cell.y)) drawImpassable(ctx, diamond, camera.zoom);
-    if (scene.zones?.some((zone) => zone.cells.has(key)))
+    if (scene.zones?.some((zone) => zone.blocks && zone.cells.has(key)))
+      tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zoneWall, scene);
+    else if (scene.zones?.some((zone) => zone.cells.has(key)))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zone, scene);
+    else if (scene.zones?.some((zone) => zone.hot?.has(key)))
+      tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zoneHot, scene);
     if (scene.area?.has(key))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.area, scene);
     else if (pathCells.has(key))

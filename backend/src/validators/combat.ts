@@ -86,7 +86,23 @@ export const CombatSaveSchema = z
     condition: z.enum(['Blinded', 'Deafened']).optional(),
     /** A spell that leaves an area (spellZones.ts): the creatures Spirit Guardians spares, and its Necrotic damage for an evil caster. */
     zone: z
-      .object({ spared: z.array(tokenId).min(1).max(30).optional(), damageType: z.literal('necrotic').optional() })
+      .object({
+        spared: z.array(tokenId).min(1).max(30).optional(),
+        damageType: z.literal('necrotic').optional(),
+        /**
+         * A wall spell (Wall of Fire, Blade Barrier, Wall of Force…): a line from `point` to `to`, or a ring round
+         * `point` of `radiusFeet`; `side` is Wall of Fire's burning side.
+         */
+        wall: z
+          .object({
+            to: z.object({ x: z.number().int().min(0).max(1000), y: z.number().int().min(0).max(1000) }).strict().optional(),
+            radiusFeet: z.number().int().min(1).max(100).optional(),
+            side: z.enum(['north', 'south', 'east', 'west', 'inside', 'outside']).optional(),
+          })
+          .strict()
+          .refine((wall) => (wall.to === undefined) !== (wall.radiusFeet === undefined), { message: 'A wall is a line to a square or a ring of a radius' })
+          .optional(),
+      })
       .strict()
       .optional(),
   })

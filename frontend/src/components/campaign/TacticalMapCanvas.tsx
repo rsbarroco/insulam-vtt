@@ -43,9 +43,10 @@ import { tokenDisplayName } from '@/utils/tokenDisplayName';
 import Button from '@/components/ui/Button';
 import AttackMenu from './AttackMenu';
 import { useSpellZones } from './map/useSpellZones';
+import { footprintOf, zoneTerrain } from './map/zoneTerrain';
 import { useLongPress } from '@/hooks/useLongPress';
 import { areaCells, standsIn, type AreaOfEffect } from '@/utils/boardArea';
-import { formatFeet, movementLeft, slowedSpeed, steadiedSpeed } from '@/utils/turn';
+import { fightSpeed, formatFeet, movementLeft, steadiedSpeed } from '@/utils/turn';
 import { useTokenImages } from './map/useTokenImages';
 import { cachedTokenImage, placeholderColor, DOWNED_TOKEN_ALPHA } from './map/layers/drawTokens';
 import {
@@ -431,8 +432,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   // this viewer can see.
   const reachToken = held ?? (brushMode ? null : hoverToken);
   const ownSpeed = reachToken ? movingSpeed(reachToken) : null;
-  // A Slow mastery on the creature takes 10 feet off.
-  const fullSpeed = ownSpeed === null || !reachToken ? ownSpeed : slowedSpeed(ownSpeed, combat.marks, reachToken.id);
+  // A Slow mastery on the creature takes 10 feet off; Haste doubles it, Slow halves it.
+  const fullSpeed = ownSpeed === null || !reachToken ? ownSpeed : fightSpeed(ownSpeed, combat.marks, reachToken.id);
   // On its own turn in combat a token has what is left of its movement.
   const actingTurn =
     reachToken && combat.active && combat.currentTokenId === reachToken.id ? combat.turn : null;
@@ -440,6 +441,21 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     fullSpeed !== null && actingTurn
       ? movementLeft(steadiedSpeed(fullSpeed, actingTurn), actingTurn)
       : fullSpeed;
+  // What the spell areas on this map do to its movement: Difficult Terrain, halved Speed, walls.
+  const terrain = useMemo(() => {
+    if (!reachToken || !currentMap) return null;
+    return zoneTerrain(
+      combat.zones.filter((zone) => zone.mapId === currentMap.id),
+      reachToken,
+      (zone) => footprintOf(tokens.find((token) => token.id === zone.casterId)),
+      {
+        feetPerSquare: currentMap.feetPerSquare,
+        diagonalRule: currentMap.diagonalRule === 'alternating' ? 'alternating' : 'flat',
+        cols: currentMap.width,
+        rows: currentMap.height,
+      }
+    );
+  }, [reachToken, currentMap, combat.zones, tokens]);
   const reach = useMemo(() => {
     if (!reachToken || reachSpeed === null || !currentMap) return null;
     const obstacles = reachObstacles(reachToken, visibleTokens, characterHpCache);
@@ -457,9 +473,10 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         feetPerSquare: currentMap.feetPerSquare,
         diagonalRule: currentMap.diagonalRule,
         ...obstacles,
+        terrain,
       }
     );
-  }, [reachToken, reachSpeed, currentMap, visibleTokens, characterHpCache, boardHeights]);
+  }, [reachToken, reachSpeed, currentMap, visibleTokens, characterHpCache, boardHeights, terrain]);
 
   const dropCell = useMemo(
     () =>
@@ -585,12 +602,13 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     const blocked =
       !isDM &&
       (impassableUnder(dropCell, held.size, boardHeights) ||
+        terrain?.(dropCell).blocked === true ||
         blockingTokensAt(tokens, held, dropCell, characterHpCache).length > 0);
     const token = sceneTokens.find((candidate) => candidate.id === held.id);
     return token
       ? { token, cell: dropCell, blocked, outOfReach: reach !== null && dropPath === null }
       : null;
-  }, [held, dropCell, isDM, tokens, characterHpCache, sceneTokens, reach, dropPath, boardHeights]);
+  }, [held, dropCell, isDM, tokens, characterHpCache, sceneTokens, reach, dropPath, boardHeights, terrain]);
 
   // The areas spells left on this map, drawn for everyone.
   const spellZones = useSpellZones(currentMap, tokens);
@@ -600,6 +618,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         spell: zone.spell,
         cells: new Set(zone.cells.map((cell) => `${cell.x},${cell.y}`)),
         label: zone.label,
+        ...(zone.hot ? { hot: new Set(zone.hot.map((cell) => `${cell.x},${cell.y}`)) } : {}),
+        ...(zone.blocks ? { blocks: true } : {}),
       })),
     [spellZones]
   );
@@ -701,6 +721,11 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       if (!isDM) {
         if (impassableUnder(target, held.size, boardHeights)) {
           showToast('Nobody can stand there: the square is impassable.', 'info');
+          cancelHold();
+          return;
+        }
+        if (terrain?.(target).blocked) {
+          showToast('Nobody can stand there: a wall stands in the square.', 'info');
           cancelHold();
           return;
         }

@@ -1,4 +1,4 @@
-import { TABLE_ZONES, inZone, moveThrough, pathCells, withinMove, zoneDamage, zoneEndsRound, zoneSpellIds, zoneSpellOf } from '../spellZones';
+import { TABLE_ZONES, inZone, lineSides, moveThrough, nearWall, pathCells, wallLayout, withinMove, zoneDamage, zoneEndsRound, zoneSpellIds, zoneSpellOf } from '../spellZones';
 import { spellConditionsOf } from '../spellConditions';
 import { allSpells, findSpell, spellMechanics } from '../spells';
 
@@ -16,7 +16,20 @@ describe('the table of spell zones', () => {
       // The shape and size are the spell's own.
       const shape = row.area.shape === 'cube' ? /(Cube|square)/ : new RegExp(row.area.shape, 'i');
       expect([id, shape.test(text)]).toEqual([id, true]);
-      expect([id, text.replace(/(\d+)foot/, '$1-foot')]).toEqual([id, expect.stringContaining(`${row.area.sizeFeet}-foot`)]);
+      if (row.wall) {
+        // A wall: its longest line, as feet or as ten 10-foot panels, and a ring (or a dome or globe) as wide as it says.
+        expect([id, row.area.sizeFeet]).toEqual([id, row.wall.lineFeet]);
+        expect([id, text.includes(`up to ${row.wall.lineFeet} feet long`) || (row.wall.lineFeet === 100 && /ten 10-foot/.test(text))]).toEqual([id, true]);
+        const across = [`${row.wall.ringFeet} feet in diameter`, `${row.wall.ringFeet}-foot diameter`, `radius of up to ${row.wall.ringFeet / 2} feet`];
+        if (id !== 'wall-of-stone') expect([id, across.some((words) => text.includes(words))]).toEqual([id, true]);
+        if (row.wall.blocks) expect([id, /(Nothing can physically pass|solid stone|wall of ice)/.test(text)]).toEqual([id, true]);
+        if (row.wall.hotSide) expect([id, text]).toEqual([id, expect.stringContaining('One side of the wall, selected by you')]);
+      } else expect([id, text.replace(/(\d+)foot/, '$1-foot')]).toEqual([id, expect.stringContaining(`${row.area.sizeFeet}-foot`)]);
+      if (row.difficult === 1) expect([id, text]).toEqual([id, expect.stringContaining('Difficult Terrain')]);
+      if (row.difficult === 3) expect([id, text]).toEqual([id, expect.stringContaining('it must spend 4 feet of movement')]);
+      if (row.halvesSpeed) expect([id, text]).toEqual([id, expect.stringContaining('Speed is halved')]);
+      if (row.burns) expect([id, text]).toEqual([id, expect.stringContaining('deals 5d8 Fire damage to each creature that ends its turn within 10 feet')]);
+      if (row.laterDamageType) expect([id, text]).toEqual([id, expect.stringContaining(`${row.laterDamageType[0].toUpperCase()}${row.laterDamageType.slice(1)} damage on a failed save`)]);
       // Each trigger is in the text.
       if (row.enter) expect([id, /\benters?\b/.test(text)]).toEqual([id, true]);
       if (row.start) expect([id, /starts its turn/.test(text)]).toEqual([id, true]);
@@ -132,5 +145,71 @@ describe('durations and moves', () => {
     expect(withinMove(moonbeam, { x: 0, y: 0 }, { x: 12, y: 5 }, board)).toBe(true);
     expect(withinMove(moonbeam, { x: 0, y: 0 }, { x: 13, y: 0 }, board)).toBe(false);
     expect(withinMove(zoneSpellOf({ id: 'web' })!, { x: 0, y: 0 }, { x: 1, y: 0 }, board)).toBe(false);
+  });
+});
+
+describe('movement in a zone', () => {
+  it('makes Difficult Terrain of the areas whose text says so, and halves the Speed in Spirit Guardians', () => {
+    for (const id of ['spike-growth', 'web', 'grease', 'sleet-storm', 'black-tentacles', 'insect-plague', 'entangle', 'blade-barrier']) {
+      expect([id, zoneSpellOf({ id })?.difficult]).toEqual([id, 1]);
+    }
+    expect(zoneSpellOf({ id: 'wall-of-thorns' })?.difficult).toBe(3);
+    expect(zoneSpellOf({ id: 'spirit-guardians' })?.halvesSpeed).toBe(true);
+    expect(zoneSpellOf({ id: 'moonbeam' })?.difficult).toBeUndefined();
+    // Nothing of it is left to the table's sentence any more.
+    for (const id of zoneSpellIds()) expect([id, zoneSpellOf({ id })!.table]).not.toEqual([id, expect.stringMatching(/Difficult Terrain|halved Speed/)]);
+  });
+});
+
+describe('walls', () => {
+  const fire = zoneSpellOf({ id: 'wall-of-fire' })!;
+  const force = zoneSpellOf({ id: 'wall-of-force' })!;
+
+  it('keeps Wall of Fire, Blade Barrier and Wall of Thorns as zones, and the blocking walls as walls that block', () => {
+    expect(fire).toMatchObject({ castSave: true, enter: true, end: true, burns: true, damage: true, wall: { lineFeet: 60, ringFeet: 20, hotSide: true } });
+    expect(zoneSpellOf({ id: 'blade-barrier' })).toMatchObject({ wall: { lineFeet: 100, ringFeet: 60 }, enter: true, end: true, oncePerTurn: true });
+    expect(zoneSpellOf({ id: 'wall-of-thorns' })).toMatchObject({ laterDamageType: 'slashing' });
+    for (const id of ['wall-of-force', 'wall-of-stone', 'wall-of-ice']) expect([id, zoneSpellOf({ id })?.wall?.blocks]).toEqual([id, true]);
+    expect(zoneSpellOf({ id: 'prismatic-wall' })).toBeNull();
+    expect(zoneDamage('wall-of-fire', 5)).toEqual([{ roll: { count: 6, sides: 8 }, type: 'fire' }]);
+  });
+
+  it('lays a line of squares from the first to the last, up to the spell’s length', () => {
+    const laid = wallLayout(force, { from: { x: 2, y: 5 }, to: { x: 6, y: 5 } }, board);
+    expect(laid).toEqual({ cells: [2, 3, 4, 5, 6].map((x) => ({ x, y: 5 })), hot: [] });
+    expect(wallLayout(fire, { from: { x: 0, y: 0 }, to: { x: 12, y: 0 }, side: 'north' }, board)).toEqual({ error: 'The wall is 65 ft long; it can be up to 60 ft' });
+    expect(wallLayout(force, { from: { x: 0, y: 0 }, to: { x: 1, y: 0 }, side: 'north' }, board)).toEqual({ error: 'That wall has no side to choose' });
+    expect(wallLayout(fire, { from: { x: 0, y: 0 }, to: { x: 1, y: 0 } }, board)).toEqual({ error: 'Choose the side of the wall that burns' });
+  });
+
+  it('keeps the squares within 10 feet of Wall of Fire’s burning side, and only those', () => {
+    const laid = wallLayout(fire, { from: { x: 2, y: 5 }, to: { x: 6, y: 5 }, side: 'south' }, board);
+    if ('error' in laid) throw new Error(laid.error);
+    expect(laid.hot).toContainEqual({ x: 4, y: 7 });
+    expect(laid.hot).not.toContainEqual({ x: 4, y: 8 });
+    expect(laid.hot.every((cell) => cell.y > 5)).toBe(true);
+    expect(lineSides({ x: 2, y: 5 }, { x: 6, y: 5 })).toEqual(['north', 'south']);
+    expect(lineSides({ x: 0, y: 0 }, { x: 3, y: 3 })).toEqual(['north', 'south', 'east', 'west']);
+    expect(wallLayout(fire, { from: { x: 2, y: 5 }, to: { x: 6, y: 5 }, side: 'east' }, board)).toEqual({ error: 'A wall from that square to that one has no east side' });
+    const zone = { shape: 'wall' as const, sizeFeet: 60, center: { x: 2, y: 5 }, casterId: 'c', cells: laid.cells, hot: laid.hot };
+    expect(inZone(zone, at(4, 5, 'a'), null, board)).toBe(true);
+    expect(inZone(zone, at(4, 6, 'a'), null, board)).toBe(false);
+    expect(nearWall(zone, at(4, 6, 'a'), null, board)).toBe(true);
+    expect(nearWall(zone, at(4, 4, 'a'), null, board)).toBe(false);
+  });
+
+  it('rings a square at the radius chosen, burning inside or out', () => {
+    const laid = wallLayout(fire, { from: { x: 10, y: 10 }, radiusFeet: 10, side: 'inside' }, board);
+    if ('error' in laid) throw new Error(laid.error);
+    expect(laid.cells).toHaveLength(16);
+    expect(laid.cells).toContainEqual({ x: 12, y: 8 });
+    expect(laid.hot).toContainEqual({ x: 10, y: 10 });
+    expect(laid.hot).toHaveLength(9);
+    expect(wallLayout(fire, { from: { x: 10, y: 10 }, radiusFeet: 15, side: 'inside' }, board)).toEqual({ error: 'The ring is 30 ft across; it can be up to 20 ft' });
+    expect(wallLayout(fire, { from: { x: 10, y: 10 }, radiusFeet: 10, side: 'north' }, board)).toEqual({ error: 'A ring burns inside or outside' });
+    // Off the map's edge, no square.
+    const edge = wallLayout(force, { from: { x: 0, y: 0 }, radiusFeet: 10 }, { ...board, cols: 5, rows: 5 });
+    if ('error' in edge) throw new Error(edge.error);
+    expect(edge.cells.every((cell) => cell.x >= 0 && cell.y >= 0)).toBe(true);
   });
 });

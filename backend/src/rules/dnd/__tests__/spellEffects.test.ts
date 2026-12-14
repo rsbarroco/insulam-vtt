@@ -3,6 +3,7 @@ import {
   aidAmount,
   armorWithSpells,
   falseLife,
+  spellSpeed,
   lapsedSpellMarks,
   rollSpellDice,
   saveWithSpells,
@@ -67,5 +68,23 @@ describe('spell effects', () => {
     expect(aidAmount(2)).toBe(5);
     expect(aidAmount(4)).toBe(15);
     expect(falseLife(2, () => 2)).toEqual({ dice: [2, 2], bonus: 9, total: 13 });
+  });
+});
+
+describe('spellSpeed', () => {
+  const spell = (action: string, targetId = 't') => ({ kind: 'spell', attackerId: 'c', targetId, action });
+  it('doubles the Speed under Haste and halves it under Slow', () => {
+    expect(spellSpeed(30, 't', [spell('Haste')])).toEqual({ speed: 60, notes: ['Haste: Speed doubled'] });
+    expect(spellSpeed(30, 't', [spell('Slow')])).toEqual({ speed: 15, notes: ['Slow: Speed halved'] });
+    expect(spellSpeed(25, 't', [spell('Slow')]).speed).toBe(12);
+    expect(spellSpeed(30, 't', [spell('Haste'), spell('Slow')]).speed).toBe(30);
+    expect(spellSpeed(30, 't', [spell('Haste', 'other')]).speed).toBe(30);
+  });
+
+  it('sets it to 0 under Haste’s lethargy and Hypnotic Pattern', () => {
+    const lethargy = { kind: 'condition', attackerId: 't', targetId: 't', condition: 'Incapacitated', action: 'Haste' };
+    expect(spellSpeed(30, 't', [lethargy])).toEqual({ speed: 0, notes: ['Haste: Speed 0'] });
+    expect(spellSpeed(30, 't', [{ kind: 'condition', attackerId: 'c', targetId: 't', condition: 'Charmed', action: 'Hypnotic Pattern' }]).speed).toBe(0);
+    expect(spellSpeed(30, 't', [{ kind: 'condition', attackerId: 'c', targetId: 't', condition: 'Restrained', action: 'Web' }]).speed).toBe(30);
   });
 });

@@ -22,7 +22,7 @@ import { ackFrom, refuseRequest, type SocketAck } from '../ack';
 import { broadcastMapData, withinCeiling, type Token } from '../shared';
 import { bestEffort, campaignSockets, emitCharacterUpdated, stillInCampaign } from '../utils';
 import { getState as getCombatState, setState as setCombatState, someoneActing, turnSerial, type SpellZone, type WeaponMark } from '../initiativeState';
-import { inZone, moveThrough, withinMove, zoneDamage, zoneEndsRound, zoneSpellOf, type ZoneBoard } from '../../rules/dnd/spellZones';
+import { inZone, moveThrough, nearWall, wallLayout, withinMove, zoneDamage, zoneEndsRound, zoneSpellOf, type WallPlacement, type ZoneBoard } from '../../rules/dnd/spellZones';
 import { randomUUID } from 'crypto';
 import { resendInitiativeState } from './initiative';
 import { applyHpDelta } from './characters';
@@ -66,7 +66,7 @@ import {
 import { answerPrompt, askReaction } from '../reactionPrompts';
 import {
   aidAmount, armorWithSpells, BUFF_SPELLS, checkWithSpells, falseLife, FAILED_SAVE_SPELLS, isSkill, lapsedSpellMarks, lastingSpellsOf, RESISTANCE_TYPES, rollSpellDice, saveWithSpells,
-  spellEffectsOn, type LastingSpell, type SpellEffects,
+  spellEffectsOn, spellSpeed, type LastingSpell, type SpellEffects,
 } from '../../rules/dnd/spellEffects';
 import { armorClassOf } from '../../utils/srdArmor';
 import { DAILY_USES, dailyUsesLeft, statBlockCastOption, statBlockReactionCast, statBlockSpellActions, withDailyUseSpent } from '../../rules/dnd/statBlockSpells';
@@ -232,7 +232,18 @@ interface ActionSummary {
    * creatures in it save as it is cast (`castSave`; otherwise `targetIds` may be empty), whether its caster spares
    * creatures (`spares`, Spirit Guardians) and how far it can move it (`movable`, Moonbeam), and its range.
    */
-  zone?: { shape: SpellZone['shape']; sizeFeet: number; castSave: boolean; rangeFeet: number; spares?: true; movable?: number; follows?: true; visual?: true };
+  zone?: {
+    shape: SpellZone['shape'];
+    sizeFeet: number;
+    castSave: boolean;
+    rangeFeet: number;
+    spares?: true;
+    movable?: number;
+    follows?: true;
+    visual?: true;
+    /** A wall, placed with `zone.wall`: a line up to `lineFeet` long or a ring up to `ringFeet` across, whether it blocks movement and whether its caster picks a burning side. */
+    wall?: { lineFeet: number; ringFeet: number; blocks?: true; hotSide?: true };
+  };
 }
 
 const standing = (token: Token): Standing => ({
@@ -313,6 +324,7 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
           ...(row.movable ? { movable: row.movable } : {}),
           ...(row.follows ? { follows: true as const } : {}),
           ...(row.visual ? { visual: true as const } : {}),
+          ...(row.wall ? { wall: row.wall } : {}),
         },
       };
     })(),
@@ -3209,7 +3221,7 @@ async function settleSpellEnds(io: Server, campaignId: string): Promise<string[]
       const where = found.get(tokenId);
       if (!where) continue;
       await giveCondition(io, campaignId, where.mapId, tokenId, 'Incapacitated');
-      lines.push(`${nameOf(tokenId)} is Incapacitated until the end of its next turn as Haste's lethargy washes over it (its Speed of 0 is the table's)`);
+      lines.push(`${nameOf(tokenId)} is Incapacitated until the end of its next turn as Haste's lethargy washes over it, with a Speed of 0`);
     }
   }
   return lines;
@@ -3998,12 +4010,15 @@ const zoneBoard = (map: { feetPerSquare: number; diagonalRule: string }): ZoneBo
   diagonalRule: map.diagonalRule === 'alternating' ? 'alternating' : 'flat',
 });
 
-/** The creatures a zone takes in: on its caster's plane, not spared, not objects. `casterAt` puts its caster elsewhere (an Emanation before a move). */
-function caughtIn(zone: SpellZone, tokens: readonly Token[], board: ZoneBoard, casterAt?: { x: number; y: number }): Token[] {
+/**
+ * The creatures a zone takes in: on its caster's plane, not spared, not objects. `casterAt` puts its caster elsewhere
+ * (an Emanation before a move). `test` is `nearWall` for Wall of Fire's end of a turn (its burning side counts).
+ */
+function caughtIn(zone: SpellZone, tokens: readonly Token[], board: ZoneBoard, casterAt?: { x: number; y: number }, test: typeof inZone = inZone): Token[] {
   const caster = tokens.find((t) => t.id === zone.casterId);
   const around = caster ? standing(casterAt ? { ...caster, position: casterAt } : caster) : null;
   return tokens.filter(
-    (t) => t.type !== 'object' && !zone.spared.includes(t.id) && (!caster || t.layer === caster.layer) && inZone(zone, { id: t.id, ...standing(t) }, around, board)
+    (t) => t.type !== 'object' && !zone.spared.includes(t.id) && (!caster || t.layer === caster.layer) && test(zone, { id: t.id, ...standing(t) }, around, board)
   );
 }
 
@@ -4019,7 +4034,7 @@ function placeZone(
   center: { x: number; y: number } | null,
   save: { ability: Ability; dc: number } | null,
   slotLevel: number,
-  options: { spared?: string[]; damageType?: string } = {}
+  options: { spared?: string[]; damageType?: string; wall?: { cells: Array<{ x: number; y: number }>; hot: Array<{ x: number; y: number }> } } = {}
 ): SpellZone | null {
   const row = zoneSpellOf(spell);
   const combat = getCombatState(campaignId);
@@ -4038,7 +4053,11 @@ function placeZone(
     spared: options.spared ?? [],
     concentration: spell.concentration,
     ...(endsRound !== undefined ? { endsRound } : {}),
-    ...(options.damageType ? { damageType: options.damageType } : {}),
+    ...(options.damageType ?? row.laterDamageType ? { damageType: options.damageType ?? row.laterDamageType } : {}),
+    ...(options.wall ? { cells: options.wall.cells, ...(options.wall.hot.length > 0 ? { hot: options.wall.hot } : {}) } : {}),
+    ...(row.difficult ? { difficult: row.difficult } : {}),
+    ...(row.halvesSpeed ? { halvesSpeed: true as const } : {}),
+    ...(row.wall?.blocks ? { blocks: true as const } : {}),
   };
   combat.zones = [...(combat.zones ?? []).filter((kept) => !(kept.casterId === caster.id && kept.spell === spell.name)), made];
   setCombatState(campaignId, combat);
@@ -4085,7 +4104,7 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
     cost: 'action',
     source: 'spell',
     spell: { id: spell.id, level: spell.level },
-    area: { shape: zone.shape, sizeFeet: zone.sizeFeet },
+    ...(zone.shape !== 'wall' ? { area: { shape: zone.shape, sizeFeet: zone.sizeFeet } } : {}),
     save: { ability, dc: zone.save.dc, damage: zoneDamage(spell.id, zone.slotLevel, zone.damageType), halfOnSuccess: spellMechanics(spell).halfOnSuccess },
   };
   const casterSheet = await sheetOf(caster, campaignId);
@@ -4186,6 +4205,54 @@ async function zoneSpikes(io: Server, socket: AuthenticatedSocket, campaignId: s
 }
 
 /**
+ * Wall of Fire: a creature that enters the wall (the first time on a turn) or ends its turn in it or within 10 feet of
+ * its burning side takes the spell's damage, with no save.
+ */
+async function zoneBurn(io: Server, socket: AuthenticatedSocket, campaignId: string, zone: SpellZone, target: Token, why: string): Promise<void> {
+  const map = await prisma.map.findUnique({ where: { id: zone.mapId }, select: { id: true, tokens: true } });
+  const token = map ? readTokens(map.tokens).find((t) => t.id === target.id) : undefined;
+  const damage = zoneDamage(findSpell(zone.spell)?.id ?? '', zone.slotLevel, zone.damageType);
+  if (!map || !token || damage.length === 0) return;
+  const sheet = await sheetOf(token, campaignId);
+  const creature = resistingThisTurn(campaignId, token.id, combatant(token, sheet, [], isRaging(campaignId, token.id)));
+  const rolls = damage.map((component) => ({ component, rolled: rollDamage(component.roll) }));
+  const total = rolls.reduce((sum, { rolled }) => sum + rolled.total, 0);
+  const outcome = creature.hp ? applyDamage(creature.hp, rolls.map(({ component, rolled }) => ({ amount: rolled.total, type: component.type ?? 'fire' })), creature.defences ?? {}) : null;
+  const dealt = outcome?.dealt ?? 0;
+  const endured = outcome ? await applyDealt(io, campaignId, map.id, [{ token, sheet, dealt, hp: outcome.hp }]) : [];
+  const expression = rolls.map(({ component }) => `${component.roll.count}d${component.roll.sides}`).join(' + ');
+  const kinds = rolls.map(({ component, rolled }) => `${rolled.total}${component.type ? ` ${component.type[0].toUpperCase()}${component.type.slice(1)}` : ''}`).join(' + ');
+  const summary = [`${why}: ${kinds} damage (${expression})${dealt !== total ? `, ${dealt} after its defences` : ''}`, ...endured].join('; ');
+  await logRoll(
+    io,
+    socket,
+    campaignId,
+    {
+      expression,
+      total,
+      breakdown: {
+        expression,
+        rolls: rolls.map(({ component, rolled }) => ({
+          type: 'dice' as const,
+          notation: `${component.roll.count}d${component.roll.sides}`,
+          count: rolled.dice.length,
+          sides: component.roll.sides,
+          results: rolled.dice,
+          kept: rolled.dice,
+          total: rolled.total,
+        })),
+        total,
+        formula: rolls.map(({ rolled }) => `[${rolled.dice.join(', ')}]`).join(' + ') + ` = ${total}`,
+      },
+    },
+    token.name,
+    summary,
+    hiddenFromPlayers(token)
+  );
+  await resendInitiativeState(io, campaignId);
+}
+
+/**
  * After a token moved on a map: a creature that entered a zone makes its save (once a turn where the spell says
  * so), a creature that moved through Spike Growth takes its damage for the squares it moved inside, and when the
  * caster of Spirit Guardians moves, the creatures its Emanation now takes in make the save. The path is the straight
@@ -4222,7 +4289,13 @@ export async function zonesAfterMove(
     if (zone.spared.includes(moverId) || (caster && caster.layer !== mover.layer)) continue;
     const moved = moveThrough(zone, { id: mover.id, size: standing(mover).size }, start, to, caster ? standing(caster) : null, board);
     if (row.perFiveFeet) await zoneSpikes(io, socket, campaignId, zone, mover, moved.squaresInside, map.feetPerSquare);
-    else if (row.enter && moved.entered) await zoneStrike(io, socket, campaignId, zone, [mover], `${mover.name} enters ${zone.spell}`);
+    else if (row.burns && moved.entered) {
+      // The first time on a turn it enters the wall.
+      const once = savedThisTurn(campaignId, zone.id);
+      if (once.has(mover.id)) continue;
+      once.add(mover.id);
+      await zoneBurn(io, socket, campaignId, zone, mover, `${mover.name} enters ${zone.spell}`);
+    } else if (row.enter && moved.entered) await zoneStrike(io, socket, campaignId, zone, [mover], `${mover.name} enters ${zone.spell}`);
   }
 }
 
@@ -4244,6 +4317,12 @@ async function zonesAtTurn(io: Server, socket: AuthenticatedSocket, campaignId: 
     const map = await prisma.map.findUnique({ where: { id: zone.mapId }, select: { tokens: true, feetPerSquare: true, diagonalRule: true } });
     if (!map) continue;
     const tokens = readTokens(map.tokens);
+    if (row.burns) {
+      // Wall of Fire: in the wall, or within 10 feet of its burning side.
+      const token = caughtIn(zone, tokens, zoneBoard(map), undefined, nearWall).find((t) => t.id === tokenId);
+      if (token) await zoneBurn(io, socket, campaignId, zone, token, `${token.name} ends its turn ${inZone(zone, { id: token.id, ...standing(token) }, null, zoneBoard(map)) ? 'in' : 'beside'} ${zone.spell}`);
+      continue;
+    }
     const token = caughtIn(zone, tokens, zoneBoard(map)).find((t) => t.id === tokenId);
     if (token) await zoneStrike(io, socket, campaignId, zone, [token], `${token.name} ${when === 'start' ? 'starts' : 'ends'} its turn in ${zone.spell}`);
   }
@@ -4276,7 +4355,7 @@ async function castZone(
   listed: CombatAction,
   slotLevel: number | null,
   center: { x: number; y: number } | null,
-  options: { spared?: string[]; damageType?: string },
+  options: Parameters<typeof placeZone>[7] & object,
   ack: SocketAck | null
 ): Promise<void> {
   const countered = await offerCounterspell(io, socket, campaignId, map, tokens, caster, sheet, action);
@@ -6503,7 +6582,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.STAND — A Prone token on the current map stands up: the server takes the Prone condition off it and tells the table. Refused while its Speed is 0 (Grappled, Paralyzed, Petrified, Restrained or Unconscious). What standing costs of its movement, half its Speed, is the sender's to record with `turn.update`. The DM, or the player who controls the token.
+   * COMBAT.STAND — A Prone token on the current map stands up: the server takes the Prone condition off it and tells the table. Refused while its Speed is 0 (Grappled, Paralyzed, Petrified, Restrained or Unconscious, or under Haste's lethargy or Hypnotic Pattern). What standing costs of its movement, half its Speed, is the sender's to record with `turn.update`. The DM, or the player who controls the token.
    */
   socket.on('combat.stand', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6523,7 +6602,10 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       const state = readConditions(token.conditions ?? []);
       if (!state.has.has('prone')) return refuseRequest(socket, ack, `${token.name} is not Prone`);
-      if (effectiveSpeed(30, state) === 0) return refuseRequest(socket, ack, `${token.name} cannot stand up while its Speed is 0`);
+      // Its conditions, and a spell that sets its Speed to 0 (Haste's lethargy, Hypnotic Pattern).
+      if (spellSpeed(effectiveSpeed(30, state), token.id, getCombatState(campaignId).marks).speed === 0) {
+        return refuseRequest(socket, ack, `${token.name} cannot stand up while its Speed is 0`);
+      }
 
       await takeCondition(io, campaignId, map.id, tokenId, 'Prone');
       ack?.({ ok: true });
@@ -6899,7 +6981,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.SAVE — Use an action or spell that calls for a saving throw against one or more tokens on the current map: the server rolls the damage once and a save for each target with its own conditions, cover and the best Aura of Protection it stands in, asks a Fighter that failed whether to roll again with Indomitable (and a Monk with Disciplined Survivor whether to roll again for a Focus Point) and a level 20 Rogue that failed whether to turn the d20 into a 20 with Stroke of Luck, asks a Bard of level 7 or more within 30 feet of a creature that failed a save against an effect applying Charmed or Frightened whether to take Countercharm (a Reaction: the save is rolled again with Advantage), refuses more targets than an action that chooses them allows (a Paladin's Abjure Foes: its Charisma modifier, at least one; a failed Wisdom save leaves the creature Frightened for 1 minute or until it takes damage, and spends a use of Channel Divinity), leaves a condition a stat block's effect gives off a creature that an Aura of Courage (Frightened) or Aura of Devotion (Charmed) keeps immune, applies full, half or no damage to each one's hit points and records the roll in the dice log. A Berserker's `Intimidating Presence` is one of its actions, a Bonus Action against creatures of its choice within 30 feet: a Wisdom save (DC 8 + Strength modifier + Proficiency Bonus) or the Frightened condition, saved against again at the end of each of the creature's turns; it spends its one use, and once that is gone it is listed as `Intimidating Presence (a use of Rage)` and spends a use of Rage. A raging creature with Mindless Rage takes neither the Charmed nor the Frightened condition from a failed save. A failed Strength save of a Barbarian with Indomitable Might uses its Strength score when that meets the DC. Relentless Rage and Retaliation are asked as for `combat.attack`. For an Evoker, `sculpt: { targetIds }` (Sculpt Spells) makes up to 1 + the slot's level of an Evocation spell's other targets succeed and take no damage, `overchannel: true` makes a Wizard spell cast with a slot of level 1–5 deal its maximum damage (later uses before a Long Rest deal the Wizard Necrotic damage), a cantrip saved against deals half damage (Potent Cantrip) and a Wizard Evocation spell adds the Intelligence modifier to its damage roll (Empowered Evocation). Magic Missile is cast here too, with no saving throw: `darts` says how many of its darts strike each of `targetIds`. The DM, or the player who controls the acting token; a player may not target a hidden token. A Land Druid's `Land's Aid` also takes `healId`, the creature in its area that regains Hit Points: the server rolls them after the damage, spends a use of Wild Shape, and answers with `healed`. A Hunter with Superior Hunter's Defense and its reaction unspent that takes damage from it is asked (`combat.prompt`) which of the damage types it resists until the turn ends. A Fiend Patron Warlock that failed, with a use of Dark One's Own Luck left, is asked whether to add 1d10; a target dropped to 0 Hit Points gives Dark One's Blessing's Temporary Hit Points to an enemy Fiend Patron Warlock that did it or stands within 10 feet. A target whose character holds Heroic Inspiration and fails a save it rolled is offered `Heroic Inspiration` in the same prompt as Indomitable: one d20 is rolled again, the new roll stands and the inspiration is expended. The damage of a source with the Boon of Irresistible Offense ignores Resistance to Bludgeoning, Piercing and Slashing. A spell cast from a sheet or from a stat block's Spellcasting can be answered with Counterspell as in `combat.attack` (by a character, or by a stat block that casts it, such as the Mage's Protective Magic): on the caster's failed Constitution save the ack carries `countered: true` and no targets, the action is spent and the slot, or the stat block's use a day, kept. A stat block's action or spell with uses a day is refused once they are gone, and spends one when resolved. Once the action is answered, each creature it damaged that has Hellish Rebuke prepared is asked as in `combat.attack`. A creature Magic Missile is cast at that could cast Shield is asked before the damage is shown (option `Shield (level N slot)`): a yes, or a Shield already up, means the darts deal it no damage. A spell that gives a condition (the table in `rules/dnd/spellConditions.ts`: Hold Person, Sleep, Hideous Laughter, Charm Person, Hypnotic Pattern, Entangle and others) gives it to each creature that fails, unless an aura, Mindless Rage, Nature's Ward or its stat block's Condition Immunities keep it off; it lasts as the spell says: saved against again at the end of each of the creature's turns (one save for all the spell's conditions; Sleep's second failure turns Incapacitated into Unconscious), until the start or end of the caster's next turn, ended by damage (or, for Hideous Laughter and the Dominate spells, a save on damage), and for a concentration spell until the caster's concentration ends. Blindness/Deafness takes `condition` ('Blinded' or 'Deafened'), refused when missing or given for another spell. A spell that adds a creature for each slot level above its own (Hold Person, Charm Person) is refused more targets than the slot allows, and Hold Person, Charm Person, Dominate Person, Animal Friendship and Dominate Beast refuse a stat block of another creature type. The action list's `save` carries `conditions` (or `chooseCondition`) and `targetsPerSlot` for these spells. A spell that leaves an area on the map (rules/dnd/spellZones.ts, listed with `zone`) keeps it in the fight's `zones`, centred on `point` (or round its caster); one with nothing to roll as it appears (Spirit Guardians, Web, Spike Growth…), or cast at an empty square, takes `targetIds: []` and answers with the `zone`; `zone: { spared, damageType }` are Spirit Guardians' spared creatures and Necrotic damage. A zone's own saves (a creature entering it, or starting or ending its turn there) offer what a failed save here offers, in the same prompts: Indomitable Might, Indomitable, Disciplined Survivor, Heroic Inspiration, Countercharm, Bardic Inspiration, Dark One's Own Luck, Stroke of Luck and Superior Hunter's Defense.
+   * COMBAT.SAVE — Use an action or spell that calls for a saving throw against one or more tokens on the current map: the server rolls the damage once and a save for each target with its own conditions, cover and the best Aura of Protection it stands in, asks a Fighter that failed whether to roll again with Indomitable (and a Monk with Disciplined Survivor whether to roll again for a Focus Point) and a level 20 Rogue that failed whether to turn the d20 into a 20 with Stroke of Luck, asks a Bard of level 7 or more within 30 feet of a creature that failed a save against an effect applying Charmed or Frightened whether to take Countercharm (a Reaction: the save is rolled again with Advantage), refuses more targets than an action that chooses them allows (a Paladin's Abjure Foes: its Charisma modifier, at least one; a failed Wisdom save leaves the creature Frightened for 1 minute or until it takes damage, and spends a use of Channel Divinity), leaves a condition a stat block's effect gives off a creature that an Aura of Courage (Frightened) or Aura of Devotion (Charmed) keeps immune, applies full, half or no damage to each one's hit points and records the roll in the dice log. A Berserker's `Intimidating Presence` is one of its actions, a Bonus Action against creatures of its choice within 30 feet: a Wisdom save (DC 8 + Strength modifier + Proficiency Bonus) or the Frightened condition, saved against again at the end of each of the creature's turns; it spends its one use, and once that is gone it is listed as `Intimidating Presence (a use of Rage)` and spends a use of Rage. A raging creature with Mindless Rage takes neither the Charmed nor the Frightened condition from a failed save. A failed Strength save of a Barbarian with Indomitable Might uses its Strength score when that meets the DC. Relentless Rage and Retaliation are asked as for `combat.attack`. For an Evoker, `sculpt: { targetIds }` (Sculpt Spells) makes up to 1 + the slot's level of an Evocation spell's other targets succeed and take no damage, `overchannel: true` makes a Wizard spell cast with a slot of level 1–5 deal its maximum damage (later uses before a Long Rest deal the Wizard Necrotic damage), a cantrip saved against deals half damage (Potent Cantrip) and a Wizard Evocation spell adds the Intelligence modifier to its damage roll (Empowered Evocation). Magic Missile is cast here too, with no saving throw: `darts` says how many of its darts strike each of `targetIds`. The DM, or the player who controls the acting token; a player may not target a hidden token. A Land Druid's `Land's Aid` also takes `healId`, the creature in its area that regains Hit Points: the server rolls them after the damage, spends a use of Wild Shape, and answers with `healed`. A Hunter with Superior Hunter's Defense and its reaction unspent that takes damage from it is asked (`combat.prompt`) which of the damage types it resists until the turn ends. A Fiend Patron Warlock that failed, with a use of Dark One's Own Luck left, is asked whether to add 1d10; a target dropped to 0 Hit Points gives Dark One's Blessing's Temporary Hit Points to an enemy Fiend Patron Warlock that did it or stands within 10 feet. A target whose character holds Heroic Inspiration and fails a save it rolled is offered `Heroic Inspiration` in the same prompt as Indomitable: one d20 is rolled again, the new roll stands and the inspiration is expended. The damage of a source with the Boon of Irresistible Offense ignores Resistance to Bludgeoning, Piercing and Slashing. A spell cast from a sheet or from a stat block's Spellcasting can be answered with Counterspell as in `combat.attack` (by a character, or by a stat block that casts it, such as the Mage's Protective Magic): on the caster's failed Constitution save the ack carries `countered: true` and no targets, the action is spent and the slot, or the stat block's use a day, kept. A stat block's action or spell with uses a day is refused once they are gone, and spends one when resolved. Once the action is answered, each creature it damaged that has Hellish Rebuke prepared is asked as in `combat.attack`. A creature Magic Missile is cast at that could cast Shield is asked before the damage is shown (option `Shield (level N slot)`): a yes, or a Shield already up, means the darts deal it no damage. A spell that gives a condition (the table in `rules/dnd/spellConditions.ts`: Hold Person, Sleep, Hideous Laughter, Charm Person, Hypnotic Pattern, Entangle and others) gives it to each creature that fails, unless an aura, Mindless Rage, Nature's Ward or its stat block's Condition Immunities keep it off; it lasts as the spell says: saved against again at the end of each of the creature's turns (one save for all the spell's conditions; Sleep's second failure turns Incapacitated into Unconscious), until the start or end of the caster's next turn, ended by damage (or, for Hideous Laughter and the Dominate spells, a save on damage), and for a concentration spell until the caster's concentration ends. Blindness/Deafness takes `condition` ('Blinded' or 'Deafened'), refused when missing or given for another spell. A spell that adds a creature for each slot level above its own (Hold Person, Charm Person) is refused more targets than the slot allows, and Hold Person, Charm Person, Dominate Person, Animal Friendship and Dominate Beast refuse a stat block of another creature type. The action list's `save` carries `conditions` (or `chooseCondition`) and `targetsPerSlot` for these spells. A spell that leaves an area on the map (rules/dnd/spellZones.ts, listed with `zone`) keeps it in the fight's `zones`, centred on `point` (or round its caster); one with nothing to roll as it appears (Spirit Guardians, Web, Spike Growth…), or cast at an empty square, takes `targetIds: []` and answers with the `zone`; `zone: { spared, damageType }` are Spirit Guardians' spared creatures and Necrotic damage. A zone's own saves (a creature entering it, or starting or ending its turn there) offer what a failed save here offers, in the same prompts: Indomitable Might, Indomitable, Disciplined Survivor, Heroic Inspiration, Countercharm, Bardic Inspiration, Dark One's Own Luck, Stroke of Luck and Superior Hunter's Defense. A wall spell (Wall of Fire, Blade Barrier, Wall of Thorns, Wall of Force, Wall of Stone, Wall of Ice: `zone.wall` in the action list) takes `point` and `zone.wall: { to }` for a line of squares from `point` to `to`, or `zone.wall: { radiusFeet }` for a ring round `point`, with `side` for Wall of Fire's burning side; the server lays its squares, refuses one longer or wider than the spell allows, and rolls the save of the creatures standing in them (`targetIds` is ignored). Wall of Fire then burns, with no save, a creature that enters it the first time on a turn or ends its turn in it or within 10 feet of its burning side.
    */
   socket.on('combat.save', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6909,7 +6991,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!withinCeiling(socket, 'combat.save', ack)) return;
       const parsed = CombatSaveSchema.safeParse(data);
       if (!parsed.success) return refuseRequest(socket, ack, parsed.error.issues[0]?.message ?? 'Invalid request');
-      const { sourceId, targetIds, action: actionIndex, slotLevel, point, metamagic, healId, sculpt, overchannel, darts, condition: chosenCondition, zone: zoneOptions } = parsed.data;
+      const { sourceId, targetIds: sentTargetIds, action: actionIndex, slotLevel, point, metamagic, healId, sculpt, overchannel, darts, condition: chosenCondition, zone: zoneOptions } = parsed.data;
+      // A wall's creatures are those standing in its squares, found below.
+      let targetIds = sentTargetIds;
 
       const map = await currentMap(campaignId);
       if (!map) return refuseRequest(socket, ack, 'Combat is resolved for D&D campaigns, on the map on screen');
@@ -6949,17 +7033,34 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (zoneOptions?.spared && !zoneRow?.spares) return refuseRequest(socket, ack, `${action.name} spares no creature`);
       if (zoneOptions?.damageType && zoneSpell?.id !== 'spirit-guardians') return refuseRequest(socket, ack, `${action.name} has no damage type to choose`);
       if (zoneOptions?.spared?.some((id) => !tokens.some((t) => t.id === id))) return refuseRequest(socket, ack, 'A spared creature is not on the map');
+      if (zoneOptions?.wall && !zoneRow?.wall) return refuseRequest(socket, ack, `${action.name} makes no wall`);
+      if (zoneRow?.wall && !zoneOptions?.wall) return refuseRequest(socket, ack, `Say where ${action.name} goes: a line to a square, or a ring`);
       const zoneCenter = zoneRow && zoneRow.area.shape !== 'emanation' ? (point ?? (targetTokens[0] ? standing(targetTokens[0]).cell : null)) : null;
       if (zoneRow && zoneRow.area.shape !== 'emanation') {
         if (!zoneCenter) return refuseRequest(socket, ack, `Aim ${action.name} at a square`);
-        const away = distanceFeet(standing(sourceToken), { cell: zoneCenter, size: { width: 1, height: 1 } }, { heights: null, ...zoneBoard(map) });
-        if (action.rangeFeet !== undefined && action.rangeFeet > 0 && away > action.rangeFeet) {
-          return refuseRequest(socket, ack, `That square is ${away} ft away, beyond the range of ${action.name} (${action.rangeFeet} ft)`);
+        // A wall's both ends are within range.
+        for (const square of [zoneCenter, ...(zoneOptions?.wall?.to ? [zoneOptions.wall.to] : [])]) {
+          const away = distanceFeet(standing(sourceToken), { cell: square, size: { width: 1, height: 1 } }, { heights: null, ...zoneBoard(map) });
+          if (action.rangeFeet !== undefined && action.rangeFeet > 0 && away > action.rangeFeet) {
+            return refuseRequest(socket, ack, `That square is ${away} ft away, beyond the range of ${action.name} (${action.rangeFeet} ft)`);
+          }
         }
+      }
+      // A wall: its squares, and the creatures in them as it appears, who save when the spell says so.
+      let wallSquares: { cells: Array<{ x: number; y: number }>; hot: Array<{ x: number; y: number }> } | undefined;
+      if (zoneRow?.wall && zoneOptions?.wall && zoneCenter) {
+        const placement: WallPlacement = { from: zoneCenter, ...zoneOptions.wall };
+        const laid = wallLayout(zoneRow, placement, { ...zoneBoard(map), cols: map.width, rows: map.height });
+        if ('error' in laid) return refuseRequest(socket, ack, laid.error);
+        wallSquares = laid;
+        const inWall: SpellZone = { id: '', spell: action.name, casterId: sourceToken.id, mapId: map.id, shape: 'wall', sizeFeet: zoneRow.area.sizeFeet, center: zoneCenter, save: null, slotLevel: 0, spared: [], concentration: false, cells: laid.cells };
+        const caught = zoneRow.castSave ? caughtIn(inWall, tokens, zoneBoard(map)).filter((t) => socket.role === 'DM' || !hiddenFromPlayers(t) || targetIds.includes(t.id)) : [];
+        targetIds = caught.map((t) => t.id);
+        targetTokens.splice(0, targetTokens.length, ...caught);
       }
       // Nothing to roll as it is cast, or nobody in the area when it appears (Moonbeam on an empty square).
       if (zoneRow && (!zoneRow.castSave || targetIds.length === 0)) {
-        return void (await castZone(io, socket, campaignId, map, tokens, sourceToken, sourceSheet, zoneSpell!, action, listed, cast.slotLevel, zoneCenter, zoneOptions ?? {}, ack));
+        return void (await castZone(io, socket, campaignId, map, tokens, sourceToken, sourceSheet, zoneSpell!, action, listed, cast.slotLevel, zoneCenter, { ...(zoneOptions?.spared ? { spared: zoneOptions.spared } : {}), ...(zoneOptions?.damageType ? { damageType: zoneOptions.damageType } : {}), ...(wallSquares ? { wall: wallSquares } : {}) }, ack));
       }
       if (targetIds.length === 0) return refuseRequest(socket, ack, `${action.name} needs at least one target`);
       if (!action.save && !action.darts) return refuseRequest(socket, ack, `${action.name} calls for no saving throw the VTT can make`);
@@ -7029,8 +7130,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         const other = targetTokens.find((token) => !wanted.test(((token.statBlock ?? {}) as { creatureType?: string }).creatureType ?? ''));
         if (other) return refuseRequest(socket, ack, `${other.name} is not an Undead, which ${action.name} turns`);
       }
-      // An area aimed at an empty square: the square must be within the action's range.
-      if (point) {
+      // An area aimed at an empty square: the square must be within the action's range (a wall's ends were checked).
+      if (point && !wallSquares) {
         if (!action.area) return refuseRequest(socket, ack, `${action.name} has no area to aim at a square`);
         const away = distanceFeet(standing(sourceToken), { cell: point, size: { width: 1, height: 1 } }, {
           heights: readTileHeights(map.tileHeights),
@@ -7160,7 +7261,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       // A new concentration ends the old, and the conditions its spell gave.
       const released = concentrating?.concentration ? await releaseSpellConditions(io, campaignId, startConcentration(campaignId, sourceId, concentrating.name)) : [];
       // Moonbeam, Black Tentacles, Grease…: the area stays on the map, and the creatures that saved now have made this turn's save.
-      const placed = zoneSpell && zoneRow ? placeZone(campaignId, zoneSpell, sourceToken, map.id, zoneCenter, { ability, dc: action.save!.dc }, cast.slotLevel ?? zoneSpell.level) : null;
+      const placed = zoneSpell && zoneRow ? placeZone(campaignId, zoneSpell, sourceToken, map.id, zoneCenter, { ability, dc: action.save!.dc }, cast.slotLevel ?? zoneSpell.level, wallSquares ? { wall: wallSquares } : {}) : null;
       if (placed && zoneRow?.oncePerTurn) for (const id of targetIds) savedThisTurn(campaignId, placed.id).add(id);
       const endured = await applyDealt(
         io,
@@ -7336,7 +7437,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.ZONE — Move or remove an area a spell left on the map (the fight's `zones`, rules/dnd/spellZones.ts). `op: 'move'` with `point`: Moonbeam's caster moves its Cylinder up to 60 feet as a Magic action (refused once the caster has taken its action this turn, or beyond 60 feet); the DM may move any zone that is not an Emanation round its caster, anywhere, without the action unless it is the caster's turn (Cloudkill drifting). Each creature the moved area now takes in makes its save, as the spell says ("when the spell's area moves into its space"), once a turn. `op: 'remove'`: the DM takes a zone off the map (its caster's concentration is not changed). Answered with `{ ok: true, summary }`.
+   * COMBAT.ZONE — Move or remove an area a spell left on the map (the fight's `zones`, rules/dnd/spellZones.ts). `op: 'move'` with `point`: Moonbeam's caster moves its Cylinder up to 60 feet as a Magic action (refused once the caster has taken its action this turn, or beyond 60 feet); the DM may move any zone that is not an Emanation round its caster, anywhere, without the action unless it is the caster's turn (Cloudkill drifting). Each creature the moved area now takes in makes its save, as the spell says ("when the spell's area moves into its space"), once a turn. `op: 'remove'`: the DM takes a zone off the map (its caster's concentration is not changed). A wall (Wall of Fire, Wall of Force…) is not moved. Answered with `{ ok: true, summary }`.
    */
   socket.on('combat.zone', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -7367,6 +7468,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       const row = zoneSpellOf(findSpell(zone.spell));
       if (!zone.center) return refuseRequest(socket, ack, `${zone.spell} moves with its caster`);
+      if (zone.shape === 'wall') return refuseRequest(socket, ack, `${zone.spell} stays where it was made`);
       if (point!.x >= map.width || point!.y >= map.height) return refuseRequest(socket, ack, 'That square is off the map');
       const board = zoneBoard(map);
       const casterTurn = someoneActing(combat) && combat.currentTokenId === zone.casterId && combat.turn !== null;
