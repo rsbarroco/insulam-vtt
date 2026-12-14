@@ -1642,6 +1642,29 @@ export interface CombatState {
   opportunities: OpportunityOffer[];
   /** What a weapon's mastery left on a creature: Sap, Slow or Vex, until it is used or runs out. */
   marks: WeaponMark[];
+  /** The areas spells left on the map (Spirit Guardians, Moonbeam, Web…), until they end. */
+  zones: SpellZone[];
+}
+
+/**
+ * An area a spell left on a map, as the server keeps it: centred on a square, or round its caster for an Emanation
+ * (`center` null). The server rolls its saves; the map draws it.
+ */
+export interface SpellZone {
+  id: string;
+  spell: string;
+  casterId: string;
+  mapId: string;
+  shape: 'sphere' | 'cube' | 'cylinder' | 'emanation';
+  sizeFeet: number;
+  center: { x: number; y: number } | null;
+  save: { ability: string; dc: number } | null;
+  slotLevel: number;
+  spared: string[];
+  concentration: boolean;
+  endsRound?: number;
+  /** A damage type its caster chose in place of the spell's first (Spirit Guardians' Necrotic). */
+  damageType?: string;
 }
 
 /** A lasting weapon mastery on a creature, as the server keeps it. */
@@ -1737,6 +1760,21 @@ export interface CombatActionSummary {
    * alone, and what the caster chooses as it casts (`skill` or `damageType`).
    */
   buff?: { maxTargets: number; perSlotLevel: number; rangeFeet: number; self?: true; choice?: 'skill' | 'damageType' };
+  /**
+   * A spell that leaves an area on the map, cast with `combat.save`: its shape and size, whether the creatures in it
+   * save as it is cast, whether its caster spares creatures (Spirit Guardians), how far its caster can move it
+   * (Moonbeam), whether it is round its caster, and whether it is drawn only (Silence, Darkness, Fog Cloud).
+   */
+  zone?: {
+    shape: SpellZone['shape'];
+    sizeFeet: number;
+    castSave: boolean;
+    rangeFeet: number;
+    spares?: true;
+    movable?: number;
+    follows?: true;
+    visual?: true;
+  };
   /** An Evoker's Sculpt Spells can protect creatures from this spell. */
   sculpt?: boolean;
   /** An Evoker's Overchannel can make this spell deal its maximum damage, with a slot of level 1–5. */
@@ -1857,6 +1895,8 @@ export interface CombatSaveEvent {
   darts?: number[];
   /** Blindness/Deafness: the condition the caster chooses. */
   condition?: 'Blinded' | 'Deafened';
+  /** A spell that leaves an area: the creatures Spirit Guardians spares, and its Necrotic damage. */
+  zone?: { spared?: string[]; damageType?: 'necrotic' };
 }
 /** `dc` and `ability` are absent for Magic Missile, which calls for no save. */
 export type CombatSaveAck =
@@ -1870,8 +1910,13 @@ export type CombatSaveAck =
       healed?: { tokenId: string; amount: number };
       /** A Counterspell made the spell dissipate: nobody saved. */
       countered?: boolean;
+      /** The area the spell left on the map. */
+      zone?: SpellZone;
     }
   | { ok: false; error: string };
+
+/** `combat.zone`: an area a spell left on the map moved (Moonbeam) or removed (the DM). */
+export type CombatZoneAck = { ok: true; summary: string } | { ok: false; error: string };
 
 /** `combat.check`: an ability check a token makes: one of a skill, a bare ability, or the Hide action. */
 export interface CombatCheckEvent {

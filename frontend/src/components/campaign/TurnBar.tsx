@@ -50,6 +50,7 @@ import BardicInspiration from './BardicInspiration';
 import SorceryControl from './SorceryControl';
 import HeroicInspiration from './HeroicInspiration';
 import TurnFeatures from './TurnFeatures';
+import SpellZoneList from './SpellZoneList';
 import { isProne, movingSpeed, standUpCost } from './map/iso/tacticalStats';
 
 /** The class features the server counts and the table applies: a button each, while uses are left. */
@@ -394,6 +395,8 @@ export default function TurnBar() {
         <Footprints className="w-4 h-4" aria-hidden="true" />
         {movement}
       </span>
+
+      <SpellZoneList isDM={isDM} />
 
       {canAct ? (
         <>

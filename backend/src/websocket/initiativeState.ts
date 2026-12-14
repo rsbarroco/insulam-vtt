@@ -75,6 +75,32 @@ export interface CombatState {
   opportunities: OpportunityOffer[];
   /** What a weapon's mastery left on a creature: Sap, Slow or Vex, until it is used or runs out. */
   marks: WeaponMark[];
+  /** The areas spells left on the map (Spirit Guardians, Moonbeam, Web…; rules/dnd/spellZones.ts), until they end. */
+  zones: SpellZone[];
+}
+
+/**
+ * An area a spell left on a map, whose effect falls on a creature that enters it or starts or ends its turn there
+ * (rules/dnd/spellZones.ts). `center` is the square it was aimed at, or null for an Emanation round its caster.
+ * `save` is what a creature rolls against it, null when it has none (Spike Growth, Silence). `spared`: the creatures
+ * its caster chose to be unaffected (Spirit Guardians). `endsRound`: the round it ends in, as its caster's turn
+ * starts, for a spell the server times (Grease); one with Concentration ends with it.
+ */
+export interface SpellZone {
+  id: string;
+  spell: string;
+  casterId: string;
+  mapId: string;
+  shape: 'sphere' | 'cube' | 'cylinder' | 'emanation';
+  sizeFeet: number;
+  center: { x: number; y: number } | null;
+  save: { ability: string; dc: number } | null;
+  slotLevel: number;
+  spared: string[];
+  concentration: boolean;
+  endsRound?: number;
+  /** A damage type its caster chose in place of the spell's first (Spirit Guardians' Necrotic). */
+  damageType?: string;
 }
 
 /**
@@ -291,6 +317,7 @@ function defaultState(): CombatState {
     dodging: [],
     opportunities: [],
     marks: [],
+    zones: [],
   };
 }
 
@@ -299,8 +326,8 @@ export function getState(campaignId: string): CombatState {
 }
 
 /** A combat state as it may be handed in: the turn fields may be left out. */
-export type CombatStateInput = Omit<CombatState, 'turn' | 'reactionsSpent' | 'dodging' | 'opportunities' | 'marks'> &
-  Partial<Pick<CombatState, 'turn' | 'reactionsSpent' | 'dodging' | 'opportunities' | 'marks'>>;
+export type CombatStateInput = Omit<CombatState, 'turn' | 'reactionsSpent' | 'dodging' | 'opportunities' | 'marks' | 'zones'> &
+  Partial<Pick<CombatState, 'turn' | 'reactionsSpent' | 'dodging' | 'opportunities' | 'marks' | 'zones'>>;
 
 export function setState(campaignId: string, input: CombatStateInput): void {
   const listed = new Set(input.combatants.map((c) => c.tokenId));
@@ -323,6 +350,8 @@ export function setState(campaignId: string, input: CombatStateInput): void {
           )
         : [],
     marks: input.active ? (input.marks ?? []).filter((mark) => listed.has(mark.attackerId) && listed.has(mark.targetId)) : [],
+    // A zone lasts while its caster is in the fight.
+    zones: input.active ? (input.zones ?? []).filter((zone) => listed.has(zone.casterId)) : [],
   };
   campaignStates.set(campaignId, state);
   noteTurn(campaignId, state);
@@ -435,6 +464,7 @@ export function withoutCombatants(state: CombatState, gone: (entry: CombatantEnt
     ),
     opportunities: passedOn ? [] : state.opportunities.filter((offer) => kept.some((c) => c.tokenId === offer.attackerId)),
     marks: state.marks.filter((mark) => kept.some((c) => c.tokenId === mark.attackerId) && kept.some((c) => c.tokenId === mark.targetId)),
+    zones: (state.zones ?? []).filter((zone) => kept.some((c) => c.tokenId === zone.casterId)),
   };
 }
 
@@ -512,5 +542,7 @@ export function projectCombatState(
       .filter((offer) => listed.has(offer.attackerId) && listed.has(offer.targetId))
       .map(({ attackerId, targetId, reason }) => ({ attackerId, targetId, ...(reason ? { reason } : {}) })),
     marks: state.marks.filter((mark) => listed.has(mark.attackerId) && listed.has(mark.targetId)),
+    // A zone is drawn for everyone who is shown its caster.
+    zones: (state.zones ?? []).filter((zone) => listed.has(zone.casterId)),
   };
 }

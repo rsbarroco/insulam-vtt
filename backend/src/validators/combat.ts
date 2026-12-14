@@ -56,7 +56,8 @@ export const CombatAttackSchema = z
 export const CombatSaveSchema = z
   .object({
     sourceId: tokenId,
-    targetIds: z.array(tokenId).min(1).max(30),
+    /** Empty only for a spell that leaves an area on the map with nothing to roll as it is cast (Spirit Guardians, Web). */
+    targetIds: z.array(tokenId).max(30),
     /** Which of the creature's actions, by its place in the list `combat.actions` gave. */
     action: z.number().int().min(0).max(199),
     /** The level of the spell slot a spell is cast with; the spell's own when left out. */
@@ -83,10 +84,25 @@ export const CombatSaveSchema = z
     darts: z.array(z.number().int().min(1).max(11)).min(1).max(11).optional(),
     /** The condition a spell that lets its caster choose one gives (Blindness/Deafness: Blinded or Deafened). */
     condition: z.enum(['Blinded', 'Deafened']).optional(),
+    /** A spell that leaves an area (spellZones.ts): the creatures Spirit Guardians spares, and its Necrotic damage for an evil caster. */
+    zone: z
+      .object({ spared: z.array(tokenId).min(1).max(30).optional(), damageType: z.literal('necrotic').optional() })
+      .strict()
+      .optional(),
   })
   .strict()
   .refine((save) => new Set(save.targetIds).size === save.targetIds.length, { message: 'A target is named twice' })
   .refine((save) => save.darts === undefined || save.darts.length === save.targetIds.length, { message: 'Give the darts of each target' });
+
+/** `combat.zone`: move a spell's area to a square (Moonbeam), or remove it (the DM). */
+export const CombatZoneSchema = z
+  .object({
+    zoneId: z.string().min(1).max(100),
+    op: z.enum(['move', 'remove']),
+    point: z.object({ x: z.number().int().min(0).max(1000), y: z.number().int().min(0).max(1000) }).strict().optional(),
+  })
+  .strict()
+  .refine((zone) => zone.op !== 'move' || zone.point !== undefined, { message: 'Say where the area moves' });
 
 /** `combat.fall`: a token that has fallen, and how far in feet. */
 export const CombatFallSchema = z.object({ tokenId, feet: z.number().int().min(10).max(5000) }).strict();
