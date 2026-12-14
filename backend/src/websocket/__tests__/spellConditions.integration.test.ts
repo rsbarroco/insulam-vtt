@@ -256,6 +256,24 @@ describe('Hold Person', () => {
     expect(getState(campaignId).marks.filter((mark) => mark.kind === 'condition')).toEqual([]);
   });
 
+  it('is undone whole, after the turn has passed: the condition and its mark both go, the turn stays', async () => {
+    fight();
+    rolls = [2];
+    expect((await cast('Hold Person', [BANDIT])).ok).toBe(true);
+    expect(await conditionsOf(BANDIT)).toEqual(['Paralyzed']);
+    await next(); // the bandit's turn starts
+    const undone = await ask(dm, 'combat.undo', {});
+    expect(undone.ok).toBe(true);
+    expect(await conditionsOf(BANDIT)).toEqual([]);
+    expect(getState(campaignId).marks).toEqual([]);
+    // The turn order is not undone: it is still the bandit's turn, in round 1.
+    expect(getState(campaignId)).toMatchObject({ currentTokenId: BANDIT, round: 1 });
+    // Nothing is left to end later: the bandit's turn passes with no save.
+    rolls = [1];
+    await endTurnOf(BANDIT);
+    expect(await conditionsOf(BANDIT)).toEqual([]);
+  });
+
   it('ends when the caster loses concentration, and when it ends it', async () => {
     fight();
     rolls = [2];

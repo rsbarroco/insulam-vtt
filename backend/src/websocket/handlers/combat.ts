@@ -3627,6 +3627,331 @@ async function selfRestorationAtTurnEnd(io: Server, _socket: AuthenticatedSocket
 }
 onTurnEnd(selfRestorationAtTurnEnd);
 
+/** What a save rolled by the server leaves to be asked once it is rolled, by `afterSaveChain`, and what was taken. */
+interface AfterSaveChain {
+  /** The save worked out again with what was taken. */
+  result: SaveResult;
+  /** Indomitable Might's lines, for the summary. */
+  mightLines: string[];
+  /** Superior Hunter's Defense's lines, for the summary. */
+  defenseLines: string[];
+  /** Targets (by index) that rolled again (Indomitable, Disciplined Survivor, Heroic Inspiration), and with what. */
+  rerolled: Set<number>;
+  disciplined: Set<number>;
+  inspiredAgain: Set<number>;
+  /** The Bard whose Countercharm each target took. */
+  countercharmed: Map<number, Token>;
+  /** Dark One's Own Luck's d10, and Stroke of Luck, by target. */
+  ownLuckSaves: Map<number, number>;
+  luckySaves: Set<number>;
+  /** The damage type each Hunter resists with Superior Hunter's Defense. */
+  resistedBy: Map<number, DamageType>;
+}
+
+/**
+ * What the rules let a creature do once it has failed a save the server rolled, asked in turn
+ * (`askReaction`, up to 30 s each) and the save worked out again after each with `fixed`:
+ * Indomitable Might, then Indomitable, Disciplined Survivor and Heroic Inspiration in one prompt,
+ * Countercharm, Bardic Inspiration (its die spent as it is rolled), Dark One's Own Luck, Stroke of
+ * Luck and Superior Hunter's Defense. Nothing else is spent here: `spendAfterSave` spends what was
+ * taken, once the caller knows the action stands. `combat.save` and a spell zone's save use it.
+ */
+async function afterSaveChain(
+  io: Server,
+  campaignId: string,
+  input: {
+    map: ReactionMap;
+    tokens: readonly Token[];
+    saveRequest: Parameters<typeof resolveSave>[0];
+    result: SaveResult;
+    targetTokens: readonly Token[];
+    targetSheets: ReadonlyArray<Record<string, unknown> | null>;
+    auras: ReadonlyArray<{ immune: Record<string, string> }>;
+    action: CombatAction;
+    ability: Ability;
+  }
+): Promise<AfterSaveChain | { error: string }> {
+  const { map, tokens, saveRequest, targetTokens, targetSheets, auras, action, ability } = input;
+  let result: ReturnType<typeof resolveSave> = input.result;
+  // Indomitable Might: a Barbarian's failed Strength save uses its Strength score when that is higher than the total.
+  const mightLines: string[] = [];
+  if (ability === 'str') {
+    const raised = new Map<number, number>();
+    for (const [index, target] of result.targets.entries()) {
+      if (target.outcome.success || target.outcome.roll === null) continue;
+      const total = indomitableMight(targetSheets[index], target.outcome.roll.total);
+      if (total !== null && total >= target.outcome.dc) raised.set(index, total);
+    }
+    if (raised.size > 0) {
+      const first = result;
+      result = resolveSave({
+        ...saveRequest,
+        fixed: {
+          damage: first.damage,
+          saves: first.targets.map((target, index) => {
+            const total = raised.get(index);
+            if (total === undefined || !target.outcome.roll) return { outcome: target.outcome };
+            mightLines.push(`${targetTokens[index].name} uses its Strength score, ${total} (Indomitable Might, rolled ${target.outcome.roll.total})`);
+            return { outcome: { ...target.outcome, roll: { ...target.outcome.roll, total }, success: true } };
+          }),
+        },
+      });
+      if (!result.ok) return { error: result.reason };
+    }
+  }
+  // Indomitable: a Fighter that failed a save it rolled is asked, and may roll it again with its Fighter level added.
+  // Disciplined Survivor: a Monk that failed is asked the same way; a Focus Point rolls the save again as it was.
+  const rerolled = new Set<number>();
+  const disciplined = new Set<number>();
+  const inspiredAgain = new Set<number>();
+  for (const [index, target] of result.targets.entries()) {
+    const bonus = indomitableBonus(targetSheets[index]);
+    const own = targetSheets[index];
+    const focusLeft = own ? resourcesOf(own).find((entry) => entry.name === 'Focus Points') : undefined;
+    const survivor = own !== null && hasFeature(readFeatures(own), 'Disciplined Survivor') && focusLeft !== undefined && focusLeft.used < focusLeft.max;
+    const heroic = targetTokens[index].characterId !== undefined && targetTokens[index].characterId !== null && hasHeroicInspiration(own);
+    if (target.outcome.success || target.outcome.roll === null || (bonus === null && !survivor && !heroic)) continue;
+    const choice = await askReaction(io, campaignId, {
+      token: targetTokens[index],
+      text: `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`,
+      options: [...(bonus !== null ? ['Indomitable'] : []), ...(survivor ? ['Disciplined Survivor'] : []), ...(heroic ? [HEROIC_INSPIRATION] : [])],
+    });
+    // Heroic Inspiration: one d20 of the save is rolled again, and the new roll stands.
+    if (choice === HEROIC_INSPIRATION) {
+      rerolled.add(index);
+      inspiredAgain.add(index);
+    }
+    if (choice === 'Indomitable') rerolled.add(index);
+    if (choice === 'Disciplined Survivor') {
+      rerolled.add(index);
+      disciplined.add(index);
+    }
+  }
+  if (rerolled.size > 0) {
+    const first = result;
+    result = resolveSave({
+      ...saveRequest,
+      fixed: {
+        damage: first.damage,
+        saves: first.targets.map((target, index) => {
+          if (!rerolled.has(index)) return { outcome: target.outcome };
+          if (inspiredAgain.has(index)) {
+            return { outcome: rerolledSave(target.outcome, hasLuck(targetSheets[index]) ? lucky(rollDie) : rollDie), first: target.outcome, rerolledBy: HEROIC_INSPIRATION };
+          }
+          const input = disciplined.has(index)
+            ? target.rolledWith
+            : { ...target.rolledWith, bonus: target.rolledWith.bonus + indomitableBonus(targetSheets[index])! };
+          return {
+            outcome: savingThrow(input, hasLuck(targetSheets[index]) ? lucky(rollDie) : rollDie),
+            first: target.outcome,
+            ...(disciplined.has(index) ? { rerolledBy: 'Disciplined Survivor' } : {}),
+          };
+        }),
+      },
+    });
+    if (!result.ok) return { error: result.reason };
+  }
+  // Countercharm: when a save against an effect that applies Charmed or Frightened fails, a Bard within 30 feet of
+  // the creature (or the creature itself) is asked; its Reaction has the save rolled again, with Advantage.
+  const countercharmed = new Map<number, Token>();
+  if (charmsOrFrightens(action)) {
+    for (const [index, target] of result.targets.entries()) {
+      if (target.outcome.success || target.outcome.roll === null) continue;
+      // An aura, or a raging Berserker's Mindless Rage, that keeps every condition of the effect off the creature
+      // leaves Countercharm nothing to change.
+      const raging = isRaging(campaignId, targetTokens[index].id);
+      const immune = {
+        ...Object.fromEntries(MINDLESS_RAGE_CONDITIONS.filter((condition) => mindlessRageBlocks(targetSheets[index], raging, condition)).map((condition) => [condition.toLowerCase(), 'Mindless Rage'])),
+        ...auras[index].immune,
+      };
+      if (countercharmIdle(action, target.dealt > 0, immune)) continue;
+      const bards = (await bardsNear(campaignId, map, tokens, targetTokens[index], COUNTERCHARM_FEET, false)).filter(
+        (bard) => ![...countercharmed.values()].some((used) => used.id === bard.token.id)
+      );
+      for (const bard of bards) {
+        const choice = await askReaction(io, campaignId, {
+          token: bard.token,
+          text: `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`,
+          options: ['Countercharm'],
+        });
+        if (choice !== 'Countercharm') continue;
+        countercharmed.set(index, bard.token);
+        break;
+      }
+    }
+  }
+  if (countercharmed.size > 0) {
+    const first = result;
+    result = resolveSave({
+      ...saveRequest,
+      fixed: {
+        damage: first.damage,
+        saves: first.targets.map((target, index) => {
+          const earlier = target.rerolled ? { first: target.rerolled, rerolledBy: target.rerolledBy ?? 'Indomitable' } : null;
+          const bard = countercharmed.get(index);
+          if (!bard) return { outcome: target.outcome, ...(earlier ?? {}) };
+          const label = bard.id === targetTokens[index].id ? 'Countercharm' : `${bard.name}'s Countercharm`;
+          return {
+            outcome: savingThrow({ ...target.rolledWith, mode: countercharmMode(target.rolledWith.mode) }, hasLuck(targetSheets[index]) ? lucky(rollDie) : rollDie),
+            first: earlier ? earlier.first : target.outcome,
+            rerolledBy: earlier ? `${earlier.rerolledBy}, then ${label}` : label,
+          };
+        }),
+      },
+    });
+    if (!result.ok) return { error: result.reason };
+  }
+  // Bardic Inspiration: a target that failed a save it rolled, holding the die, is asked; the die is added to its total.
+  const inspiredSaves = new Map<number, number>();
+  for (const [index, target] of result.targets.entries()) {
+    if (target.outcome.success || target.outcome.roll === null) continue;
+    const added = await offerInspiration(
+      io,
+      campaignId,
+      map.id,
+      targetTokens[index],
+      `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`
+    );
+    if (added !== null) inspiredSaves.set(index, added);
+  }
+  if (inspiredSaves.size > 0) {
+    const first = result;
+    result = resolveSave({
+      ...saveRequest,
+      fixed: {
+        damage: first.damage,
+        saves: first.targets.map((target, index) => {
+          const added = inspiredSaves.get(index);
+          const kept = { outcome: target.outcome, ...(target.rerolled ? { first: target.rerolled, ...(target.rerolledBy ? { rerolledBy: target.rerolledBy } : {}) } : {}) };
+          if (added === undefined || !target.outcome.roll) return kept;
+          const total = target.outcome.roll.total + added;
+          return { ...kept, outcome: { ...target.outcome, roll: { ...target.outcome.roll, total }, success: total >= target.outcome.dc }, inspired: added };
+        }),
+      },
+    });
+    if (!result.ok) return { error: result.reason };
+  }
+  // Dark One's Own Luck: a Fiend Patron Warlock that failed a save it rolled, with a use left, is asked; 1d10 is added to its total.
+  const ownLuckSaves = new Map<number, number>();
+  for (const [index, target] of result.targets.entries()) {
+    if (target.outcome.success || target.outcome.roll === null || !hasOwnLuckLeft(targetSheets[index])) continue;
+    const choice = await askReaction(io, campaignId, {
+      token: targetTokens[index],
+      text: `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`,
+      options: [DARK_ONES_OWN_LUCK],
+    });
+    if (choice === DARK_ONES_OWN_LUCK) ownLuckSaves.set(index, rollDie(DARK_ONES_OWN_LUCK_SIDES));
+  }
+  if (ownLuckSaves.size > 0) {
+    const first = result;
+    result = resolveSave({
+      ...saveRequest,
+      fixed: {
+        damage: first.damage,
+        saves: first.targets.map((target, index) => {
+          const added = ownLuckSaves.get(index);
+          const kept = {
+            outcome: target.outcome,
+            ...(target.rerolled ? { first: target.rerolled, ...(target.rerolledBy ? { rerolledBy: target.rerolledBy } : {}) } : {}),
+            ...(target.inspired ? { inspired: target.inspired, ...(target.inspiredBy ? { inspiredBy: target.inspiredBy } : {}) } : {}),
+          };
+          if (added === undefined || !target.outcome.roll) return kept;
+          const total = target.outcome.roll.total + added;
+          return { ...kept, outcome: { ...target.outcome, roll: { ...target.outcome.roll, total }, success: total >= target.outcome.dc }, inspired: added, inspiredBy: DARK_ONES_OWN_LUCK };
+        }),
+      },
+    });
+    if (!result.ok) return { error: result.reason };
+  }
+  // Stroke of Luck: a Rogue that still fails a save it rolled, with its use left, is asked; the d20 becomes a 20.
+  const luckySaves = new Set<number>();
+  for (const [index, target] of result.targets.entries()) {
+    if (target.outcome.success || target.outcome.roll === null) continue;
+    const failed = `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`;
+    if (await offerStrokeOfLuck(io, campaignId, targetTokens[index], targetSheets[index], failed)) luckySaves.add(index);
+  }
+  if (luckySaves.size > 0) {
+    const first = result;
+    result = resolveSave({
+      ...saveRequest,
+      fixed: {
+        damage: first.damage,
+        saves: first.targets.map((target, index) => {
+          const kept = {
+            outcome: target.outcome,
+            ...(target.rerolled ? { first: target.rerolled, ...(target.rerolledBy ? { rerolledBy: target.rerolledBy } : {}) } : {}),
+            ...(target.inspired ? { inspired: target.inspired, ...(target.inspiredBy ? { inspiredBy: target.inspiredBy } : {}) } : {}),
+          };
+          if (!luckySaves.has(index) || !target.outcome.roll) return kept;
+          // What was added after the roll stays added.
+          const total = target.outcome.roll.total - target.outcome.roll.natural + 20;
+          return { ...kept, outcome: { ...target.outcome, roll: { ...target.outcome.roll, natural: 20, total }, success: total >= target.outcome.dc }, turned: target.outcome };
+        }),
+      },
+    });
+    if (!result.ok) return { error: result.reason };
+  }
+  // Superior Hunter's Defense: a Hunter that takes damage is asked, and resists one of its types until the turn ends.
+  const defenseLines: string[] = [];
+  const resistedBy = new Map<number, DamageType>();
+  for (const [index, target] of result.targets.entries()) {
+    const hunter = targetTokens[index];
+    if (target.dealt <= 0 || !hasHunterFeature(targetSheets[index], SUPERIOR_DEFENSE)) continue;
+    // A Bard that took Countercharm for itself has used its reaction on this save.
+    const countered = [...countercharmed.values()].some((bard) => bard.id === hunter.id);
+    if (countered || getCombatState(campaignId).reactionsSpent.includes(hunter.id) || !canAct(readConditions(hunter.conditions ?? []))) continue;
+    const choice = await askReaction(io, campaignId, {
+      token: hunter,
+      text: `${hunter.name} takes ${target.dealt} damage from ${action.name}.`,
+      options: superiorDefenseOptions(result.damage.map((line) => line.type), saveRequest.targets[index].defences),
+    });
+    const resisted = superiorDefenseType(choice);
+    if (resisted) resistedBy.set(index, resisted);
+  }
+  if (resistedBy.size > 0) {
+    const first = result;
+    const again = resolveSave({
+      ...saveRequest,
+      targets: saveRequest.targets.map((target, index) =>
+        resistedBy.has(index) ? { ...target, defences: withResistance(target.defences, [resistedBy.get(index)!]) } : target
+      ),
+      fixed: {
+        damage: first.damage,
+        saves: first.targets.map((target) => ({
+          outcome: target.outcome,
+          ...(target.rerolled ? { first: target.rerolled, ...(target.rerolledBy ? { rerolledBy: target.rerolledBy } : {}) } : {}),
+          ...(target.inspired !== undefined ? { inspired: target.inspired, ...(target.inspiredBy ? { inspiredBy: target.inspiredBy } : {}) } : {}),
+          ...(target.turned ? { turned: target.turned } : {}),
+        })),
+      },
+    });
+    if (!again.ok) return { error: again.reason };
+    result = again;
+    for (const [index, type] of resistedBy) defenseLines.push(`${targetTokens[index].name} resists ${type} damage until the turn ends (${SUPERIOR_DEFENSE})`);
+  }
+  return { result, mightLines, defenseLines, rerolled, disciplined, inspiredAgain, countercharmed, ownLuckSaves, luckySaves, resistedBy };
+}
+
+/** Spend what the creatures took in `afterSaveChain`, once the action stands: reactions, uses, Focus Points, Heroic Inspiration. */
+async function spendAfterSave(io: Server, campaignId: string, targetTokens: readonly Token[], chain: AfterSaveChain): Promise<void> {
+  // Each Hunter that took Superior Hunter's Defense spends its reaction and resists until the turn ends.
+  for (const [index, type] of chain.resistedBy) {
+    const hunter = targetTokens[index];
+    const hunt = hunterTurnOf(campaignId);
+    hunt?.resisting.set(hunter.id, [...(hunt.resisting.get(hunter.id) ?? []), type]);
+    await spendReaction(io, campaignId, hunter.id);
+  }
+  for (const index of chain.ownLuckSaves.keys()) await spendSheetUse(campaignId, targetTokens[index], DARK_ONES_OWN_LUCK);
+  for (const index of chain.luckySaves) await spendSheetUse(campaignId, targetTokens[index], 'Stroke of Luck');
+  // A target that rolled again with Indomitable spends the use.
+  for (const [index, target] of chain.result.targets.entries()) {
+    if (target.rerolled && chain.inspiredAgain.has(index)) await setHeroicInspiration(campaignId, targetTokens[index].characterId, false);
+    else if (target.rerolled && chain.rerolled.has(index)) await spendSheetUse(campaignId, targetTokens[index], chain.disciplined.has(index) ? 'Focus Points' : 'Indomitable');
+  }
+  // A Bard that took Countercharm spends its Reaction.
+  for (const bard of chain.countercharmed.values()) await spendReaction(io, campaignId, bard.id);
+}
+
 // ============================================
 // Spell zones (rules/dnd/spellZones.ts): areas a spell leaves on the map, kept in the fight's state, whose save
 // falls on a creature that enters one or starts or ends its turn there.
@@ -3745,7 +4070,7 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
   const spelled = due.map((token) => spellSave(campaignId, token, ability));
   // Cover is counted from the zone's centre, or its caster for an Emanation; the caster's own state does not matter.
   const origin = zone.center ? { cell: zone.center, size: { width: 1, height: 1 } } : standing(caster);
-  const result = resolveSave({
+  const saveRequest: Parameters<typeof resolveSave>[0] = {
     source: { ...combatant(caster, casterSheet), standing: origin, conditions: [] },
     targets: due.map((token, index) => {
       const own = saveBonusOf(token, sheets[index], ability);
@@ -3758,8 +4083,14 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
     }),
     action,
     board: { heights: readTileHeights(map.tileHeights), feetPerSquare: map.feetPerSquare, diagonalRule: map.diagonalRule === 'alternating' ? 'alternating' : 'flat', others: [] },
-  });
-  if (!result.ok) return;
+  };
+  const rolled = resolveSave(saveRequest);
+  if (!rolled.ok) return;
+  // What a failed save lets a creature do (Indomitable, Heroic or Bardic Inspiration, Countercharm…), as for combat.save.
+  const chain = await afterSaveChain(io, campaignId, { map, tokens, saveRequest, result: rolled, targetTokens: due, targetSheets: sheets, auras, action, ability });
+  if ('error' in chain) return;
+  await spendAfterSave(io, campaignId, due, chain);
+  const { result } = chain;
   const endured = await applyDealt(io, campaignId, map.id, result.targets.map((target, index) => ({ token: due[index], sheet: sheets[index], dealt: target.dealt, hp: target.hp })));
   const lines: string[] = [];
   const conditions = spellConditionsOf(spell);
@@ -3787,7 +4118,7 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
       if (was) lines.push(`${token.name} loses concentration on ${was}`, ...(await releaseSpellConditions(io, campaignId, endConcentration(campaignId, token.id))));
     }
   }
-  const summary = [`${why}: ${result.summary}`, ...lines, ...endured].join('; ');
+  const summary = [`${why}: ${result.summary}`, ...chain.defenseLines, ...chain.mightLines, ...lines, ...endured].join('; ');
   await logRoll(io, socket, campaignId, saveBreakdown(result, action), caster.name, summary, hiddenFromPlayers(caster) || due.some(hiddenFromPlayers));
   await resendInitiativeState(io, campaignId);
 }
@@ -6505,7 +6836,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.UNDO — The DM undoes the last combat action the server resolved (an attack, a save, a heal, a fall, a class feature or a Long Rest of creatures; five are kept): the Hit Points, conditions and uses a day (`metadata.dailyUses`) of the map's tokens, the sheets of the characters it touched and the combat state go back to what they were before it. Its roll stays in the dice log. The DM only.
+   * COMBAT.UNDO — The DM undoes the last combat action the server resolved (an attack, a save, a heal, a fall, a class feature or a Long Rest of creatures; five are kept): the Hit Points, conditions and uses a day (`metadata.dailyUses`) of the map's tokens, the sheets of the characters it touched and the combat state go back to what they were before it. Once the turn it was taken on has passed, the order, the round, whose turn it is and that turn's spending stay as they are, and only what the action did to the combat state is taken back: the marks it left (conditions, concentration, Bless and the other spells' marks) and the spell areas (`zones`) it placed go, those it ended come back, and a reaction or Dodge it spent is given back. Its roll stays in the dice log. The DM only.
    */
   socket.on('combat.undo', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6539,7 +6870,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.SAVE — Use an action or spell that calls for a saving throw against one or more tokens on the current map: the server rolls the damage once and a save for each target with its own conditions, cover and the best Aura of Protection it stands in, asks a Fighter that failed whether to roll again with Indomitable (and a Monk with Disciplined Survivor whether to roll again for a Focus Point) and a level 20 Rogue that failed whether to turn the d20 into a 20 with Stroke of Luck, asks a Bard of level 7 or more within 30 feet of a creature that failed a save against an effect applying Charmed or Frightened whether to take Countercharm (a Reaction: the save is rolled again with Advantage), refuses more targets than an action that chooses them allows (a Paladin's Abjure Foes: its Charisma modifier, at least one; a failed Wisdom save leaves the creature Frightened for 1 minute or until it takes damage, and spends a use of Channel Divinity), leaves a condition a stat block's effect gives off a creature that an Aura of Courage (Frightened) or Aura of Devotion (Charmed) keeps immune, applies full, half or no damage to each one's hit points and records the roll in the dice log. A Berserker's `Intimidating Presence` is one of its actions, a Bonus Action against creatures of its choice within 30 feet: a Wisdom save (DC 8 + Strength modifier + Proficiency Bonus) or the Frightened condition, saved against again at the end of each of the creature's turns; it spends its one use, and once that is gone it is listed as `Intimidating Presence (a use of Rage)` and spends a use of Rage. A raging creature with Mindless Rage takes neither the Charmed nor the Frightened condition from a failed save. A failed Strength save of a Barbarian with Indomitable Might uses its Strength score when that meets the DC. Relentless Rage and Retaliation are asked as for `combat.attack`. For an Evoker, `sculpt: { targetIds }` (Sculpt Spells) makes up to 1 + the slot's level of an Evocation spell's other targets succeed and take no damage, `overchannel: true` makes a Wizard spell cast with a slot of level 1–5 deal its maximum damage (later uses before a Long Rest deal the Wizard Necrotic damage), a cantrip saved against deals half damage (Potent Cantrip) and a Wizard Evocation spell adds the Intelligence modifier to its damage roll (Empowered Evocation). Magic Missile is cast here too, with no saving throw: `darts` says how many of its darts strike each of `targetIds`. The DM, or the player who controls the acting token; a player may not target a hidden token. A Land Druid's `Land's Aid` also takes `healId`, the creature in its area that regains Hit Points: the server rolls them after the damage, spends a use of Wild Shape, and answers with `healed`. A Hunter with Superior Hunter's Defense and its reaction unspent that takes damage from it is asked (`combat.prompt`) which of the damage types it resists until the turn ends. A Fiend Patron Warlock that failed, with a use of Dark One's Own Luck left, is asked whether to add 1d10; a target dropped to 0 Hit Points gives Dark One's Blessing's Temporary Hit Points to an enemy Fiend Patron Warlock that did it or stands within 10 feet. A target whose character holds Heroic Inspiration and fails a save it rolled is offered `Heroic Inspiration` in the same prompt as Indomitable: one d20 is rolled again, the new roll stands and the inspiration is expended. The damage of a source with the Boon of Irresistible Offense ignores Resistance to Bludgeoning, Piercing and Slashing. A spell cast from a sheet or from a stat block's Spellcasting can be answered with Counterspell as in `combat.attack` (by a character, or by a stat block that casts it, such as the Mage's Protective Magic): on the caster's failed Constitution save the ack carries `countered: true` and no targets, the action is spent and the slot, or the stat block's use a day, kept. A stat block's action or spell with uses a day is refused once they are gone, and spends one when resolved. Once the action is answered, each creature it damaged that has Hellish Rebuke prepared is asked as in `combat.attack`. A creature Magic Missile is cast at that could cast Shield is asked before the damage is shown (option `Shield (level N slot)`): a yes, or a Shield already up, means the darts deal it no damage. A spell that gives a condition (the table in `rules/dnd/spellConditions.ts`: Hold Person, Sleep, Hideous Laughter, Charm Person, Hypnotic Pattern, Entangle and others) gives it to each creature that fails, unless an aura, Mindless Rage, Nature's Ward or its stat block's Condition Immunities keep it off; it lasts as the spell says: saved against again at the end of each of the creature's turns (one save for all the spell's conditions; Sleep's second failure turns Incapacitated into Unconscious), until the start or end of the caster's next turn, ended by damage (or, for Hideous Laughter and the Dominate spells, a save on damage), and for a concentration spell until the caster's concentration ends. Blindness/Deafness takes `condition` ('Blinded' or 'Deafened'), refused when missing or given for another spell. A spell that adds a creature for each slot level above its own (Hold Person, Charm Person) is refused more targets than the slot allows, and Hold Person, Charm Person, Dominate Person, Animal Friendship and Dominate Beast refuse a stat block of another creature type. The action list's `save` carries `conditions` (or `chooseCondition`) and `targetsPerSlot` for these spells. A spell that leaves an area on the map (rules/dnd/spellZones.ts, listed with `zone`) keeps it in the fight's `zones`, centred on `point` (or round its caster); one with nothing to roll as it appears (Spirit Guardians, Web, Spike Growth…), or cast at an empty square, takes `targetIds: []` and answers with the `zone`; `zone: { spared, damageType }` are Spirit Guardians' spared creatures and Necrotic damage.
+   * COMBAT.SAVE — Use an action or spell that calls for a saving throw against one or more tokens on the current map: the server rolls the damage once and a save for each target with its own conditions, cover and the best Aura of Protection it stands in, asks a Fighter that failed whether to roll again with Indomitable (and a Monk with Disciplined Survivor whether to roll again for a Focus Point) and a level 20 Rogue that failed whether to turn the d20 into a 20 with Stroke of Luck, asks a Bard of level 7 or more within 30 feet of a creature that failed a save against an effect applying Charmed or Frightened whether to take Countercharm (a Reaction: the save is rolled again with Advantage), refuses more targets than an action that chooses them allows (a Paladin's Abjure Foes: its Charisma modifier, at least one; a failed Wisdom save leaves the creature Frightened for 1 minute or until it takes damage, and spends a use of Channel Divinity), leaves a condition a stat block's effect gives off a creature that an Aura of Courage (Frightened) or Aura of Devotion (Charmed) keeps immune, applies full, half or no damage to each one's hit points and records the roll in the dice log. A Berserker's `Intimidating Presence` is one of its actions, a Bonus Action against creatures of its choice within 30 feet: a Wisdom save (DC 8 + Strength modifier + Proficiency Bonus) or the Frightened condition, saved against again at the end of each of the creature's turns; it spends its one use, and once that is gone it is listed as `Intimidating Presence (a use of Rage)` and spends a use of Rage. A raging creature with Mindless Rage takes neither the Charmed nor the Frightened condition from a failed save. A failed Strength save of a Barbarian with Indomitable Might uses its Strength score when that meets the DC. Relentless Rage and Retaliation are asked as for `combat.attack`. For an Evoker, `sculpt: { targetIds }` (Sculpt Spells) makes up to 1 + the slot's level of an Evocation spell's other targets succeed and take no damage, `overchannel: true` makes a Wizard spell cast with a slot of level 1–5 deal its maximum damage (later uses before a Long Rest deal the Wizard Necrotic damage), a cantrip saved against deals half damage (Potent Cantrip) and a Wizard Evocation spell adds the Intelligence modifier to its damage roll (Empowered Evocation). Magic Missile is cast here too, with no saving throw: `darts` says how many of its darts strike each of `targetIds`. The DM, or the player who controls the acting token; a player may not target a hidden token. A Land Druid's `Land's Aid` also takes `healId`, the creature in its area that regains Hit Points: the server rolls them after the damage, spends a use of Wild Shape, and answers with `healed`. A Hunter with Superior Hunter's Defense and its reaction unspent that takes damage from it is asked (`combat.prompt`) which of the damage types it resists until the turn ends. A Fiend Patron Warlock that failed, with a use of Dark One's Own Luck left, is asked whether to add 1d10; a target dropped to 0 Hit Points gives Dark One's Blessing's Temporary Hit Points to an enemy Fiend Patron Warlock that did it or stands within 10 feet. A target whose character holds Heroic Inspiration and fails a save it rolled is offered `Heroic Inspiration` in the same prompt as Indomitable: one d20 is rolled again, the new roll stands and the inspiration is expended. The damage of a source with the Boon of Irresistible Offense ignores Resistance to Bludgeoning, Piercing and Slashing. A spell cast from a sheet or from a stat block's Spellcasting can be answered with Counterspell as in `combat.attack` (by a character, or by a stat block that casts it, such as the Mage's Protective Magic): on the caster's failed Constitution save the ack carries `countered: true` and no targets, the action is spent and the slot, or the stat block's use a day, kept. A stat block's action or spell with uses a day is refused once they are gone, and spends one when resolved. Once the action is answered, each creature it damaged that has Hellish Rebuke prepared is asked as in `combat.attack`. A creature Magic Missile is cast at that could cast Shield is asked before the damage is shown (option `Shield (level N slot)`): a yes, or a Shield already up, means the darts deal it no damage. A spell that gives a condition (the table in `rules/dnd/spellConditions.ts`: Hold Person, Sleep, Hideous Laughter, Charm Person, Hypnotic Pattern, Entangle and others) gives it to each creature that fails, unless an aura, Mindless Rage, Nature's Ward or its stat block's Condition Immunities keep it off; it lasts as the spell says: saved against again at the end of each of the creature's turns (one save for all the spell's conditions; Sleep's second failure turns Incapacitated into Unconscious), until the start or end of the caster's next turn, ended by damage (or, for Hideous Laughter and the Dominate spells, a save on damage), and for a concentration spell until the caster's concentration ends. Blindness/Deafness takes `condition` ('Blinded' or 'Deafened'), refused when missing or given for another spell. A spell that adds a creature for each slot level above its own (Hold Person, Charm Person) is refused more targets than the slot allows, and Hold Person, Charm Person, Dominate Person, Animal Friendship and Dominate Beast refuse a stat block of another creature type. The action list's `save` carries `conditions` (or `chooseCondition`) and `targetsPerSlot` for these spells. A spell that leaves an area on the map (rules/dnd/spellZones.ts, listed with `zone`) keeps it in the fight's `zones`, centred on `point` (or round its caster); one with nothing to roll as it appears (Spirit Guardians, Web, Spike Growth…), or cast at an empty square, takes `targetIds: []` and answers with the `zone`; `zone: { spared, damageType }` are Spirit Guardians' spared creatures and Necrotic damage. A zone's own saves (a creature entering it, or starting or ending its turn there) offer what a failed save here offers, in the same prompts: Indomitable Might, Indomitable, Disciplined Survivor, Heroic Inspiration, Countercharm, Bardic Inspiration, Dark One's Own Luck, Stroke of Luck and Superior Hunter's Defense.
    */
   socket.on('combat.save', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6771,262 +7102,10 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           result = again;
         }
       }
-      // Indomitable Might: a Barbarian's failed Strength save uses its Strength score when that is higher than the total.
-      const mightLines: string[] = [];
-      if (ability === 'str') {
-        const raised = new Map<number, number>();
-        for (const [index, target] of result.targets.entries()) {
-          if (target.outcome.success || target.outcome.roll === null) continue;
-          const total = indomitableMight(targetSheets[index], target.outcome.roll.total);
-          if (total !== null && total >= target.outcome.dc) raised.set(index, total);
-        }
-        if (raised.size > 0) {
-          const first = result;
-          result = resolveSave({
-            ...saveRequest,
-            fixed: {
-              damage: first.damage,
-              saves: first.targets.map((target, index) => {
-                const total = raised.get(index);
-                if (total === undefined || !target.outcome.roll) return { outcome: target.outcome };
-                mightLines.push(`${targetTokens[index].name} uses its Strength score, ${total} (Indomitable Might, rolled ${target.outcome.roll.total})`);
-                return { outcome: { ...target.outcome, roll: { ...target.outcome.roll, total }, success: true } };
-              }),
-            },
-          });
-          if (!result.ok) return refuseRequest(socket, ack, result.reason);
-        }
-      }
-      // Indomitable: a Fighter that failed a save it rolled is asked, and may roll it again with its Fighter level added.
-      // Disciplined Survivor: a Monk that failed is asked the same way; a Focus Point rolls the save again as it was.
-      const rerolled = new Set<number>();
-      const disciplined = new Set<number>();
-      const inspiredAgain = new Set<number>();
-      for (const [index, target] of result.targets.entries()) {
-        const bonus = indomitableBonus(targetSheets[index]);
-        const own = targetSheets[index];
-        const focusLeft = own ? resourcesOf(own).find((entry) => entry.name === 'Focus Points') : undefined;
-        const survivor = own !== null && hasFeature(readFeatures(own), 'Disciplined Survivor') && focusLeft !== undefined && focusLeft.used < focusLeft.max;
-        const heroic = targetTokens[index].characterId !== undefined && targetTokens[index].characterId !== null && hasHeroicInspiration(own);
-        if (target.outcome.success || target.outcome.roll === null || (bonus === null && !survivor && !heroic)) continue;
-        const choice = await askReaction(io, campaignId, {
-          token: targetTokens[index],
-          text: `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`,
-          options: [...(bonus !== null ? ['Indomitable'] : []), ...(survivor ? ['Disciplined Survivor'] : []), ...(heroic ? [HEROIC_INSPIRATION] : [])],
-        });
-        // Heroic Inspiration: one d20 of the save is rolled again, and the new roll stands.
-        if (choice === HEROIC_INSPIRATION) {
-          rerolled.add(index);
-          inspiredAgain.add(index);
-        }
-        if (choice === 'Indomitable') rerolled.add(index);
-        if (choice === 'Disciplined Survivor') {
-          rerolled.add(index);
-          disciplined.add(index);
-        }
-      }
-      if (rerolled.size > 0) {
-        const first = result;
-        result = resolveSave({
-          ...saveRequest,
-          fixed: {
-            damage: first.damage,
-            saves: first.targets.map((target, index) => {
-              if (!rerolled.has(index)) return { outcome: target.outcome };
-              if (inspiredAgain.has(index)) {
-                return { outcome: rerolledSave(target.outcome, hasLuck(targetSheets[index]) ? lucky(rollDie) : rollDie), first: target.outcome, rerolledBy: HEROIC_INSPIRATION };
-              }
-              const input = disciplined.has(index)
-                ? target.rolledWith
-                : { ...target.rolledWith, bonus: target.rolledWith.bonus + indomitableBonus(targetSheets[index])! };
-              return {
-                outcome: savingThrow(input, hasLuck(targetSheets[index]) ? lucky(rollDie) : rollDie),
-                first: target.outcome,
-                ...(disciplined.has(index) ? { rerolledBy: 'Disciplined Survivor' } : {}),
-              };
-            }),
-          },
-        });
-        if (!result.ok) return refuseRequest(socket, ack, result.reason);
-      }
-      // Countercharm: when a save against an effect that applies Charmed or Frightened fails, a Bard within 30 feet of
-      // the creature (or the creature itself) is asked; its Reaction has the save rolled again, with Advantage.
-      const countercharmed = new Map<number, Token>();
-      if (charmsOrFrightens(action)) {
-        for (const [index, target] of result.targets.entries()) {
-          if (target.outcome.success || target.outcome.roll === null) continue;
-          // An aura, or a raging Berserker's Mindless Rage, that keeps every condition of the effect off the creature
-          // leaves Countercharm nothing to change.
-          const raging = isRaging(campaignId, targetTokens[index].id);
-          const immune = {
-            ...Object.fromEntries(MINDLESS_RAGE_CONDITIONS.filter((condition) => mindlessRageBlocks(targetSheets[index], raging, condition)).map((condition) => [condition.toLowerCase(), 'Mindless Rage'])),
-            ...auras[index].immune,
-          };
-          if (countercharmIdle(action, target.dealt > 0, immune)) continue;
-          const bards = (await bardsNear(campaignId, map, tokens, targetTokens[index], COUNTERCHARM_FEET, false)).filter(
-            (bard) => ![...countercharmed.values()].some((used) => used.id === bard.token.id)
-          );
-          for (const bard of bards) {
-            const choice = await askReaction(io, campaignId, {
-              token: bard.token,
-              text: `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`,
-              options: ['Countercharm'],
-            });
-            if (choice !== 'Countercharm') continue;
-            countercharmed.set(index, bard.token);
-            break;
-          }
-        }
-      }
-      if (countercharmed.size > 0) {
-        const first = result;
-        result = resolveSave({
-          ...saveRequest,
-          fixed: {
-            damage: first.damage,
-            saves: first.targets.map((target, index) => {
-              const earlier = target.rerolled ? { first: target.rerolled, rerolledBy: target.rerolledBy ?? 'Indomitable' } : null;
-              const bard = countercharmed.get(index);
-              if (!bard) return { outcome: target.outcome, ...(earlier ?? {}) };
-              const label = bard.id === targetTokens[index].id ? 'Countercharm' : `${bard.name}'s Countercharm`;
-              return {
-                outcome: savingThrow({ ...target.rolledWith, mode: countercharmMode(target.rolledWith.mode) }, hasLuck(targetSheets[index]) ? lucky(rollDie) : rollDie),
-                first: earlier ? earlier.first : target.outcome,
-                rerolledBy: earlier ? `${earlier.rerolledBy}, then ${label}` : label,
-              };
-            }),
-          },
-        });
-        if (!result.ok) return refuseRequest(socket, ack, result.reason);
-      }
-      // Bardic Inspiration: a target that failed a save it rolled, holding the die, is asked; the die is added to its total.
-      const inspiredSaves = new Map<number, number>();
-      for (const [index, target] of result.targets.entries()) {
-        if (target.outcome.success || target.outcome.roll === null) continue;
-        const added = await offerInspiration(
-          io,
-          campaignId,
-          map.id,
-          targetTokens[index],
-          `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`
-        );
-        if (added !== null) inspiredSaves.set(index, added);
-      }
-      if (inspiredSaves.size > 0) {
-        const first = result;
-        result = resolveSave({
-          ...saveRequest,
-          fixed: {
-            damage: first.damage,
-            saves: first.targets.map((target, index) => {
-              const added = inspiredSaves.get(index);
-              const kept = { outcome: target.outcome, ...(target.rerolled ? { first: target.rerolled, ...(target.rerolledBy ? { rerolledBy: target.rerolledBy } : {}) } : {}) };
-              if (added === undefined || !target.outcome.roll) return kept;
-              const total = target.outcome.roll.total + added;
-              return { ...kept, outcome: { ...target.outcome, roll: { ...target.outcome.roll, total }, success: total >= target.outcome.dc }, inspired: added };
-            }),
-          },
-        });
-        if (!result.ok) return refuseRequest(socket, ack, result.reason);
-      }
-      // Dark One's Own Luck: a Fiend Patron Warlock that failed a save it rolled, with a use left, is asked; 1d10 is added to its total.
-      const ownLuckSaves = new Map<number, number>();
-      for (const [index, target] of result.targets.entries()) {
-        if (target.outcome.success || target.outcome.roll === null || !hasOwnLuckLeft(targetSheets[index])) continue;
-        const choice = await askReaction(io, campaignId, {
-          token: targetTokens[index],
-          text: `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`,
-          options: [DARK_ONES_OWN_LUCK],
-        });
-        if (choice === DARK_ONES_OWN_LUCK) ownLuckSaves.set(index, rollDie(DARK_ONES_OWN_LUCK_SIDES));
-      }
-      if (ownLuckSaves.size > 0) {
-        const first = result;
-        result = resolveSave({
-          ...saveRequest,
-          fixed: {
-            damage: first.damage,
-            saves: first.targets.map((target, index) => {
-              const added = ownLuckSaves.get(index);
-              const kept = {
-                outcome: target.outcome,
-                ...(target.rerolled ? { first: target.rerolled, ...(target.rerolledBy ? { rerolledBy: target.rerolledBy } : {}) } : {}),
-                ...(target.inspired ? { inspired: target.inspired, ...(target.inspiredBy ? { inspiredBy: target.inspiredBy } : {}) } : {}),
-              };
-              if (added === undefined || !target.outcome.roll) return kept;
-              const total = target.outcome.roll.total + added;
-              return { ...kept, outcome: { ...target.outcome, roll: { ...target.outcome.roll, total }, success: total >= target.outcome.dc }, inspired: added, inspiredBy: DARK_ONES_OWN_LUCK };
-            }),
-          },
-        });
-        if (!result.ok) return refuseRequest(socket, ack, result.reason);
-      }
-      // Stroke of Luck: a Rogue that still fails a save it rolled, with its use left, is asked; the d20 becomes a 20.
-      const luckySaves = new Set<number>();
-      for (const [index, target] of result.targets.entries()) {
-        if (target.outcome.success || target.outcome.roll === null) continue;
-        const failed = `${targetTokens[index].name} fails the ${ABILITY_FULL[ability]} save against ${action.name} (${target.outcome.roll.total} vs DC ${result.dc}).`;
-        if (await offerStrokeOfLuck(io, campaignId, targetTokens[index], targetSheets[index], failed)) luckySaves.add(index);
-      }
-      if (luckySaves.size > 0) {
-        const first = result;
-        result = resolveSave({
-          ...saveRequest,
-          fixed: {
-            damage: first.damage,
-            saves: first.targets.map((target, index) => {
-              const kept = {
-                outcome: target.outcome,
-                ...(target.rerolled ? { first: target.rerolled, ...(target.rerolledBy ? { rerolledBy: target.rerolledBy } : {}) } : {}),
-                ...(target.inspired ? { inspired: target.inspired, ...(target.inspiredBy ? { inspiredBy: target.inspiredBy } : {}) } : {}),
-              };
-              if (!luckySaves.has(index) || !target.outcome.roll) return kept;
-              // What was added after the roll stays added.
-              const total = target.outcome.roll.total - target.outcome.roll.natural + 20;
-              return { ...kept, outcome: { ...target.outcome, roll: { ...target.outcome.roll, natural: 20, total }, success: total >= target.outcome.dc }, turned: target.outcome };
-            }),
-          },
-        });
-        if (!result.ok) return refuseRequest(socket, ack, result.reason);
-      }
-      // Superior Hunter's Defense: a Hunter that takes damage is asked, and resists one of its types until the turn ends.
-      const defenseLines: string[] = [];
-      const resistedBy = new Map<number, DamageType>();
-      for (const [index, target] of result.targets.entries()) {
-        const hunter = targetTokens[index];
-        if (target.dealt <= 0 || !hasHunterFeature(targetSheets[index], SUPERIOR_DEFENSE)) continue;
-        // A Bard that took Countercharm for itself has used its reaction on this save.
-        const countered = [...countercharmed.values()].some((bard) => bard.id === hunter.id);
-        if (countered || getCombatState(campaignId).reactionsSpent.includes(hunter.id) || !canAct(readConditions(hunter.conditions ?? []))) continue;
-        const choice = await askReaction(io, campaignId, {
-          token: hunter,
-          text: `${hunter.name} takes ${target.dealt} damage from ${action.name}.`,
-          options: superiorDefenseOptions(result.damage.map((line) => line.type), saveRequest.targets[index].defences),
-        });
-        const resisted = superiorDefenseType(choice);
-        if (resisted) resistedBy.set(index, resisted);
-      }
-      if (resistedBy.size > 0) {
-        const first = result;
-        const again = resolveSave({
-          ...saveRequest,
-          targets: saveRequest.targets.map((target, index) =>
-            resistedBy.has(index) ? { ...target, defences: withResistance(target.defences, [resistedBy.get(index)!]) } : target
-          ),
-          fixed: {
-            damage: first.damage,
-            saves: first.targets.map((target) => ({
-              outcome: target.outcome,
-              ...(target.rerolled ? { first: target.rerolled, ...(target.rerolledBy ? { rerolledBy: target.rerolledBy } : {}) } : {}),
-              ...(target.inspired !== undefined ? { inspired: target.inspired, ...(target.inspiredBy ? { inspiredBy: target.inspiredBy } : {}) } : {}),
-              ...(target.turned ? { turned: target.turned } : {}),
-            })),
-          },
-        });
-        if (!again.ok) return refuseRequest(socket, ack, again.reason);
-        result = again;
-        for (const [index, type] of resistedBy) defenseLines.push(`${targetTokens[index].name} resists ${type} damage until the turn ends (${SUPERIOR_DEFENSE})`);
-      }
+      const chain = await afterSaveChain(io, campaignId, { map, tokens, saveRequest, result, targetTokens, targetSheets, auras, action, ability });
+      if ('error' in chain) return refuseRequest(socket, ack, chain.error);
+      result = chain.result;
+      const { mightLines, defenseLines } = chain;
       const undo = await prepareUndo(campaignId, map.id, [sourceToken.characterId, ...targetTokens.map((t) => t.characterId), ...(healed ? [healed.characterId] : [])]);
       if (cast.slotLevel !== null && !(await spendSlot(campaignId, socket.userId, sourceToken.characterId!, cast.slotLevel))) {
         return refuseRequest(socket, ack, `No level ${cast.slotLevel} spell slot left to cast ${action.name}`);
@@ -7037,16 +7116,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (listed.freeCast && !(await spendSheetUse(campaignId, sourceToken, listed.freeCast.resource as ResourceName))) {
         return refuseRequest(socket, ack, `No use of ${listed.name} left until a Long Rest`);
       }
-      // The cast stands: each Hunter that took Superior Hunter's Defense spends its reaction and resists until the turn ends.
-      for (const [index, type] of resistedBy) {
-        const hunter = targetTokens[index];
-        const hunt = hunterTurnOf(campaignId);
-        hunt?.resisting.set(hunter.id, [...(hunt.resisting.get(hunter.id) ?? []), type]);
-        await spendReaction(io, campaignId, hunter.id);
-      }
-      for (const index of ownLuckSaves.keys()) await spendSheetUse(campaignId, targetTokens[index], DARK_ONES_OWN_LUCK);
-      // Stroke of Luck, spent once the undo is kept, so that undoing the save gives it back.
-      for (const index of luckySaves) await spendSheetUse(campaignId, targetTokens[index], 'Stroke of Luck');
+      // The cast stands: what the targets took after their saves is spent, once the undo is kept, so that undoing the save gives it back.
+      await spendAfterSave(io, campaignId, targetTokens, chain);
 
       spendRecharge(campaignId, sourceId, action);
       if (action.channel) await spendSheetUse(campaignId, sourceToken, action.channel);
@@ -7054,13 +7125,6 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       // Forcing a saving throw on its own turn keeps a Barbarian's Rage going.
       if (isRaging(campaignId, sourceId) && getCombatState(campaignId).currentTokenId === sourceId) keepRaging(campaignId, sourceId);
       if (meta || empowered) await spendSheetUse(campaignId, sourceToken, 'Sorcery Points', (meta?.cost ?? 0) + (empowered ? 1 : 0));
-      // A target that rolled again with Indomitable spends the use.
-      for (const [index, target] of result.targets.entries()) {
-        if (target.rerolled && inspiredAgain.has(index)) await setHeroicInspiration(campaignId, targetTokens[index].characterId, false);
-        else if (target.rerolled && rerolled.has(index)) await spendSheetUse(campaignId, targetTokens[index], disciplined.has(index) ? 'Focus Points' : 'Indomitable');
-      }
-      // A Bard that took Countercharm spends its Reaction.
-      for (const bard of countercharmed.values()) await spendReaction(io, campaignId, bard.id);
       const concentrating = action.spell ? findSpell(action.name) : null;
       // A new concentration ends the old, and the conditions its spell gave.
       const released = concentrating?.concentration ? await releaseSpellConditions(io, campaignId, startConcentration(campaignId, sourceId, concentrating.name)) : [];
