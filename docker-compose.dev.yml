@@ -12,7 +12,7 @@
 
 services:
   database:
-    image: postgres:15-alpine
+    image: postgres:18-alpine
     container_name: cozyvtt-database
     restart: unless-stopped
     environment:
@@ -22,12 +22,30 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres18_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-cozyvtt}"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # Copies a PostgreSQL 15 database from before PostgreSQL 18 into 18, once;
+  # see database-upgrade in docker-compose.yml.
+  database-upgrade:
+    image: postgres:15-alpine
+    container_name: cozyvtt-database-upgrade
+    restart: "no"
+    entrypoint: ["/bin/sh", "/opt/cozyvtt/upgrade-from-15.sh"]
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME}
+      POSTGRES_USER: ${DATABASE_USER}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/upgrade-from-15.sh:/opt/cozyvtt/upgrade-from-15.sh:ro
+    depends_on:
+      database:
+        condition: service_healthy
 
   backend:
     build:
@@ -38,6 +56,8 @@ services:
     depends_on:
       database:
         condition: service_healthy
+      database-upgrade:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgresql://${DATABASE_USER}:${DATABASE_PASSWORD}@database:5432/${DATABASE_NAME}
       # Development whatever .env says: .env.example sets production, for the
@@ -102,5 +122,8 @@ services:
     command: npm run dev
 
 volumes:
+  postgres18_data:
+    driver: local
+  # PostgreSQL 15 data from before PostgreSQL 18, read only by database-upgrade.
   postgres_data:
     driver: local

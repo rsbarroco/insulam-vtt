@@ -39,7 +39,7 @@ x-logging: &logging
 
 services:
   database:
-    image: postgres:15-alpine
+    image: postgres:18-alpine
     container_name: cozyvtt-database
     logging: *logging
     restart: unless-stopped
@@ -61,8 +61,11 @@ services:
       POSTGRES_DB: ${DATABASE_NAME:-cozyvtt}
       POSTGRES_USER: ${DATABASE_USER:-cozyvtt}
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    # PostgreSQL 18 keeps its data in /var/lib/postgresql/18/docker, inside
+    # this volume. Versions before it used postgres_data, which
+    # database-upgrade below copies from once.
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres18_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-cozyvtt}"]
       interval: 10s
@@ -71,6 +74,43 @@ services:
     # Database is NOT exposed externally — only reachable from within the internal network
     expose:
       - "5432"
+    networks:
+      - internal
+
+  # Runs once at each start, before the backend, and exits. On an instance
+  # that ran PostgreSQL 15 it copies that database into PostgreSQL 18 the
+  # first time, and leaves the old postgres_data volume as it was; afterwards,
+  # and on a new install, it finds nothing to do. database/upgrade-from-15.sh
+  # says how. If the copy fails, the backend does not start, and
+  # `docker compose logs database-upgrade` says why.
+  database-upgrade:
+    image: postgres:15-alpine
+    container_name: cozyvtt-database-upgrade
+    logging: *logging
+    restart: "no"
+    entrypoint: ["/bin/sh", "/opt/cozyvtt/upgrade-from-15.sh"]
+    security_opt:
+      - no-new-privileges:true
+    # What the script uses as root: reading the old data folder, handing its
+    # socket folder to postgres, and switching to postgres to start the old
+    # server on it.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+      - SETUID
+      - SETGID
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:-cozyvtt}
+      POSTGRES_USER: ${DATABASE_USER:-cozyvtt}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/upgrade-from-15.sh:/opt/cozyvtt/upgrade-from-15.sh:ro
+    depends_on:
+      database:
+        condition: service_healthy
     networks:
       - internal
 
@@ -114,6 +154,8 @@ services:
     depends_on:
       database:
         condition: service_healthy
+      database-upgrade:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgresql://${DATABASE_USER:-cozyvtt}:${DATABASE_PASSWORD}@database:5432/${DATABASE_NAME:-cozyvtt}
       NODE_ENV: production
@@ -319,6 +361,10 @@ services:
           memory: 64M
 
 volumes:
+  postgres18_data:
+    driver: local
+  # The PostgreSQL 15 data of versions before PostgreSQL 18. Only
+  # database-upgrade reads it; it stays until you remove it.
   postgres_data:
     driver: local
   # nginx's request and response scratch files; Compose makes it on the

@@ -101,23 +101,15 @@ _Nothing at present._
   once into an offscreen canvas invalidated on reveal, as the lighting mask
   already is, at one pixel per cell scaled with smoothing off.
 
-- **Move the database to a current PostgreSQL major.** The stack runs
-  `postgres:15`, chosen at 1.0.0 and supported upstream until November 2027.
-  Nothing in the app needs a newer server, and the client tools in the backend
-  image are pinned to the nearest major this Alpine packages so backups stay
-  restorable. What makes the move its own piece of work is the upgrade path: a
-  data directory is specific to its major, so a newer image refuses to start on
-  an existing volume and `docker compose up -d --build` would leave every
-  self-hoster down until they dumped and reloaded by hand. The move needs a
-  one-shot step at container start that notices a 15 data directory, dumps it,
-  initialises the new cluster, loads the dump, and deletes nothing until the new
-  cluster verifies, rehearsed on a seeded instance the way 1.5.0 was. Prisma's
-  supported server range has to be checked for the target major first.
-  The same release is the time to make the database container's filesystem
-  read-only, as the backend's, the frontend's and the proxy's are, once the
-  new image's first start and the dump-and-reload step are proven to write
-  nowhere but the data volume and `/var/run/postgresql`.
-  **Do** before 15 leaves support; **revisit** sooner if a feature needs it.
+- **Make the database container's filesystem read-only,** as the backend's,
+  the frontend's and the proxy's are, once the PostgreSQL 18 image's first
+  start and the `database-upgrade` step are proven to write nowhere but the
+  data volume and `/var/run/postgresql`. **Revisit** with the next database
+  change.
+- **Drop the `database-upgrade` service and the old `postgres_data` volume**
+  once no supported install can still be on PostgreSQL 15, at the earliest a
+  release after November 2027, when 15 leaves upstream support. Until then
+  it costs one short-lived container per start.
 
 - **Move the remaining libraries to their current major versions.** 1.5.2
   updated every package within its current major version, moved to ESLint 10,
