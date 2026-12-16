@@ -242,7 +242,15 @@ describe('the PostgreSQL client the backend image installs', () => {
   const clientFiles = ['backend/Dockerfile', 'backend/Dockerfile.prod'];
   const serverFiles = ['docker-compose.yml', 'docker-compose.dev.yml', '.github/workflows/ci.yml'];
   const clients = clientFiles.flatMap((f) => majors(f, /postgresql(\d+)-client/g));
-  const servers = serverFiles.flatMap((f) => majors(f, /image:\s*postgres:(\d+)-alpine/g));
+  // database-upgrade runs the old major on purpose, to read a volume from
+  // before the current one; it is checked on its own below.
+  const withoutUpgrade = (rel: string) => instructions(rel).join('\n').replace(/^ {2}database-upgrade:\n(?: {4}.*\n|\n)*/m, '');
+  const serverMajors = (rel: string) => {
+    const found = [...withoutUpgrade(rel).matchAll(/image:\s*postgres:(\d+)-alpine/g)].map((m) => Number(m[1]));
+    if (found.length === 0) throw new Error(`${rel} no longer names a postgres image; update the pattern with the file`);
+    return found;
+  };
+  const servers = serverFiles.flatMap(serverMajors);
 
   it('is one major, in every Dockerfile stage', () => {
     expect(new Set(clients).size).toBe(1);
@@ -280,6 +288,17 @@ describe('the PostgreSQL client the backend image installs', () => {
 
   it('is not older than the server image, or pg_dump refuses to dump it', () => {
     expect(clients[0]).toBeGreaterThanOrEqual(servers[0]);
+  });
+
+  it('is newer than the major database-upgrade reads, in both compose files', () => {
+    const upgradeFrom = ['docker-compose.yml', 'docker-compose.dev.yml'].map((f) => {
+      const block = /^ {2}database-upgrade:\n(?: {4}.*\n|\n)*/m.exec(instructions(f).join('\n'));
+      const m = block && /image:\s*postgres:(\d+)-alpine/.exec(block[0]);
+      if (!m) throw new Error(`${f} no longer has a database-upgrade service with a postgres image; update this test with the file`);
+      return Number(m[1]);
+    });
+    expect(new Set(upgradeFrom).size).toBe(1);
+    expect(upgradeFrom[0]).toBeLessThan(servers[0]);
   });
 });
 
