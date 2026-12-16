@@ -136,11 +136,11 @@ describe('the Docker log of every container', () => {
     return anchorAt === -1 ? [] : block(anchorAt, lines[anchorAt].length - lines[anchorAt].trimStart().length);
   }
 
-  it('finds the four services', () => {
-    expect([...services.keys()].sort()).toEqual(['backend', 'database', 'frontend', 'nginx']);
+  it('finds the five services', () => {
+    expect([...services.keys()].sort()).toEqual(['backend', 'database', 'database-upgrade', 'frontend', 'nginx']);
   });
 
-  it.each(['backend', 'database', 'frontend', 'nginx'])('%s keeps its log to a few files of 10 MB', (name) => {
+  it.each(['backend', 'database', 'database-upgrade', 'frontend', 'nginx'])('%s keeps its log to a few files of 10 MB', (name) => {
     const logging = loggingOf(services.get(name) ?? []).map((l) => l.trim());
     expect(logging).toContain('driver: json-file');
     expect(logging).toContain('max-size: "10m"');

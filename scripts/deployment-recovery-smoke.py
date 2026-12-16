@@ -24,14 +24,14 @@ def project(directory, suffix):
     (data / 'uploads').mkdir(parents=True)
     env = directory / 'settings.env'
     env.write_text('# Synthetic drill; no secrets.\n')
-    image = 'postgres:15-alpine'
+    image = 'postgres:18-alpine'
     sleeper = {'image': image, 'entrypoint': ['sleep', '3600'], 'networks': ['isolated']}
     config = {
         'name': 'vtt-drill-' + suffix,
         'services': {
             'database': {'image': image, 'environment': {'POSTGRES_DB': 'vtt_test', 'POSTGRES_USER': 'postgres',
                                                        'POSTGRES_HOST_AUTH_METHOD': 'trust'},
-                         'tmpfs': ['/var/lib/postgresql/data'], 'networks': ['isolated'],
+                         'tmpfs': ['/var/lib/postgresql'], 'networks': ['isolated'],
                          'healthcheck': {'test': ['CMD', 'pg_isready', '-U', 'postgres', '-d', 'vtt_test'],
                                          'interval': '1s', 'timeout': '3s', 'retries': 30}},
             'backend': dict(sleeper, volumes=[

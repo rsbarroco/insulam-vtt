@@ -101,10 +101,12 @@ docker compose up -d --build
 ```
 
 This starts four containers on an isolated internal network:
-- `cozyvtt-database` — PostgreSQL 15 (internal only, not exposed to host)
+- `cozyvtt-database` — PostgreSQL 18 (internal only, not exposed to host)
 - `cozyvtt-backend` — Express API on internal port 4000
 - `cozyvtt-frontend` — React SPA served by Nginx on internal port 80
 - `cozyvtt-nginx` — Reverse proxy, the only container with public ports (80 and 443)
+
+A fifth, `cozyvtt-database-upgrade`, runs once at each start and stops. On an install that ran PostgreSQL 15 (CozyVTT 1.5.4 and earlier) it copies that database into PostgreSQL 18 the first time; afterwards, and on a new install, it finds nothing to do. `docker compose ps -a` lists it as `Exited (0)`, which is how it should look. See [Upgrading to PostgreSQL 18](#upgrading-to-postgresql-18).
 
 Every container runs with Docker's `no-new-privileges` option, so no program in it can gain privileges, and with only the few Linux capabilities (the separate powers root normally holds) that its start-up needs, such as giving a folder to the right owner or switching to an unprivileged user. The frontend container's files are read-only: it only serves the built app, and nginx keeps its scratch files in memory. So are the proxy's (`cozyvtt-nginx`): it writes its settings, rendered from `nginx/nginx.conf` as it starts, to memory, and keeps large uploads and downloads as they pass on a volume of its own, `nginx_temp`, which Compose creates on the first start and which needs no backup. The backend's files are read-only as well, apart from `backend/uploads`, `backend/backups` and `backend/logs` and its `/tmp`, where a backup or a restore keeps its working copy of the database: a volume of its own, `backend_tmp`, created on the first start like `nginx_temp`, with nothing in it to back up. The backend starts as root only long enough to give its mounted folders the right owner, then runs as an unprivileged user, `appuser`. Commands you run inside the backend container take `-u appuser`, as every one in this guide does: root in that container cannot write the backend's files.
 
@@ -784,9 +786,9 @@ node --version
 
 If it worked, this prints `v26` followed by the rest of the version number, for example `v26.11.1`.
 
-### 2. Install PostgreSQL 15
+### 2. Install PostgreSQL 18
 
-Ubuntu's own package archive carries a single PostgreSQL version per release (14 on Ubuntu 22.04), so `postgresql-15` comes from the PostgreSQL project's package repository. Add it first:
+Ubuntu's own package archive carries a single PostgreSQL version per release (14 on Ubuntu 22.04), so `postgresql-18` comes from the PostgreSQL project's package repository. Add it first:
 
 ```bash
 sudo apt-get install -y curl ca-certificates
@@ -800,7 +802,7 @@ sudo apt-get update
 The `apt-get update` output should include lines starting `Get:` or `Hit:` for `https://apt.postgresql.org/pub/repos/apt`. Then install PostgreSQL and create the database:
 
 ```bash
-sudo apt-get install -y postgresql-15
+sudo apt-get install -y postgresql-18
 sudo -u postgres createuser cozyvtt
 sudo -u postgres createdb -O cozyvtt cozyvtt
 sudo -u postgres psql -c "ALTER USER cozyvtt WITH PASSWORD 'your-db-password';"
@@ -1018,7 +1020,7 @@ curl -sI https://your-domain.com/ | grep -i -e content-security -e permissions-p
 
 It should print three lines. These lines are a copy of `frontend/security-headers.conf`, so after an upgrade compare them with that file.
 
-**Backups need PostgreSQL's command-line tools.** The Admin Dashboard's **Create Backup** and restore run `pg_dump` and `psql` on the machine the backend runs on. The `postgresql-15` package from step 2 brings them; `pg_dump --version` should print 15 or higher. If it says command not found, install `postgresql-client-15` from the same repository.
+**Backups need PostgreSQL's command-line tools.** The Admin Dashboard's **Create Backup** and restore run `pg_dump` and `psql` on the machine the backend runs on. The `postgresql-18` package from step 2 brings them; `pg_dump --version` should print the same major as your server or a higher one. If it says command not found, install `postgresql-client-18` from the same repository.
 
 ---
 
@@ -1739,6 +1741,39 @@ docker compose logs backend | grep -i migrat
 Database migrations run automatically via `prisma migrate deploy` on every startup. Downtime is typically under 30 seconds while containers restart.
 
 > **Back up before you upgrade.** See [Database Backups](#database-backups): one command, `./backend/scripts/backup.sh`, and back up `backend/uploads/` alongside it.
+
+### Upgrading to PostgreSQL 18
+
+CozyVTT 1.5.4 and earlier ran PostgreSQL 15. Later versions run PostgreSQL 18, and a database folder from one major version does not open in another, so the first start after the upgrade copies your database across. With Docker this needs nothing from you beyond the usual backup: `docker compose up -d --build` starts the new database on a new volume, `postgres18_data`, and the one-shot `database-upgrade` container starts PostgreSQL 15 on your old volume, `postgres_data`, with no network, dumps it and loads the dump into PostgreSQL 18 in one transaction, checking that every table has the same number of rows. The backend starts only once that has succeeded. Expect the first start to take a little longer, roughly the time a backup takes.
+
+Check that it worked:
+
+```bash
+docker compose logs database-upgrade
+```
+
+The last line should say `copied N tables into PostgreSQL 18, every one with the same number of rows`. On every later start it says `nothing to copy` instead.
+
+**If the copy fails**, nothing is lost: the old volume is not changed, the new database stays empty, and the backend does not start. The log above says why. The copy needs free disk space for a second copy of the database and a dump of it; once you have fixed the cause, `docker compose up -d` tries again.
+
+**Your old database stays** on the `postgres_data` volume, untouched, until you remove it. To go back, check out the commit you ran before (straight after `git pull`, `git checkout ORIG_HEAD` does it) and run `docker compose up -d --build`. That version opens the old volume again, without anything written since the upgrade. Once you are happy with the new version, you can free the space:
+
+```bash
+docker volume ls --filter name=postgres_data
+docker volume rm <name ending in _postgres_data>
+```
+
+Remove only the name that ends in `_postgres_data`, not `_postgres18_data`, which now holds your database. The `database-upgrade` container keeps running once at each start and finds nothing to do.
+
+**Without Docker**, your PostgreSQL 15 server keeps working with this version: nothing in CozyVTT needs 18, and 15 is supported upstream until November 2027. To move to 18 anyway, back up first, then let Ubuntu's PostgreSQL tools upgrade the cluster in place (the package creates an empty 18 cluster, which the first command removes):
+
+```bash
+sudo apt-get install -y postgresql-18
+sudo pg_dropcluster 18 main --stop
+sudo pg_upgradecluster 15 main
+```
+
+Check that CozyVTT works, then remove the old cluster with `sudo pg_dropcluster 15 main` and the old packages with `sudo apt-get remove postgresql-15`.
 
 ### One-off data migration (only if upgrading from before 1.3.0)
 
