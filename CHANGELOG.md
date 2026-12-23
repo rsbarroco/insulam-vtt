@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Upgrading from 1.5.4
+
+**The database moves from PostgreSQL 15 to PostgreSQL 18.** Back up first, as always (see [Database Backups](docs/DEPLOYMENT.md#database-backups)), then rebuild and restart as usual:
+
+```bash
+git pull origin main
+docker compose up -d --build
+```
+
+The first start copies your database into PostgreSQL 18 by itself, on a new volume, `postgres18_data`, and keeps the old one, `postgres_data`, exactly as it was, so you can go back. The backend waits for the copy, so this start takes a little longer. Check it with `docker compose logs database-upgrade`: the last line should say it copied your tables with the same number of rows. If it fails, the backend does not start, nothing is lost and the log says why. Once you are happy, you can remove the old volume. [Upgrading to PostgreSQL 18](docs/DEPLOYMENT.md#upgrading-to-postgresql-18) has the details, how to go back and how to free the space.
+
+If you have edited `docker-compose.yml`, `git pull` stops at it because this release changes it; follow [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml). If you changed the `database` service's volume line, keep the new one, `postgres18_data:/var/lib/postgresql`.
+
+**Without Docker**, nothing changes: your PostgreSQL 15 server keeps working, and the guide's same section shows how to move it to 18 when you choose.
+
+### Changed
+
+- **PostgreSQL 18.** The database runs `postgres:18-alpine`, and the backend image carries the PostgreSQL 18 client tools for backups and restores, on the current Alpine. The backend image had been held on Alpine 3.22, which stops receiving security fixes on 1 May 2027, because it was the last Alpine with tools close to PostgreSQL 15. A one-shot `database-upgrade` container copies an existing PostgreSQL 15 database across on the first start.
+
+---
+
 ## [1.5.4] - 2026-10-25
 
 ### Upgrading from 1.5.3

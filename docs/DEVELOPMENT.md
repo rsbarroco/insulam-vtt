@@ -419,7 +419,7 @@ it:
 
 ```bash
 docker run -d --name cozyvtt-test-pg -e POSTGRES_USER=cozyvtt -e POSTGRES_PASSWORD=cozyvtt \
-  -e POSTGRES_DB=cozyvtt_test -p 55500:5432 postgres:15-alpine
+  -e POSTGRES_DB=cozyvtt_test -p 55500:5432 postgres:18-alpine
 cd backend
 DATABASE_URL=postgresql://cozyvtt:cozyvtt@localhost:55500/cozyvtt_test npx prisma db push
 ```

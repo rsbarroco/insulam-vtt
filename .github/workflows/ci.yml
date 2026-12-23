@@ -85,7 +85,7 @@ jobs:
     # one on the port the tests expect.
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: cozyvtt
           POSTGRES_PASSWORD: cozyvtt
@@ -101,6 +101,21 @@ jobs:
       DATABASE_URL: postgresql://cozyvtt:cozyvtt@localhost:55433/cozyvtt_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The backup tests run pg_dump against the service above, and pg_dump
+      # refuses a server newer than itself. The runner's own client is older
+      # and its apt sources lack the PostgreSQL project's repository, so add
+      # it as docs/DEPLOYMENT.md does and put the server's major first on PATH.
+      - name: PostgreSQL 18 client tools
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/18/bin/pg_dump --version
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -159,6 +174,11 @@ jobs:
         run: docker compose -f ops/deploy/compose.yaml config --quiet
       - name: Disposable PostgreSQL backup and restore drill
         run: python3 scripts/deployment-recovery-smoke.py
+      # An install that ran PostgreSQL 15 starting this version: every table
+      # copied into 18 with its rows, a second start copying nothing, the old
+      # volume kept.
+      - name: PostgreSQL 15 to 18 upgrade rehearsal
+        run: sh scripts/database-upgrade-rehearsal.sh
 
   # Known advisories, from both lockfiles. A high or critical advisory in the
   # packages an instance runs (--omit=dev) fails the job. The developer
