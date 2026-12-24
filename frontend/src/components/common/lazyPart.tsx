@@ -10,6 +10,7 @@ import { lazy, useState, type ComponentType, type LazyExoticComponent } from 're
 import { createPortal } from 'react-dom';
 import { RefreshCcw } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import { errorSummary } from '@/utils/errors';
 import { partMissing, type MissingPart } from '@/services/newVersion';
 
 const WORDS: Record<Exclude<MissingPart, 'reloading'>, { title: string; text: string }> = {
@@ -67,7 +68,7 @@ export function lazyPart<Props>(
 ): LazyExoticComponent<ComponentType<Props>> {
   return lazy(() =>
     load().catch(async (error: unknown): Promise<Part<Props>> => {
-      console.error('A part of the page did not load:', error);
+      console.error('A part of the page did not load:', errorSummary(error));
       const why = await partMissing(() => window.location.reload());
       // The page is on its way out: what waits for the part goes on waiting.
       if (why === 'reloading') return new Promise(() => {});
