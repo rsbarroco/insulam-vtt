@@ -129,7 +129,7 @@ export function resizeScene(
       .map(({ x, y }) => y * cols + x);
     return own.length > 0 ? { ...rest, holds: own } : rest;
   });
-  const before = { cols, rows, ground, props: renumbered };
+  const before: MapScene = { ...current, cols, rows, ground, props: renumbered };
   const props = renumbered.filter((prop) => propFits(prop, { cols, rows }));
   const settled = settleBlocking(before, { ...before, props }, heights?.blocked);
   return { scene: settled.scene, heights: heightsWithBlocked(heights, { cols, rows }, settled.blocked) };

@@ -9,6 +9,8 @@
  */
 
 import { creatureSees } from '../../utils/spirit-layer';
+import { sceneryBefore } from '../../utils/coverOnMap';
+import { coverScenery } from '../../utils/sceneOnMap';
 import { Server } from 'socket.io';
 import { AuthenticatedSocket, type AuthenticatedFields } from '../auth';
 import { prisma } from '../../config/database';
@@ -47,7 +49,7 @@ import { criticalFrom, DEFY_DEATH, duelingBonus, hasRemarkableAthlete, hasStudie
 import { deathSavesAfterDamage, deathSavingThrow, isDying, readDeathSaves } from '../../rules/dnd/deathSaves';
 import { attacksPerAction, featureName, featureOptions, hasFeature, readFeatures } from '../../rules/dnd/featureEffects';
 import { resolveAttack, withDamageRollReduced, withExtraDamage, withReaction, withRerolledDamage, type AttackRequest, type AttackResult, type Combatant } from '../../rules/dnd/resolveAttack';
-import { distanceFeet, type Standing } from '../../utils/boardSight';
+import { coverBetween, distanceFeet, type Bystander, type Standing } from '../../utils/boardSight';
 import { clearOfFog, fogHides, type FoggedMap } from '../../utils/fogMask';
 import { sneakAttackDamage, sneakAttackDice } from '../../rules/dnd/sneakAttack';
 import { canSmiteWith, divineSmiteDamage, hasDivineSmite } from '../../rules/dnd/smites';
@@ -253,6 +255,10 @@ interface ActionSummary {
 const standing = (token: Token): Standing => ({
   cell: { x: Math.floor(token.position.x), y: Math.floor(token.position.y) },
   size: { width: token.size?.width ?? 1, height: token.size?.height ?? 1 },
+});
+/** A creature that may be in the way: a hidden one, or one under the DM's fog, covers and is not named. */
+const bystanderOn = (map: FoggedMap) => (token: Token): Bystander => ({
+  ...standing(token), ...((token.visible === false || !clearOfFog(token, map)) && { secret: true }),
 });
 
 function damageLine({ roll, type }: DamageComponent): string {
@@ -846,7 +852,8 @@ async function reactionSaveRequest(
       heights: readTileHeights(map.tileHeights),
       feetPerSquare: map.feetPerSquare,
       diagonalRule: map.diagonalRule === 'alternating' ? 'alternating' : 'flat',
-      others: tokens.filter((t) => t.id !== caster.id && t.id !== target.id && t.layer === caster.layer && !(t.hp && t.hp.current <= 0)).map(standing),
+      others: tokens.filter((t) => t.id !== caster.id && t.id !== target.id && t.layer === caster.layer && !(t.hp && t.hp.current <= 0)).map(bystanderOn(map)),
+      scenery: sceneryBefore(caster, map),
     },
   };
 }
@@ -1761,7 +1768,8 @@ async function castDarts(
       heights: readTileHeights(map.tileHeights),
       feetPerSquare: map.feetPerSquare,
       diagonalRule: map.diagonalRule === 'alternating' ? 'alternating' : 'flat',
-      others: tokens.filter((t) => !involved.has(t.id) && t.layer === caster.layer && !(t.hp && t.hp.current <= 0)).map(standing),
+      others: tokens.filter((t) => !involved.has(t.id) && t.layer === caster.layer && !(t.hp && t.hp.current <= 0)).map(bystanderOn(map)),
+      scenery: sceneryBefore(caster, map),
     },
     bonus: evoker.empowered,
     maximum: evoker.overchannel,
@@ -2473,6 +2481,7 @@ export async function offerOpportunityAttacks(
     lightingEnabled?: boolean;
     wallSegments?: unknown;
     lights?: unknown;
+    scene?: unknown;
     width?: number;
     height?: number;
     gridSize?: number;
@@ -2511,6 +2520,9 @@ export async function offerOpportunityAttacks(
           height: map.height,
           gridSize: map.gridSize,
           globalIllumination: map.globalIllumination ?? false,
+          scene: map.scene,
+          tileHeights: map.tileHeights,
+          feetPerSquare: map.feetPerSquare,
         });
       // Nor does a player's creature see one that sets out from under the fog.
       const fogged = keptFromPlayerOf(token, { ...mover, position: from }, map);
@@ -2533,7 +2545,16 @@ export async function offerOpportunityAttacks(
     feetPerSquare: map.feetPerSquare,
     diagonalRule: map.diagonalRule === 'alternating' ? ('alternating' as const) : ('flat' as const),
   };
-  const provoked = leavesReachOf(standing({ ...mover, position: from }), standing(mover), bystanders, board);
+  const scenery =
+    map.gridSize !== undefined && map.height !== undefined
+      ? coverScenery({ ...map, wallSegments: map.wallSegments, gridSize: map.gridSize, height: map.height })
+      : undefined;
+  const left = standing({ ...mover, position: from });
+  // A wall or a closed door between them leaves nothing to strike at.
+  const provoked = leavesReachOf(left, standing(mover), bystanders, board).filter((id) => {
+    const by = scenery && bystanders.find((entry) => entry.id === id);
+    return !by || coverBetween(by.standing, left, { heights: board.heights, others: [], scenery }) !== 'total';
+  });
   if (provoked.length === 0) return;
 
   // Read again after the awaits: the turn may have passed on, or a reaction been spent.
@@ -4157,7 +4178,7 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
       };
     }),
     action,
-    board: { heights: readTileHeights(map.tileHeights), feetPerSquare: map.feetPerSquare, diagonalRule: map.diagonalRule === 'alternating' ? 'alternating' : 'flat', others: [] },
+    board: { heights: readTileHeights(map.tileHeights), feetPerSquare: map.feetPerSquare, diagonalRule: map.diagonalRule === 'alternating' ? 'alternating' : 'flat', others: [], scenery: sceneryBefore(caster, map) },
   };
   const rolled = resolveSave(saveRequest);
   if (!rolled.ok) return;
@@ -4962,7 +4983,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           diagonalRule: map.diagonalRule === 'alternating' ? 'alternating' : 'flat',
           others: tokens
             .filter((t) => t.id !== attackerId && t.id !== targetId && t.layer === attackerToken.layer && !(t.hp && t.hp.current <= 0))
-            .map(standing),
+            .map(bystanderOn(map)),
+          scenery: sceneryBefore(attackerToken, map),
         },
         mode,
       };
@@ -4976,7 +4998,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
             spendBonusAction(campaignId, attackerId);
             await resendInitiativeState(io, campaignId);
           } else await spendAction(io, campaignId, attackerId, 'Magic');
-          return void ack?.({ ok: true, summary: countered, countered: true, hit: false, critical: false, dealt: 0, distanceFeet: aimed.distanceFeet, cover: aimed.cover, reasons: aimed.reasons });
+          return void ack?.({ ok: true, summary: countered, countered: true, hit: false, critical: false, dealt: 0, distanceFeet: aimed.distanceFeet, cover: aimed.cover, coverBy: aimed.coverBy, reasons: aimed.reasons });
         }
       }
       let result = resolveAttack(attackRequest);
@@ -7265,7 +7287,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           diagonalRule: map.diagonalRule === 'alternating' ? 'alternating' : 'flat',
           others: tokens
             .filter((t) => !involved.has(t.id) && t.layer === sourceToken.layer && !(t.hp && t.hp.current <= 0))
-            .map(standing),
+            .map(bystanderOn(map)),
+          scenery: sceneryBefore(sourceToken, map),
         },
       };
       // Counterspell: a spell cast from the sheet can be answered before it takes effect.
@@ -7683,6 +7706,7 @@ function answer(ack: SocketAck | null, result: AttackResult): void {
     dealt: result.dealt,
     distanceFeet: result.distanceFeet,
     cover: result.cover,
+    coverBy: result.coverBy,
     reasons: result.reasons,
   });
 }

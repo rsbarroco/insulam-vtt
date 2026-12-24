@@ -72,6 +72,7 @@ async function doorSightFor(
     where: { id: mapId },
     select: {
       ...EXTENT, wallSegments: true, tokens: true, lightingEnabled: true, lights: true, globalIllumination: true,
+      scene: true, tileHeights: true, feetPerSquare: true,
       campaign: { select: { currentMapId: true } },
     },
   });
@@ -80,7 +81,7 @@ async function doorSightFor(
   const spiritVisible = await getSpiritVisibility(campaignId, userId);
   return playerSightOnLitMap(
     filterTokensByRole(map.tokens, role ?? 'PLAYER', spiritVisible, userId), viewerIdFor(role, userId), map.wallSegments,
-    map.width, map.height, map.gridSize, map.lights, map.globalIllumination
+    map.width, map.height, map.gridSize, map.lights, map.globalIllumination, map
   );
 }
 

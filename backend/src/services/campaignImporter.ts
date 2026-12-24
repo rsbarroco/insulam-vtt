@@ -52,6 +52,7 @@ import {
   prepareMap,
   prepareCreature,
   prepareTokenTemplate,
+  prepareStamps,
   importedGameSystem,
   label,
   type SkippedItem,
@@ -903,6 +904,12 @@ export async function importCampaign(
                 return row ? { ...row, id: randomUUID(), createdById: importingUserId, campaignId: newCampaignId } : null;
               }, (data: Prisma.TokenTemplateCreateManyInput[]) => tx.tokenTemplate.createMany({ data }));
             }
+          }
+
+          const stampsEntry = directory.files.find((f) => f.path === 'scene-stamps/stamps.json');
+          if (stampsEntry) {
+            const stamps = prepareStamps(await readJsonEntry(archivePath, stampsEntry, total), report);
+            await tx.sceneStamp.createMany({ data: stamps.map((stamp) => ({ ...stamp, campaignId: newCampaignId })) });
           }
 
           return { mapCount, tokenCount, creatureCount, tokenTemplateCount };

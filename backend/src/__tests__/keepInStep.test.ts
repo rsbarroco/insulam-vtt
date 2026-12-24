@@ -408,7 +408,7 @@ describe('the map limits', () => {
 describe('the built scene', () => {
   // The browser draws and edits what the server checks and stores, and shows
   // a preview of the ready scenes the server builds.
-  it.each(['mapScene.ts', 'readyScenes.ts'])('%s is the same file in the browser and on the server', (file) => {
+  it.each(['mapScene.ts', 'readyScenes.ts', 'sceneRules.ts', 'sceneStamp.ts'])('%s is the same file in the browser and on the server', (file) => {
     expect(read(`frontend/src/utils/${file}`)).toBe(read(`backend/src/utils/${file}`));
   });
 });

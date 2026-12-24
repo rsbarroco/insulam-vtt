@@ -24,7 +24,8 @@
 // the creature's Speed (Spirit Guardians), each foot costs double.
 //
 // Nobody enters a square the DM marked impassable (a tree, a boulder), nor a
-// square of a wall spell that blocks (Wall of Force, Stone, Ice). A
+// square of a wall spell that blocks (Wall of Force, Stone, Ice), nor goes
+// through a drawn wall or a closed door where the scene counts in the rules. A
 // creature walks through others on its own side and round the rest, and
 // round objects, and stops on no occupied square. One larger than a square
 // moves as a block and stands on the tallest ground it covers.
@@ -62,6 +63,8 @@ export interface ReachBoard {
   readonly occupied: (origin: Cell) => boolean;
   /** What the spell areas make of a footprint at this cell (map/zoneTerrain.ts): Difficult Terrain, halved Speed, a wall. */
   readonly terrain?: ((origin: Cell) => { extra: number; halved: boolean; blocked: boolean }) | null;
+  /** Whether a wall stands between a square and its neighbour (sceneMoves.ts). */
+  readonly crossing?: ((from: Cell, to: Cell) => boolean) | null;
 }
 
 /** One cell the creature can stop on. */
@@ -165,6 +168,19 @@ const STEPS: ReadonlyArray<Cell & { diagonal: boolean }> = [
   { x: -1, y: -1, diagonal: true },
 ];
 
+/** Whether any square of a footprint would go through a wall on the way to its place in the next. */
+function crosses(
+  from: Cell,
+  to: Cell,
+  size: { width: number; height: number },
+  crossing: (from: Cell, to: Cell) => boolean
+): boolean {
+  for (let y = 0; y < size.height; y++)
+    for (let x = 0; x < size.width; x++)
+      if (crossing({ x: from.x + x, y: from.y + y }, { x: to.x + x, y: to.y + y })) return true;
+  return false;
+}
+
 interface State {
   cell: Cell;
   /** Diagonals taken so far, odd or even: decides the next one's cost under the alternating rule. */
@@ -221,6 +237,7 @@ export function computeReach(unit: ReachUnit, board: ReachBoard): Reach {
     for (const step of STEPS) {
       const to = { x: state.cell.x + step.x, y: state.cell.y + step.y };
       if (!fits(to) || board.blocked(to) || impassableUnder(to, unit.size, board.heights)) continue;
+      if (board.crossing && crosses(state.cell, to, unit.size, board.crossing)) continue;
       const spell = board.terrain?.(to) ?? null;
       if (spell?.blocked) continue;
       const parity: 0 | 1 = step.diagonal ? (state.parity === 0 ? 1 : 0) : state.parity;

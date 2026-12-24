@@ -55,6 +55,7 @@ function dataFileLabel(name: string): string {
   if (name.startsWith('maps/')) return 'map data';
   if (name.startsWith('creatures/')) return 'creatures';
   if (name.startsWith('token-templates/')) return 'token templates';
+  if (name.startsWith('scene-stamps/')) return 'scene stamps';
   if (name.startsWith('assets/')) return 'picture and sound list';
   return 'settings';
 }
@@ -120,6 +121,7 @@ export async function prepareCampaignExport(
       maps: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
       creatureTemplates: { where: { source: 'custom' } },
       tokenTemplates: true,
+      sceneStamps: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
     },
   });
 
@@ -304,6 +306,10 @@ export async function prepareCampaignExport(
   }
   if (tokenTemplatesData.length > 0) {
     dataFiles.push({ name: 'token-templates/templates.json', content: JSON.stringify(tokenTemplatesData, null, 2) });
+  }
+  if (campaign.sceneStamps.length > 0) {
+    const stamps = campaign.sceneStamps.map(({ name, data }) => ({ name, stamp: data }));
+    dataFiles.push({ name: 'scene-stamps/stamps.json', content: JSON.stringify(stamps, null, 2) });
   }
   const assetManifestFile = { name: 'assets/asset-manifest.json', content: JSON.stringify(assetManifest, null, 2) };
 

@@ -20,6 +20,11 @@
 //   • None blocked is no cover, one or two half cover, three three-quarters
 //     cover, four total cover. Another creature in the way gives at least
 //     half cover.
+//   • Where a built scene counts in the rules (sceneRules.ts), its pieces and
+//     the drawn walls give cover too, never more than their own kind can. What
+//     could hide a creature whole (a house, a wall, a closed door) is asked of
+//     the target's four corners, from the best spot the attacker's space has.
+//   • Only the best of all that counts; cover never adds up.
 //
 // Pure: no imports.
 // ============================================
@@ -108,17 +113,157 @@ export function distanceFeet(
   return Math.max(squares * board.feetPerSquare, (rise * board.feetPerSquare) / 2);
 }
 
+/** A piece of scenery that can give cover: the squares it stands on and the height it reaches. */
+export interface CoverPiece {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** Its top, in height steps from height 0. */
+  readonly top: number;
+  /** The most cover it gives, however much it hides. */
+  readonly most: Cover;
+  /** What to call it. Null for one the asker must not hear of. */
+  readonly label: string | null;
+}
+
+/** A drawn wall, window or closed door, in squares from the bottom-left corner of the board. */
+export interface CoverWall {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly most: Cover;
+  readonly label: string | null;
+}
+
+export interface Scenery {
+  readonly pieces: readonly CoverPiece[];
+  readonly walls: readonly CoverWall[];
+}
+
+/** A creature that can stand in the way. */
+export interface Bystander extends Standing {
+  /** The table must not hear that it is there. */
+  readonly secret?: boolean;
+}
+
+export interface CoverBoard {
+  readonly heights: BoardHeights | null | undefined;
+  /**
+   * The creatures that can give cover; the attacker and the target are
+   * ignored if they are among them.
+   */
+  readonly others: readonly Bystander[];
+  /** What else can, where the scene counts in the rules. */
+  readonly scenery?: Scenery;
+}
+
+const DEGREE: Record<Cover, number> = { none: 0, half: 1, 'three-quarters': 2, total: 3 };
+const least = (a: Cover, b: Cover): Cover => (DEGREE[a] <= DEGREE[b] ? a : b);
+/** The cover of a target with this many of its four lines, or corners, blocked. */
+const forBlocked = (blocked: number): Cover =>
+  blocked >= 4 ? 'total' : blocked === 3 ? 'three-quarters' : blocked >= 1 ? 'half' : 'none';
+
+type Spot = { readonly x: number; readonly y: number };
+
+/** The part of a line inside a rectangle, as two fractions of it, or null when it passes by. */
+function within(from: Spot, to: Spot, piece: CoverPiece): [number, number] | null {
+  let enter = 0;
+  let leave = 1;
+  for (const [start, delta, low, high] of [
+    [from.x, to.x - from.x, piece.x, piece.x + piece.width],
+    [from.y, to.y - from.y, piece.y, piece.y + piece.height],
+  ]) {
+    if (Math.abs(delta) < 1e-9) {
+      if (start <= low || start >= high) return null;
+      continue;
+    }
+    const a = (low - start) / delta;
+    const b = (high - start) / delta;
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+  }
+  // A line that only grazes a corner is not stopped by it.
+  return leave - enter > 1e-6 ? [enter, leave] : null;
+}
+
+/** Whether a piece rises above a line somewhere over its squares. */
+function rises(piece: CoverPiece, from: Spot, eye: number, to: Spot, aim: number): boolean {
+  const span = within(from, to, piece);
+  return !!span && piece.top > Math.min(eye + (aim - eye) * span[0], eye + (aim - eye) * span[1]);
+}
+
+/** Whether a line meets a wall, its ends included. */
+function meets(from: Spot, to: Spot, wall: CoverWall): boolean {
+  const side = (a: Spot, b: Spot, p: Spot) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  const a = { x: wall.x1, y: wall.y1 };
+  const b = { x: wall.x2, y: wall.y2 };
+  const hair = 1e-9;
+  return (
+    side(from, to, a) * side(from, to, b) <= hair && side(a, b, from) * side(a, b, to) < -hair
+  );
+}
+
+const overlap = (creature: Standing, piece: CoverPiece) =>
+  creature.cell.x < piece.x + piece.width &&
+  piece.x < creature.cell.x + creature.size.width &&
+  creature.cell.y < piece.y + piece.height &&
+  piece.y < creature.cell.y + creature.size.height;
+
+/** How far inside its space a creature's corners are taken. */
+const INSET = 0.1;
+function corners({ cell, size }: Standing): Spot[] {
+  const [left, right] = [cell.x + INSET, cell.x + size.width - INSET];
+  const [low, high] = [cell.y + INSET, cell.y + size.height - INSET];
+  return [
+    { x: left, y: low },
+    { x: right, y: low },
+    { x: left, y: high },
+    { x: right, y: high },
+  ];
+}
+
+/** How many of the target's corners are hidden from the best spot, and what hides the first. */
+function hiddenCorners(
+  spots: readonly Spot[],
+  eye: number,
+  target: readonly Spot[],
+  aim: number,
+  pieces: readonly CoverPiece[],
+  walls: readonly CoverWall[]
+): { count: number; by: { label: string | null } | null } {
+  let best: { count: number; by: { label: string | null } | null } = { count: 5, by: null };
+  if (pieces.length === 0 && walls.length === 0) return { count: 0, by: null };
+  for (const from of spots) {
+    let count = 0;
+    let by: { label: string | null } | null = null;
+    for (const to of target) {
+      const blocker =
+        walls.find((wall) => meets(from, to, wall)) ??
+        pieces.find((piece) => rises(piece, from, eye, to, aim));
+      if (!blocker) continue;
+      count++;
+      by ??= blocker;
+    }
+    if (count < best.count) best = { count, by };
+    if (count === 0) break;
+  }
+  return best;
+}
+
+/** The cover a target has, and what gives it: null for none, and for what must not be named. */
+export interface CoverFound {
+  readonly cover: Cover;
+  readonly by: string | null;
+}
+
 /**
  * The cover a target has from an attacker: what the ground between them
- * hides of it, and whether another creature stands in the way. `others` are
- * the creatures that can give cover; the attacker and the target are ignored
- * if they are among them.
+ * hides of it, whether another creature stands in the way, and what the
+ * scenery and the walls hide where the scene counts in the rules.
  */
-export function coverBetween(
-  attacker: Standing,
-  target: Standing,
-  board: { heights: BoardHeights | null | undefined; others: readonly Standing[] }
-): Cover {
+export function coverWith(attacker: Standing, target: Standing, board: CoverBoard): CoverFound {
   const from = centre(attacker);
   const to = centre(target);
   const eye = standingGround(attacker, board.heights) + bodySteps(attacker);
@@ -129,7 +274,7 @@ export function coverBetween(
   const others = board.others.filter((other) => other !== attacker && other !== target);
 
   let blocked = 0;
-  let creatureInTheWay = false;
+  const inTheWay = new Set<Bystander>();
   for (const fraction of TARGET_HEIGHTS) {
     const aim = targetGround + targetBody * fraction;
     for (let i = 1; i < samples; i++) {
@@ -140,7 +285,7 @@ export function coverBetween(
       const cellY = Math.floor(y);
       // The ground the two stand on is theirs, not an obstacle between them.
       if (covers(attacker, cellX, cellY) || covers(target, cellX, cellY)) continue;
-      if (others.some((other) => covers(other, cellX, cellY))) creatureInTheWay = true;
+      for (const other of others) if (covers(other, cellX, cellY)) inTheWay.add(other);
       if (cellHeight(board.heights, cellX, cellY) > eye + (aim - eye) * t) {
         blocked++;
         break;
@@ -148,22 +293,59 @@ export function coverBetween(
     }
   }
 
-  if (blocked >= 4) return 'total';
-  if (blocked === 3) return 'three-quarters';
-  if (blocked >= 1 || creatureInTheWay) return 'half';
-  return 'none';
+  let found: CoverFound = { cover: 'none', by: null };
+  const offer = (cover: Cover, by: string | null) => {
+    if (DEGREE[cover] > DEGREE[found.cover]) found = { cover, by };
+  };
+  offer(forBlocked(blocked), 'raised ground');
+  if (inTheWay.size > 0)
+    offer('half', [...inTheWay].every((other) => other.secret) ? null : 'another creature');
+  if (!board.scenery) return found;
+
+  const pieces = board.scenery.pieces.filter(
+    (piece) => piece.most !== 'none' && !overlap(attacker, piece) && !overlap(target, piece)
+  );
+  for (const piece of pieces) {
+    const span = within(from, to, piece);
+    if (!span) continue;
+    const hidden = TARGET_HEIGHTS.filter((fraction) =>
+      rises(piece, from, eye, to, targetGround + targetBody * fraction)
+    ).length;
+    // Whether something that could hide it whole does is for its corners to say.
+    if (piece.most === 'total' && hidden === 4) continue;
+    offer(least(forBlocked(hidden), piece.most), piece.label);
+  }
+
+  const spots = [from, ...corners(attacker)];
+  const seen = corners(target);
+  const top = targetGround + targetBody * TARGET_HEIGHTS[3];
+  const solid = pieces.filter((piece) => piece.most === 'total');
+  const walls = board.scenery.walls;
+  const whole = hiddenCorners(spots, eye, seen, top, solid, walls.filter((w) => w.most === 'total'));
+  offer(forBlocked(whole.count), whole.by?.label ?? null);
+  if (walls.some((wall) => wall.most !== 'total')) {
+    const pane = hiddenCorners(spots, eye, seen, top, solid, walls);
+    offer(least(forBlocked(pane.count), 'three-quarters'), pane.by?.label ?? null);
+  }
+  return found;
 }
 
-/** Cover as a hint words it, with the bonus the rules give to Armor Class. */
-export function coverLabel(cover: Cover): string {
+/** The cover alone. */
+export function coverBetween(attacker: Standing, target: Standing, board: CoverBoard): Cover {
+  return coverWith(attacker, target, board).cover;
+}
+
+/** Cover as a hint words it, with what gives it and the bonus the rules give to Armor Class. */
+export function coverLabel(cover: Cover, by: string | null = null): string {
+  const why = by ? `: ${by}` : '';
   switch (cover) {
     case 'none':
       return 'no cover';
     case 'half':
-      return 'half cover (+2 AC)';
+      return `half cover${why} (+2 AC)`;
     case 'three-quarters':
-      return 'three-quarters cover (+5 AC)';
+      return `three-quarters cover${why} (+5 AC)`;
     case 'total':
-      return 'total cover, cannot be targeted';
+      return `total cover${why}, cannot be targeted`;
   }
 }

@@ -19,7 +19,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useGameStore } from '@/stores/gameStore';
 import { controlsToken } from '@/utils/tokenOwnership';
 import { tokenCentre } from '@/utils/tokenCentre';
-import type { MapScene } from '@/utils/mapScene';
+import { propSquares, type MapScene } from '@/utils/mapScene';
+import { difficultScenery, sceneryFor, wallsOfRoom, withScenery } from '@/utils/sceneRules';
+import type { WallEdit } from '@/utils/sceneStamp';
 import type { PreviewChoice } from '../../usePreviewChoice';
 import { fogCellIndex, gridXToFogCol, gridYToFogRow } from '../coords';
 import { doorOffered } from '../doorAccess';
@@ -46,6 +48,8 @@ import { pickDoor, shownWalls } from './drawMapWalls';
 import type { BuiltScene } from './drawTerrain';
 import type { HeightGrid } from './heightGrid';
 import type { IsoView, Point } from './projection';
+import { editWalls } from './sceneEdits';
+import { wallCrossing } from './sceneMoves';
 import {
   cellSight,
   dmFogSight,
@@ -53,9 +57,11 @@ import {
   knownSquares,
   sceneSight,
   SEEN,
+  UNKNOWN,
   shownHeights,
   shownScene,
   showsAll,
+  solidInSight,
 } from './sceneSight';
 import { exploredCellsFromRaster, rasterSight } from './sightRaster';
 
@@ -147,7 +153,7 @@ function useMapLayers(map: CampaignMap | null | undefined, fogEnabled: boolean) 
     };
   }, [socket, mapId, joinedEpoch]);
 
-  return { walls, lights, fogState, revealed };
+  return { walls, lights, fogState, revealed, setWalls };
 }
 
 export function useMapSight(options: {
@@ -155,6 +161,10 @@ export function useMapSight(options: {
   tokens: readonly Token[];
   heights: HeightGrid | null;
   built: BuiltScene | null;
+  /** The DM's edit of the walls that is not the map's yet. */
+  wallEdit?: WallEdit | null;
+  /** Leave the roofs on while building; else every room is open then. */
+  roofs?: boolean;
   preview: PreviewChoice;
   /** The DM is building or painting heights, which needs the whole board in plain light. */
   editing: boolean;
@@ -168,7 +178,18 @@ export function useMapSight(options: {
   const lit = map?.lightingEnabled ?? false;
   const globalIllumination = map?.globalIllumination ?? true;
   const remembers = lit && (map?.explorationEnabled ?? true);
-  const { walls, lights, fogState, revealed } = useMapLayers(map, fogEnabled);
+  const {
+    walls: storedWalls,
+    lights: storedLights,
+    fogState,
+    revealed,
+    setWalls,
+  } = useMapLayers(map, fogEnabled);
+  const { wallEdit } = options;
+  const drawnWalls = useMemo(
+    () => (wallEdit ? (editWalls(storedWalls, wallEdit) as readonly WallSegment[]) : storedWalls),
+    [storedWalls, wallEdit]
+  );
 
   // ── Whose eyes ─────────────────────────────────────────────────────────
   const memberships = campaign?.memberships;
@@ -201,6 +222,32 @@ export function useMapSight(options: {
   const cols = map?.width ?? 0;
   const rows = map?.height ?? 0;
   const gridSize = map?.gridSize ?? 1;
+  // With what the scenery stands for among them: these say what is seen, and
+  // the drawn walls alone are what is drawn.
+  const wholeScene = options.built?.scene;
+  const { walls, lights } = useMemo(
+    () =>
+      lit && !wholeView
+        ? (withScenery(drawnWalls, storedLights, {
+            scene: wholeScene,
+            heights,
+            rows,
+            gridSize,
+            feetPerSquare: map?.feetPerSquare ?? 5,
+          }) as { walls: readonly WallSegment[]; lights: readonly LightSource[] })
+        : { walls: drawnWalls, lights: storedLights },
+    [
+      lit,
+      wholeView,
+      drawnWalls,
+      storedLights,
+      wholeScene,
+      heights,
+      rows,
+      gridSize,
+      map?.feetPerSquare,
+    ]
+  );
   const visionRef = useRef(createVisionCache());
   const rule = useMemo(() => {
     if (!lit || wholeView || cols === 0) return null;
@@ -326,17 +373,18 @@ export function useMapSight(options: {
   );
   // The same pieces give back the same scene, whose pictures are kept by it.
   const keptScene = useRef<{ from: MapScene; pieces: string; scene: MapScene } | null>(null);
-  const built = useMemo(() => {
+  const shownBuilt = useMemo(() => {
     if (!options.built || !known) return options.built;
     const from = options.built.scene;
     if (from.cols !== cols || from.rows !== rows) return options.built;
-    let scene = shownScene(from, known);
+    const whole = solidInSight(from, known, clear);
+    let scene = shownScene(from, known, whole);
     const pieces = scene.props.map((prop) => prop.id).join();
     const kept = keptScene.current;
     if (kept && kept.from === from && kept.pieces === pieces) scene = kept.scene;
     else keptScene.current = { from, pieces, scene };
-    return { ...options.built, scene };
-  }, [options.built, known, cols, rows]);
+    return { ...options.built, scene, whole };
+  }, [options.built, known, clear, cols, rows]);
 
   // ── Creatures ──────────────────────────────────────────────────────────
   const visibleTokens = useMemo(() => {
@@ -366,6 +414,41 @@ export function useMapSight(options: {
     };
     return among.filter((token) => isTokenVisibleTo(token, view));
   }, [tokens, rule, previewing, selection, plane, isOwn, wholeView, clear, cols, rows, gridSize]);
+
+  // ── Roofs ──────────────────────────────────────────────────────────────
+  // The roof of a house with a room inside is off while somebody the viewer
+  // sees stands in it, and, unless the DM asks for the roofs, while building.
+  const roofsOff = editing && !options.roofs;
+  const open = useMemo<ReadonlySet<string>>(() => {
+    const ids = new Set<string>();
+    for (const prop of shownBuilt?.scene.props ?? []) {
+      if (!prop.room) continue;
+      const squares = new Set(propSquares(prop, cols));
+      const within = ({ position, size }: Token) => {
+        for (let y = 0; y < size.height; y++)
+          for (let x = 0; x < size.width; x++)
+            if (squares.has((Math.floor(position.y) + y) * cols + Math.floor(position.x) + x))
+              return true;
+        return false;
+      };
+      if (roofsOff || visibleTokens.some(within)) ids.add(prop.id);
+    }
+    return ids;
+  }, [shownBuilt, visibleTokens, roofsOff, cols]);
+  const openKey = [...open].join();
+  const built = useMemo(() => {
+    const scene = shownBuilt?.scene;
+    const rooms = scene?.props.filter((prop) => prop.room) ?? [];
+    if (rooms.length === 0) return shownBuilt;
+    const hidden = new Set(openKey ? openKey.split(',') : []);
+    const roofed = new Set(
+      rooms.filter(({ id }) => !hidden.has(id)).flatMap((prop) => propSquares(prop, cols))
+    );
+    for (const prop of scene!.props)
+      if (!prop.room && propSquares(prop, cols).every((square) => roofed.has(square)))
+        hidden.add(prop.id);
+    return { ...shownBuilt!, hidden };
+  }, [shownBuilt, openKey, cols]);
 
   /** Leave out a creature whose walk is passing through squares the viewer does not see. */
   const passing = useCallback(
@@ -409,18 +492,27 @@ export function useMapSight(options: {
   // ── Walls and doors ────────────────────────────────────────────────────
   const canSee = rule?.canSee;
   const wallsShown = useMemo(() => {
-    const shown = shownWalls(walls, {
+    const seen = shownWalls(drawnWalls, {
       isDM: wholeView,
       lightingEnabled: lit,
       canSee: canSee ?? (() => true),
     });
+    // Under a roof only the doors of a room show: its walls are the house's.
+    const scene = shownBuilt?.scene;
+    const covered = new Set<WallSegment>();
+    for (const prop of scene?.props ?? []) {
+      if (prop.room && !openKey.split(',').includes(prop.id))
+        for (const wall of wallsOfRoom(prop, scene!, seen, gridSize))
+          if (!wall.type.startsWith('door')) covered.add(wall);
+    }
+    const shown = covered.size > 0 ? seen.filter((wall) => !covered.has(wall)) : seen;
     // A player is told a locked door is closed, so a preview shows it so.
     return previewing
       ? shown.map((wall) =>
           wall.type === 'door-locked' ? { ...wall, type: 'door-closed' as const } : wall
         )
       : shown;
-  }, [walls, wholeView, lit, canSee, previewing]);
+  }, [drawnWalls, wholeView, lit, canSee, previewing, shownBuilt, openKey, gridSize]);
   const doors = useMemo(() => {
     const viewer = {
       role: userRole,
@@ -439,13 +531,35 @@ export function useMapSight(options: {
   /** The door this viewer may work at an iso pixel, as it is stored. */
   const doorUnder = (at: Point, view: IsoView, slop: number): WallSegment | null => {
     const door = pickDoor(at, doors, view, seenHeights, cut, slop);
-    return door && (walls.find((wall) => wall.id === door.id) ?? null);
+    return door && (storedWalls.find((wall) => wall.id === door.id) ?? null);
   };
   /** Open a closed door or close an open one. The server answers with the door as it then is. */
   const toggleDoor = (door: WallSegment) => {
     const type = door.type === 'door-closed' ? 'door-open' : 'door-closed';
     socket?.getSocket()?.emit('wall:update', { mapId, segment: { ...door, type } });
   };
+
+  // ── What the scene does in the rules, as this viewer may know it ────────
+  const rules = useMemo(() => {
+    const scene = shownBuilt?.scene;
+    if (!scene?.rules) return null;
+    const isKnownSquare = ({ x, y }: { x: number; y: number }) =>
+      cellSight(cut, { x, y }) !== UNKNOWN;
+    const known = drawnWalls.filter((wall) => {
+      if (!cut) return true;
+      const x = (wall.x1 + wall.x2) / 2 / gridSize;
+      const y = rows - (wall.y1 + wall.y2) / 2 / gridSize;
+      return [-0.1, 0.1].some((dx) =>
+        [-0.1, 0.1].some((dy) => isKnownSquare({ x: Math.floor(x + dx), y: Math.floor(y + dy) }))
+      );
+    });
+    return {
+      /** What gives cover, for coverWith: only what is known, so that no hint tells of the rest. */
+      scenery: sceneryFor(scene, known, walkHeights, gridSize),
+      rough: difficultScenery(scene),
+      crossing: wallCrossing(known, rows, gridSize),
+    };
+  }, [shownBuilt, cut, drawnWalls, walkHeights, gridSize, rows]);
 
   return {
     /** What is hidden and how dark the rest is; null draws the whole board as it is. */
@@ -454,6 +568,11 @@ export function useMapSight(options: {
     heights: seenHeights,
     walkHeights,
     built,
+    rules,
+    /** The walls the map holds, without an edit under way. */
+    storedWalls,
+    /** Take the walls the server answered an edit with, ahead of its event. */
+    setWalls,
     visibleTokens,
     passing,
     terrainInSight,

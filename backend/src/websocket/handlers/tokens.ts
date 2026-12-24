@@ -156,7 +156,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const sight = map.lightingEnabled
       ? playerSightOnLitMap(
           forRole, viewer, map.wallSegments as unknown as WallSegment[],
-          map.width, map.height, map.gridSize, map.lights, map.globalIllumination
+          map.width, map.height, map.gridSize, map.lights, map.globalIllumination, map
         )
       : null;
     return (t) =>

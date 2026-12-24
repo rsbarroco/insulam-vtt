@@ -11,7 +11,7 @@
 // comes back. Nothing here reads or writes anything.
 // ============================================
 
-import { coverBetween, distanceFeet, type BoardHeights, type Cover, type Standing } from '../../utils/boardSight';
+import { coverWith, distanceFeet, type BoardHeights, type Bystander, type Cover, type Scenery, type Standing } from '../../utils/boardSight';
 import type { CombatAction, DamageComponent } from './actions';
 import { attackModifiers, canAct, readConditions } from './conditions';
 import { attackRoll, coverBonus, rollDie, rollMode, type AttackOutcome, type RollDie, type RollMode } from './d20';
@@ -52,7 +52,9 @@ export interface AttackRequest {
     feetPerSquare: number;
     diagonalRule: 'flat' | 'alternating';
     /** Other creatures standing on the board, which can give cover. */
-    others: readonly Standing[];
+    others: readonly Bystander[];
+    /** Scenery and walls, on a map whose scene counts in the rules (utils/coverOnMap.ts). */
+    scenery?: Scenery;
   };
   /** Advantage or Disadvantage the table grants beyond what the engine can see. */
   mode?: RollMode;
@@ -130,6 +132,8 @@ export interface AttackResult {
   ok: true;
   distanceFeet: number;
   cover: Cover;
+  /** What gives that cover, when it has a name the table may hear: "barrel". */
+  coverBy?: string | null;
   /** Why the roll had Advantage or Disadvantage, in the order found. */
   reasons: string[];
   outcome: AttackOutcome;
@@ -153,6 +157,9 @@ export interface AttackResult {
 
 const refuse = (reason: string): AttackRefusal => ({ ok: false, reason });
 
+/** Why a target cannot be chosen: "Goblin is behind total cover (stone wall)". */
+export const behindTotalCover = (name: string, by: string | null) => `${name} is behind total cover${by ? ` (${by})` : ''}`;
+
 export function resolveAttack(request: AttackRequest, roll: RollDie = rollDie): AttackResult | AttackRefusal {
   const { attacker, target, action, board } = request;
   const profile = action.attack;
@@ -164,8 +171,8 @@ export function resolveAttack(request: AttackRequest, roll: RollDie = rollDie): 
   if (!canAct(attackerState)) return refuse(`${attacker.name} is Incapacitated and cannot attack`);
 
   const distance = distanceFeet(attacker.standing, target.standing, board);
-  const cover = coverBetween(attacker.standing, target.standing, board);
-  if (cover === 'total') return refuse(`${target.name} is behind total cover`);
+  const { cover, by: coverBy } = coverWith(attacker.standing, target.standing, board);
+  if (cover === 'total') return refuse(behindTotalCover(target.name, coverBy));
 
   // A Thrown weapon is a melee attack within its reach and a ranged one beyond it.
   const thrown = profile.kind === 'melee' && profile.rangeFeet !== undefined && distance > (profile.reachFeet ?? 5);
@@ -253,6 +260,9 @@ export function resolveAttack(request: AttackRequest, roll: RollDie = rollDie): 
     attacker.lucky ? lucky(roll) : roll
   );
 
+  // Said with the Armor Class wherever the attack is summed up.
+  if (cover !== 'none') outcome.coverNote = `${cover} cover${coverBy ? `: ${coverBy}` : ''}`;
+
   const damage: AttackResult['damage'] = [];
   const bonuses: string[] = [...(request.notes ?? [])];
   if (request.inspired && !request.kept) bonuses.push(`${request.inspired.label} ${request.inspired.added < 0 ? '-' : '+'}${Math.abs(request.inspired.added)}`);
@@ -307,6 +317,7 @@ export function resolveAttack(request: AttackRequest, roll: RollDie = rollDie): 
     ok: true,
     distanceFeet: distance,
     cover,
+    coverBy,
     reasons,
     outcome,
     damage,
@@ -525,7 +536,7 @@ function summarize(
   instantDeath: boolean,
   note?: string
 ): string {
-  const versus = `${action} vs ${target} (AC ${outcome.armorClass})`;
+  const versus = `${action} vs ${target} (AC ${outcome.armorClass}${outcome.coverNote ? `, ${outcome.coverNote}` : ''})`;
   if (!outcome.hit) {
     const { natural, total } = outcome.roll;
     const added = total - natural;

@@ -23,12 +23,13 @@
 // stores what comes back.
 // ============================================
 
-import { coverBetween, distanceFeet } from '../../utils/boardSight';
+import { coverWith, distanceFeet } from '../../utils/boardSight';
 import type { CombatAction, DamageComponent } from './actions';
 import { canAct, readConditions } from './conditions';
 import { rollDie, type RollDie } from './d20';
 import { adjustedDamage, applyDamage, halfDamage, rollDamage, type DamageRoll, type HitPoints, type RolledDamage } from './damage';
 import { hasFeature, readFeatures } from './featureEffects';
+import { behindTotalCover } from './resolveAttack';
 import type { AttackRefusal, AttackRequest, AttackResult, Combatant } from './resolveAttack';
 import { abilityModifier, classLevel, resourcesOf } from './resources';
 import { findSpell } from './spells';
@@ -299,7 +300,8 @@ export function resolveDarts(request: DartsRequest, roll: RollDie = rollDie): Da
     if (action.rangeFeet !== undefined && distance > action.rangeFeet) {
       return refuse(`${target.name} is ${distance} ft away, beyond the range of ${action.name} (${action.rangeFeet} ft)`);
     }
-    if (coverBetween(source.standing, target.standing, board) === 'total') return refuse(`${target.name} is behind total cover`);
+    const { cover, by } = coverWith(source.standing, target.standing, board);
+    if (cover === 'total') return refuse(behindTotalCover(target.name, by));
   }
 
   const die: RollDie = request.maximum ? (sides) => sides : roll;

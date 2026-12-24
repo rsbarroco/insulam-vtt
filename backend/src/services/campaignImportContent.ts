@@ -34,6 +34,7 @@ import { readTileHeights } from '../utils/tileHeights';
 import { jsonOrNull, toJson } from '../utils/prisma-json';
 import { remapFigure } from './figures';
 import { readScene } from '../utils/mapScene';
+import { checkStamp, STAMP_LIMITS } from '../utils/sceneStamp';
 
 // ── The report ──────────────────────────────────────────────────────────────
 
@@ -512,4 +513,29 @@ export function prepareTokenTemplate(raw: unknown, ctx: LibraryContext): TokenTe
     statBlock: t.statBlock ? (t.statBlock as Prisma.InputJsonValue) : Prisma.JsonNull,
     sightRadius: t.sightRadius ?? null,
   };
+}
+
+/**
+ * The scene stamps of an archive, each under the rules the stamp route
+ * applies, in order. `createdAt` a millisecond apart keeps that order.
+ */
+export function prepareStamps(raw: unknown, report: ImportReport): { name: string; data: Prisma.InputJsonValue; createdAt: Date }[] {
+  const now = Date.now();
+  const kept: { name: string; data: Prisma.InputJsonValue; createdAt: Date }[] = [];
+  let left = 0;
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    const { name, stamp } = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
+    const checked = checkStamp(stamp);
+    if (!checked.ok || typeof name !== 'string' || !name.trim() || kept.length >= STAMP_LIMITS.perCampaign) {
+      left++;
+      continue;
+    }
+    kept.push({
+      name: name.trim().slice(0, STAMP_LIMITS.maxNameLength),
+      data: toJson(checked.value),
+      createdAt: new Date(now + kept.length),
+    });
+  }
+  if (left > 0) report.warn(`${left} scene ${left === 1 ? 'stamp was' : 'stamps were'} left out, which could not be read or were more than a campaign keeps.`);
+  return kept;
 }

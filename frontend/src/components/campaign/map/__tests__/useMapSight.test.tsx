@@ -44,6 +44,7 @@ vi.mock('@/contexts/WebSocketContext', () => ({
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: h.user }) }));
 
 import { cellSight, SEEN, UNKNOWN } from '../iso/sceneSight';
+import { blankScene, type SceneProp } from '@/utils/mapScene';
 import { useMapSight } from '../iso/useMapSight';
 
 const COLS = 8;
@@ -248,5 +249,67 @@ describe('the DM', () => {
     expect(cellSight(result.current.sight, { x: 6, y: 1 })).toBe(UNKNOWN);
     expect(result.current.walls).toEqual([door]);
     expect(h.emit).toHaveBeenCalledWith('exploration:request', { mapId: 'map-1', userId: 'pim' });
+  });
+});
+
+describe('the scenery of a built map', () => {
+  const house: SceneProp = { id: 'house', kind: 'houseSmall', x: 3, y: 0, turn: 0 };
+  const lamp: SceneProp = { id: 'lamp', kind: 'lamp', x: 5, y: 0, turn: 0, light: true };
+  const chair: SceneProp = { id: 'bench', kind: 'bench', x: 4, y: 0, turn: 0 };
+  type Shown = { tokens: Token[]; editing: boolean; roofs?: boolean };
+  const see = (props: SceneProp[], over: Partial<CampaignMap> = {}, more = {}) => {
+    const built = {
+      scene: { ...blankScene(COLS, ROWS, 'grass'), props, ...(more as { rules?: true }) },
+      ghost: null,
+      chosen: null,
+      showHeld: false,
+    };
+    const on = map({ wallSegments: [], ...over });
+    return renderHook(
+      (props: Shown) => useMapSight({ map: on, heights: null, built, preview: quiet, ...props }),
+      { initialProps: { tokens: [hero, far], editing: false } as Shown }
+    );
+  };
+
+  it('hides what stands behind a house on a lit map, and shows the house itself whole', () => {
+    const { result } = see([house], { lightingEnabled: true });
+    expect(ids(result.current.visibleTokens)).toEqual(['hero']);
+    expect(result.current.built!.scene.props).toEqual([house]);
+    const off = see([house], { lightingEnabled: true }, { rules: undefined });
+    expect(ids(off.result.current.visibleTokens)).toEqual(['hero', 'far']);
+  });
+
+  it('lights the dark with a lamp whose switch is on', () => {
+    const dark = { lightingEnabled: true, globalIllumination: false };
+    expect(ids(see([lamp], dark).result.current.visibleTokens)).toEqual(['hero', 'far']);
+    const out = { ...lamp, light: undefined };
+    expect(ids(see([out], dark).result.current.visibleTokens)).toEqual(['hero']);
+  });
+
+  it('takes the roof off a room while someone stands in it, and for the DM who builds', () => {
+    const room = { ...house, room: true as const };
+    const { result, rerender } = see([room, chair]);
+    // Under its roof, what stands inside is not drawn through it.
+    expect([...result.current.built!.hidden!]).toEqual(['bench']);
+    rerender({ tokens: [hero, token('guest', 4, 0)], editing: false });
+    expect([...result.current.built!.hidden!]).toEqual(['house']);
+
+    h.role = 'DM';
+    const dm = see([room, chair]);
+    dm.rerender({ tokens: [hero], editing: true });
+    expect([...dm.result.current.built!.hidden!]).toEqual(['house']);
+    dm.rerender({ tokens: [hero], editing: true, roofs: true });
+    expect([...dm.result.current.built!.hidden!]).toEqual(['bench']);
+  });
+
+  it('gives no hint of a piece the player has not found', () => {
+    const { result } = see([house, { ...chair, kind: 'barrel', id: 'barrel', x: 7 }], {
+      fogEnabled: true,
+    });
+    expect(result.current.rules!.scenery?.pieces ?? []).toEqual([]);
+    expect(result.current.rules!.rough.size).toBe(0);
+    deliver('fog:cells', { revealedCells: [(ROWS - 1) * COLS + 7] });
+    expect(result.current.rules!.scenery!.pieces.map(({ label }) => label)).toEqual(['barrel']);
+    expect([...result.current.rules!.rough]).toEqual([7]);
   });
 });

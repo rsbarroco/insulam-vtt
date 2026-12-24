@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({ setMapScene: vi.fn() }));
 vi.mock('@/services/api', () => ({ default: { setMapScene: h.setMapScene } }));
 
 import { blankScene, type MapScene, type SceneProp } from '@/utils/mapScene';
+import type { WallSegment } from '@/types/walls';
+import { editWalls } from '../iso/sceneEdits';
 import { useSceneEditor } from '../iso/useSceneEditor';
 
 const COLS = 6;
@@ -18,7 +20,10 @@ const ROWS = 4;
 const IRRELEVANT = { x: -999, y: -999 };
 const crate: SceneProp = { id: 'a', kind: 'crate', x: 1, y: 1, turn: 0 };
 
-function setup(stored: MapScene | null = blankScene(COLS, ROWS, 'grass')) {
+function setup(
+  stored: MapScene | null = blankScene(COLS, ROWS, 'grass'),
+  walls?: () => WallSegment[]
+) {
   const onError = vi.fn();
   const onSaved = vi.fn();
   const view = renderHook(
@@ -31,6 +36,7 @@ function setup(stored: MapScene | null = blankScene(COLS, ROWS, 'grass')) {
         stored: props.stored,
         heights: null,
         view: null,
+        walls,
         onError,
         onSaved,
       }),
@@ -207,5 +213,104 @@ describe('scenery', () => {
     await t.lift();
     t.rerender({ stored: null, mapId: 'other' });
     expect(t.result.current.canUndo).toBe(false);
+  });
+});
+
+describe('walls, areas and the rules', () => {
+  /** A server that keeps the walls, and a page that has them from it. */
+  function withServer(stored = blankScene(COLS, ROWS, 'grass')) {
+    const kept = { walls: [] as WallSegment[], heights: null as number[] | null };
+    h.setMapScene.mockImplementation(async (_c, _m, ground, props, more) => {
+      if (more?.walls) {
+        const remove = kept.walls.filter(({ id }) => more.walls.remove.includes(id));
+        kept.walls = editWalls(kept.walls, { add: more.walls.add, remove });
+      }
+      return {
+        scene: { cols: COLS, rows: ROWS, ground, props, ...(more?.rules ? { rules: true } : {}) },
+        tileHeights: null,
+        ...(more?.walls ? { walls: kept.walls } : {}),
+      };
+    });
+    return { kept, t: setup(stored, () => kept.walls) };
+  }
+  const house: SceneProp = { id: 'h', kind: 'houseSmall', x: 0, y: 0, turn: 0, blocks: true };
+
+  it('makes a room of a house with its walls in one step, undone and redone with it', async () => {
+    const { kept, t } = withServer({ ...blankScene(COLS, ROWS, 'grass'), props: [house] });
+    act(() => t.result.current.setTool('pick'));
+    t.press(0, 0);
+    await t.lift();
+    await act(async () => t.result.current.setRoom(true));
+    expect(t.now().props[0].room).toBe(true);
+    const around = kept.walls.length;
+    expect(around).toBeGreaterThan(3);
+    // Once saved, nothing is held ahead of the map's own walls.
+    expect(t.result.current.wallEdit).toBeNull();
+
+    await act(async () => t.result.current.undo());
+    expect(kept.walls).toEqual([]);
+    expect(t.now().props[0].room).toBeUndefined();
+    await act(async () => t.result.current.redo());
+    expect(kept.walls).toHaveLength(around);
+
+    await act(async () => t.result.current.deleteChosen());
+    expect(kept.walls).toEqual([]);
+  });
+
+  it('copies an area, turns it and puts it down, and clears it', async () => {
+    const { t } = withServer({ ...blankScene(COLS, ROWS, 'grass'), props: [crate] });
+    act(() => t.result.current.setTool('select'));
+    t.press(1, 1);
+    t.move(2, 1);
+    await t.lift();
+    expect(t.result.current.area).toEqual({ x: 1, y: 1, width: 2, height: 1 });
+    expect(t.result.current.cut()?.props).toHaveLength(1);
+    act(() => t.result.current.copyArea());
+    expect(t.result.current.tool).toBe('stamp');
+    act(() => t.result.current.turn());
+    expect(t.result.current.hand).toMatchObject({ cols: 1, rows: 2 });
+    t.press(4, 1);
+    await t.lift();
+    expect(t.now().props).toHaveLength(2);
+    expect(t.now().props[1]).toMatchObject({ kind: 'crate', x: 4, turn: 1 });
+
+    act(() => t.result.current.setTool('select'));
+    t.press(0, 0);
+    t.move(2, 2);
+    await t.lift();
+    await act(async () => t.result.current.clearArea());
+    expect(t.now().props).toHaveLength(1);
+    await act(async () => t.result.current.undo());
+    await act(async () => t.result.current.undo());
+    expect(t.now().props).toEqual([crate]);
+  });
+
+  it('switches the rules for the map, and says so to the server with every save', async () => {
+    const { rules: _on, ...old } = { ...blankScene(COLS, ROWS, 'grass'), props: [crate] };
+    const { t } = withServer(old);
+    expect(t.result.current.rules).toBe(false);
+    act(() => t.result.current.setGround('water'));
+    t.press(3, 3);
+    await t.lift();
+    expect(h.setMapScene.mock.lastCall![4]).toEqual({ rules: false });
+    await act(async () => t.result.current.setRules(true));
+    expect(t.result.current.rules).toBe(true);
+    expect(h.setMapScene.mock.lastCall![4]).toEqual({ rules: true });
+    await act(async () => t.result.current.undo());
+    expect(t.result.current.rules).toBe(false);
+  });
+
+  it('scatters in one step a drag, whichever pieces come of it', async () => {
+    const dice = vi.spyOn(Math, 'random').mockReturnValue(0.01);
+    const { t } = withServer();
+    act(() => t.result.current.setTool('scatter'));
+    t.press(0, 0);
+    t.move(5, 0);
+    await t.lift();
+    dice.mockRestore();
+    expect(t.now().props.length).toBeGreaterThan(1);
+    expect(h.setMapScene).toHaveBeenCalledTimes(1);
+    await act(async () => t.result.current.undo());
+    expect(t.now().props).toEqual([]);
   });
 });

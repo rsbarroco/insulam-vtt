@@ -8,6 +8,7 @@
 export {
   BODY_STEPS_PER_SQUARE,
   coverBetween,
+  coverWith,
   coverLabel,
   distanceFeet,
   type Cover,

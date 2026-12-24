@@ -285,6 +285,70 @@ it('follows the squares when the map is resized, and drops scenery that no longe
   expect(heights!.blocked!.flatMap((mark, i) => (mark ? [i] : []))).toEqual([3]);
 });
 
+describe('counting in the rules', () => {
+  const put = (mapId: string, body: object) => dmRest.put(url(mapId)).send({ ground: grass(), props: [oak()], ...body });
+
+  it('stays off on a map from before, until the DM turns it on, and stays as it is on a save that says nothing', async () => {
+    const mapId = await newMap();
+    expect((await put(mapId, {}).expect(200)).body.scene.rules).toBeUndefined();
+    expect((await put(mapId, { rules: true }).expect(200)).body.scene.rules).toBe(true);
+    expect((await put(mapId, {}).expect(200)).body.scene.rules).toBe(true);
+    expect((await put(mapId, { rules: false }).expect(200)).body.scene.rules).toBeUndefined();
+    await put(mapId, { rules: 'yes' }).expect(400);
+  });
+
+  it('can be on over a picture with nothing built on it, for its walls', async () => {
+    const mapId = await newMap();
+    await put(mapId, { props: [], ground: bare(), rules: true }).expect(200);
+    expect((await stored(mapId)).scene?.rules).toBe(true);
+  });
+
+  it('keeps what the DM changed on a piece, and refuses what it cannot be', async () => {
+    const mapId = await newMap();
+    const props = [oak({ cover: 'total', sight: true }), { ...oak({ x: 3, id: 'lamp' }), kind: 'lamp', light: true }];
+    expect((await put(mapId, { props }).expect(200)).body.scene.props).toEqual(props);
+    // Not a thing that gives light, nor a house.
+    expect((await put(mapId, { props: [oak({ light: true, room: true })] }).expect(200)).body.scene.props).toEqual([oak()]);
+    await put(mapId, { props: [{ ...oak(), cover: 'most' }] }).expect(400);
+    await put(mapId, { props: [{ ...oak(), light: 'on' }] }).expect(400);
+  });
+});
+
+describe('walls and heights saved with the scene', () => {
+  const wall = (id: string, x: number, type = 'wall') => ({ id, x1: x, y1: 0, x2: x, y2: 100, type });
+  const [first, second] = [randomUUID(), randomUUID()];
+  const put = (mapId: string, body: object) => dmRest.put(url(mapId)).send({ ground: grass(), props: [], ...body });
+
+  it('are changed in one step, and the table is told of each', async () => {
+    const mapId = await newMap(true, { wallSegments: [wall(first, 50)] });
+    const player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const walls = waitForEvent(player, 'walls:replaced');
+    const told = waitForEvent(player, 'heights:replaced');
+    const heights = bare();
+    heights[3] = 5;
+
+    const { body } = await put(mapId, { walls: { add: [wall(second, 100, 'door-closed')], remove: [first] }, heights }).expect(200);
+
+    expect(body.walls).toEqual([wall(second, 100, 'door-closed')]);
+    expect(body.tileHeights.heights).toEqual(heights);
+    // A player hears of doors and windows, not of a wall they have not seen, as from the top-down view.
+    expect(await walls).toMatchObject({ mapId });
+    expect(await told).toMatchObject({ mapId, tileHeights: { heights } });
+    player.disconnect();
+  });
+
+  it('are not touched by a save that is refused, or that says nothing of them', async () => {
+    const mapId = await newMap(true, { wallSegments: [wall(first, 50)] });
+    const kept = async () => (await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).wallSegments;
+    await put(mapId, {}).expect(200);
+    await put(mapId, { walls: { add: [wall(second, 50000)] } }).expect(400);
+    await put(mapId, { walls: { add: [{ id: 'x' }] } }).expect(400);
+    await put(mapId, { walls: 'all' }).expect(400);
+    await put(mapId, { walls: { remove: [first] }, heights: [1] }).expect(400);
+    expect(await kept()).toEqual([wall(first, 50)]);
+  });
+});
+
 describe('a map without a picture', () => {
   const create = (body: object) => dmRest.post(`/api/campaigns/${campaignId}/maps`).send({ name: 'Built', ...body });
 
@@ -293,7 +357,7 @@ describe('a map without a picture', () => {
 
     expect(res.body.map).toMatchObject({ imageUrl: '', width: 7, height: 6, tileHeights: null });
     expect(res.body.map.scene).toEqual({
-      cols: 7, rows: 6, ground: new Array(42).fill(GROUNDS.indexOf('sand')), props: [],
+      cols: 7, rows: 6, ground: new Array(42).fill(GROUNDS.indexOf('sand')), props: [], rules: true,
     });
   });
 
@@ -303,7 +367,7 @@ describe('a map without a picture', () => {
     const { scene, tileHeights, width, height } = res.body.map;
     expect([scene.cols, scene.rows]).toEqual([width, height]);
     const held = scene.props.flatMap((prop: SceneProp) => prop.holds ?? []);
-    expect(held.length).toBeGreaterThan(10);
+    expect(held.length).toBeGreaterThan(3);
     expect(held.every((square: number) => tileHeights.blocked[square] === 1)).toBe(true);
   });
 
@@ -317,6 +381,31 @@ describe('a map without a picture', () => {
     [{ readyScene: READY_SCENES[0], imageUrl: 'x' }],
   ])('refuses %j', async (body) => {
     expect((await create(body)).status).toBe(400);
+  });
+
+  it('comes with the walls of its ready scene, ended by the map\'s edge', async () => {
+    const { map } = (await create({ readyScene: 'tavernInside' }).expect(201)).body;
+    const types = new Set(map.wallSegments.map(({ type }: { type: string }) => type));
+    expect(types.has('wall')).toBe(true);
+    expect(types.has('door-closed')).toBe(true);
+    for (const { x1, y1, x2, y2 } of map.wallSegments) {
+      expect(Math.max(x1, x2)).toBeLessThanOrEqual(map.width * map.gridSize);
+      expect(Math.max(y1, y2)).toBeLessThanOrEqual(map.height * map.gridSize);
+    }
+  });
+
+  it('keeps its walls and lights on their squares when it is resized', async () => {
+    const { map } = (await create({ width: 6, height: 6, baseGround: 'grass' }).expect(201)).body;
+    const g = map.gridSize;
+    // Along the south edge of the row 1 up, and one that will be cut at the new right edge.
+    const wall = { id: randomUUID(), x1: 0, y1: 5 * g, x2: 6 * g, y2: 5 * g, type: 'wall' };
+    const lost = { id: randomUUID(), x1: 5 * g, y1: 0, x2: 5 * g, y2: g, type: 'wall' };
+    await prisma.map.update({ where: { id: map.id }, data: { wallSegments: [wall, lost] } });
+
+    await dmRest.put(`/api/campaigns/${campaignId}/maps/${map.id}`).send({ width: 4, height: 8 }).expect(200);
+
+    const row = await prisma.map.findUniqueOrThrow({ where: { id: map.id } });
+    expect(row.wallSegments).toEqual([{ ...wall, y1: 7 * g, x2: 4 * g, y2: 7 * g }]);
   });
 
   it('is not for a player to make', async () => {

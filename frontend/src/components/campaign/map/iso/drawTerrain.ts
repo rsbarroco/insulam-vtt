@@ -72,6 +72,10 @@ export interface BuiltScene {
   readonly showHeld?: boolean;
   /** Where in its round what burns and hangs is, in ticks (sceneMotion.ts); absent, it is still. */
   readonly beat?: number;
+  /** Pieces that are not drawn: houses whose roof is off, and what stands in a room under one that is on. */
+  readonly hidden?: ReadonlySet<string>;
+  /** Pieces drawn whole although some of their squares are unknown (solidInSight). */
+  readonly whole?: ReadonlySet<string>;
   /** Called when this frame used stand-ins and another should be drawn. */
   readonly onUnfinished?: () => void;
 }
@@ -481,7 +485,10 @@ export function paintBuiltScene(
     ctx.stroke();
   }
 
-  const placed = placedProps(scene, heights, view);
+  const standing = placedProps(scene, heights, view);
+  const placed = built.hidden?.size
+    ? standing.filter(({ prop }) => !built.hidden!.has(prop.id))
+    : standing;
   const shadowOf = (entry: PlacedProp) =>
     drawPropShadow(ctx, entry.look, entry.foot, view.gridSize * (entry.prop.scale ?? 1));
 
@@ -560,7 +567,7 @@ export function paintBuiltScene(
       for (let u = u0; u < u1 && !cut; u++) cut = raised(cellAt(u, v1), entry.height);
       for (let v = v0; v < v1 && !cut; v++) cut = raised(cellAt(u1, v), entry.height);
     }
-    const whole = isGhost || !dim || dim.whole(entry);
+    const whole = isGhost || !dim || dim.whole(entry) || !!built.whole?.has(entry.prop.id);
     if (!isGhost && dim) pictures.set(entry, dim.scenery(entry, picture));
     for (const strip of stripsOf(entry, cut || (wide && !whole))) {
       const key = cellAt(strip.u, strip.v);

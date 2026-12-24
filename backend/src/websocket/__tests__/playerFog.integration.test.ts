@@ -643,7 +643,7 @@ describe('a fight', () => {
     const dm = await listen('dm');
     jest.spyOn(d20, 'rollDie').mockImplementation((sides) => Math.ceil(sides / 2));
     const far = await ask(dm.socket, 'combat.attack', { attackerId: OGRE, targetId: ADA, action: 0 });
-    expect(far.error).toBe('Ada is behind total cover');
+    expect(far.error).toBe('Ada is behind total cover (raised ground)');
   });
 
   it('what the DM does to a creature under fog reaches no player with its place', async () => {

@@ -485,6 +485,13 @@ erDiagram
         bool explorationEnabled
     }
 
+    SceneStamp {
+        string id PK
+        string campaignId FK
+        string name
+        json data
+    }
+
     MapExploration {
         string id PK
         string mapId FK
@@ -631,6 +638,7 @@ erDiagram
     User ||--o{ CharacterTemplate : "published"
     Campaign ||--o{ Character : "has assigned"
     Campaign ||--o{ Map : "has"
+    Campaign ||--o{ SceneStamp : "keeps"
     Map ||--o{ Campaign : "is shown by"
     Map ||--o{ MapExploration : "remembered in"
     User ||--o{ MapExploration : "explores"

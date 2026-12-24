@@ -153,7 +153,7 @@ describe('cover', () => {
     const tall = { ...heights, heights: [...heights.heights] };
     tall.heights[2 * 12 + 8] = 9;
     const hidden = { ...behindWall, board: { ...behindWall.board, heights: tall } };
-    expect(refusal(resolveAttack(hidden, dice()))).toBe('Ogre is behind total cover');
+    expect(refusal(resolveAttack(hidden, dice()))).toBe('Ogre is behind total cover (raised ground)');
   });
 });
 

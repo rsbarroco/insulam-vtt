@@ -79,6 +79,9 @@ describe('terrain', () => {
     expect(sent.ground.filter((g) => g !== 0)).toHaveLength(1);
     expect(sent.props.map((p) => p.id)).toEqual(['near']);
     expect(sent.props[0]).not.toHaveProperty('holds');
+    // Whether the scenery counts in the rules is told as well: a player's own hints go by it.
+    expect(sent).not.toHaveProperty('rules');
+    expect(sceneKnown({ ...scene, rules: true }, known(mapWith([1, 1])))!.rules).toBe(true);
   });
 
   it('sends a light by the square it stands on', () => {

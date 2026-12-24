@@ -11,11 +11,12 @@
 // ============================================
 
 import { lucky } from './species';
-import { coverBetween, distanceFeet, type Cover } from '../../utils/boardSight';
+import { coverWith, distanceFeet, type CoverFound } from '../../utils/boardSight';
 import type { CombatAction } from './actions';
 import { canAct, readConditions, saveModifiers, type Ability } from './conditions';
 import { coverBonus, rollDie, rollMode, savingThrow, type RollDie, type SaveInput, type SaveOutcome } from './d20';
 import { adjustedDamage, applyDamage, halfDamage, rollDamage, type DamageType, type HitPoints, type RolledDamage } from './damage';
+import { behindTotalCover } from './resolveAttack';
 import type { AttackRefusal, AttackRequest, Combatant } from './resolveAttack';
 
 export interface SaveTarget extends Combatant {
@@ -116,18 +117,18 @@ export function resolveSave(request: SaveRequest, roll: RollDie = rollDie): Save
   const farthest =
     action.rangeFeet === undefined ? null : action.rangeFeet + (action.area ? action.area.sizeFeet * (action.area.shape === 'sphere' || action.area.shape === 'cylinder' ? 2 : 1) : 0);
 
-  const covers: Cover[] = [];
+  const covers: CoverFound[] = [];
   for (const target of targets) {
     if (target.saveBonus === null) return refuse(`${target.name} has no ${ABILITY_LABELS[profile.ability]} save to roll`);
     const distance = distanceFeet(source.standing, target.standing, board);
     if (farthest !== null && farthest > 0 && distance > farthest) {
       return refuse(`${target.name} is ${distance} ft away, beyond what ${action.name} can reach (${farthest} ft)`);
     }
-    const cover = coverBetween(source.standing, target.standing, board);
+    const found = coverWith(source.standing, target.standing, board);
     // An area goes round corners or not by its own rules, which are the
     // table's to judge; a single target behind total cover cannot be chosen.
-    if (cover === 'total' && !action.area) return refuse(`${target.name} is behind total cover`);
-    covers.push(cover);
+    if (found.cover === 'total' && !action.area) return refuse(behindTotalCover(target.name, found.by));
+    covers.push(found);
   }
 
   const damage = request.fixed?.damage ?? profile.damage.map((component) => ({ type: component.type, rolled: rollDamage(component.roll, false, request.maximum ? (sides) => sides : roll) }));
@@ -135,7 +136,7 @@ export function resolveSave(request: SaveRequest, roll: RollDie = rollDie): Save
   const results = targets.map((target, index): TargetSaveResult => {
     const state = readConditions(target.conditions, target.exhaustion);
     const modifiers = saveModifiers(state, profile.ability, { dangerSense: target.dangerSense });
-    const cover = profile.ability === 'dex' && covers[index] !== 'total' ? coverBonus(covers[index]) : 0;
+    const cover = profile.ability === 'dex' && covers[index].cover !== 'total' ? coverBonus(covers[index].cover) : 0;
     // Heightened Spell's Disadvantage meets whatever Advantage the creature has, as any other.
     const mode = rollMode(
       modifiers.mode === 'advantage' || target.advantage === true,
@@ -195,9 +196,12 @@ export function resolveSave(request: SaveRequest, roll: RollDie = rollDie): Save
     const inspiration = result.inspired && added ? `fails (${added.total - result.inspired}), ${result.inspiredBy ?? 'Bardic Inspiration'} +${result.inspired}: ` : '';
     const luck = result.turned ? `fails (${result.turned.roll?.total}), Stroke of Luck, the d20 becomes a 20: ` : '';
     const verdict = `${result.rerolled ? `fails (${result.rerolled.roll?.total}), ${result.rerolledBy ?? 'Indomitable'}: ` : ''}${inspiration}${luck}${result.outcome.success ? 'saves' : 'fails'}`;
+    // Cover that raised the save is said with what gave it.
+    const { cover, by } = covers[index];
+    const behind = profile.ability === 'dex' && result.outcome.roll && coverBonus(cover) > 0 ? `, ${cover} cover${by ? `: ${by}` : ''}` : '';
     const harm = damage.length > 0 ? `, ${result.dealt} damage${result.evaded ? ' (Evasion)' : result.protected ? ` (${request.protectedBy ?? 'Careful Spell'})` : ''}` : '';
     const fate = result.instantDeath ? ', killed outright' : result.dropped ? ', drops to 0' : '';
-    return `${result.name} ${verdict}${rolledSave}${harm}${fate}`;
+    return `${result.name} ${verdict}${rolledSave}${behind}${harm}${fate}`;
   });
   const head = `${action.name} (DC ${profile.dc} ${ABILITY_LABELS[profile.ability]}${rolled ? `, ${rolled}` : ''})`;
 
