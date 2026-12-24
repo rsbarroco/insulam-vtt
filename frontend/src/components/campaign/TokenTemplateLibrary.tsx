@@ -157,6 +157,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
         size: template.size || { width: 1, height: 1 },
         type: template.type || TokenType.OBJECT,
         displayMode: template.displayMode || 'pog',
+        figure: template.figure ?? null,
         disposition: template.disposition || null,
         hp: template.hp || null,
         showHpBar: template.showHpBar || false,

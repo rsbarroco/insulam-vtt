@@ -283,6 +283,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         size: creature.size || { width: 1, height: 1 },
         type: TokenType.NPC,
         displayMode: creature.displayMode || 'pog',
+        figure: creature.figure ?? null,
         disposition: creature.disposition,
         hp: { current: hpMax, max: hpMax, temp: 0 },
         showHpBar: true,

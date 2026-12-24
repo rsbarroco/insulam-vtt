@@ -614,6 +614,7 @@ Create a new token template.
   "type": "npc",
   "disposition": "hostile",
   "displayMode": "pog",
+  "figure": null,
   "size": { "width": 1, "height": 1 },
   "hp": { "current": 12, "max": 12, "temp": 0 },
   "showHpBar": true,
@@ -984,7 +985,8 @@ Create a new custom creature template (DM only).
   "creatureType": "elemental",
   "size": { "width": 2, "height": 2 },
   "disposition": "hostile",
-  "displayMode": "pog"
+  "displayMode": "pog",
+  "figure": null
 }
 ```
 

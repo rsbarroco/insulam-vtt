@@ -36,7 +36,7 @@ import {
   useMapPeekTokenId,
   useTokenList,
 } from '@/stores/gameStore';
-import type { CampaignMap, Token } from '@/types';
+import type { CampaignMap, Token, TokenMovedEvent } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { controlsToken } from '@/utils/tokenOwnership';
 import { tokenDisplayName } from '@/utils/tokenDisplayName';
@@ -47,7 +47,7 @@ import { footprintOf, zoneTerrain } from './map/zoneTerrain';
 import { useLongPress } from '@/hooks/useLongPress';
 import { areaCells, standsIn, type AreaOfEffect } from '@/utils/boardArea';
 import { fightSpeed, formatFeet, movementLeft, steadiedSpeed } from '@/utils/turn';
-import { useTokenImages } from './map/useTokenImages';
+import { usePictures, useTokenImages } from './map/useTokenImages';
 import { cachedTokenImage, placeholderColor, DOWNED_TOKEN_ALPHA } from './map/layers/drawTokens';
 import {
   blockingTokensAt,
@@ -55,6 +55,7 @@ import {
   isTokenVisibleTo,
   pickMovableTokenAt,
   pickTokenAt,
+  visibleTokenHp,
 } from './map/tokenHitTest';
 import { releaseHeldToken } from './map/tokenHold';
 import { isTypingInto } from './map/typingTarget';
@@ -86,10 +87,14 @@ import {
 import {
   drawIsoScene,
   ISO_COLOURS,
-  pickTokenDisc,
   type IsoCamera,
   type IsoToken,
 } from './map/iso/drawIsoScene';
+import { pickToken, type IsoFigure } from './map/iso/drawFigures';
+import { beginWalk, onTheirWalks, type Walk } from './map/iso/figureWalk';
+import { facingAfterWalk, straightWalk, walkedPath } from '@/figures/tokenWalk';
+import type { Figure } from '@/figures/types';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
@@ -110,6 +115,20 @@ const BRUSHES: ReadonlyArray<{ mode: BrushMode; icon: typeof ArrowUp; label: str
   { mode: 'difficult', icon: Shrub, label: 'Mark Difficult Terrain (start on a marked square to clear)' },
   { mode: 'blocked', icon: Ban, label: 'Mark impassable squares: trees, rocks, objects (start on a marked square to clear)' },
 ];
+
+const cellOf = (position: { x: number; y: number }): Cell => ({ x: Math.floor(position.x), y: Math.floor(position.y) });
+
+/** A token's figure with its pictures, or null while the front one is not loaded or has failed. */
+function loadedFigure(
+  figure: Figure | null | undefined,
+  pictures: ReadonlyMap<string, HTMLImageElement>
+): IsoFigure | null {
+  if (!figure || figure.kind === 'made') return figure ?? null;
+  const front = pictures.get(figure.front);
+  if (!front || front.naturalWidth === 0) return null;
+  const back = figure.back ? pictures.get(figure.back) : undefined;
+  return { ...figure, front, back: back && back.naturalWidth > 0 ? back : undefined };
+}
 
 /** Where a footprint goes so that the pointed cell is at its middle, kept on the board. */
 export function footprintOriginAt(
@@ -195,6 +214,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   const [showGrid, setShowGrid] = useState(true);
   const [mapImage, setMapImage] = useState<HTMLImageElement | null>(null);
   const [hoverCell, setHoverCell] = useState<Cell | null>(null);
+  /** The token whose body is under the pointer, whichever cell that is over. */
+  const [hoverBodyId, setHoverBodyId] = useState<string | null>(null);
   const [held, setHeld] = useState<Token | null>(null);
   /** The map the held token was picked up on, which is where it goes back to. */
   const heldOnMapRef = useRef<string | null>(null);
@@ -384,19 +405,75 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     [tokens, tokenView]
   );
 
+  const figureAddresses = useMemo(
+    () =>
+      visibleTokens.flatMap(({ figure }) => (figure?.kind === 'picture' ? [figure.front, figure.back] : [])),
+    [visibleTokens]
+  );
+  const figurePictures = usePictures(figureAddresses);
+
+  // ── Walking ────────────────────────────────────────────────────────────
+  // A token moved, by anyone, is at its new square at once; only its drawing
+  // walks there. With reduced motion there are no walks, so it jumps.
+  const reducedMotion = useReducedMotion();
+  const walksRef = useRef(new Map<string, Walk>());
+  const startWalk = useCallback(
+    (token: Token, squares: readonly Cell[]) => {
+      if (reducedMotion || squares.length === 0) return;
+      const running = walksRef.current.get(token.id);
+      walksRef.current.set(
+        token.id,
+        beginWalk(cellOf(token.position), squares, token.facing, performance.now(), running)
+      );
+    },
+    [reducedMotion]
+  );
+  useEffect(() => {
+    if (reducedMotion) walksRef.current.clear();
+  }, [reducedMotion, currentMap?.id]);
+
+  // Moves made by others, and the server putting a token back.
+  useEffect(() => {
+    if (!socket) return;
+    const onTokenMoved = (event: TokenMovedEvent) => {
+      // While someone carries a token it stands where it was here: a figure
+      // walks once it is put down.
+      if (event.dragging) return;
+      const store = useGameStore.getState();
+      const token = store.tokens[event.tokenId];
+      if (!token) return;
+      const from = cellOf(token.position);
+      const to = cellOf(event);
+      startWalk(token, walkedPath(event.path, from, to) ?? straightWalk(from, to));
+      store.receiveTokenMove(event.tokenId, { x: event.x, y: event.y }, false, event.facing);
+    };
+    socket.onTokenMoved(onTokenMoved);
+    return () => {
+      socket.off('token.moved', onTokenMoved);
+    };
+  }, [socket, startWalk]);
+
   const sceneTokens = useMemo<IsoToken[]>(
     () =>
       visibleTokens.map((token) => {
         let alpha = 1;
         if (isTokenDowned(token, characterHpCache)) alpha = DOWNED_TOKEN_ALPHA;
         if (token.layer === TokenLayer.SPIRIT) alpha = Math.min(alpha, 0.6);
+        // Only the DM is sent a hidden token.
+        if (!token.visible) alpha = Math.min(alpha, 0.5);
         if (held?.id === token.id) alpha = 0.35;
         return {
           id: token.id,
-          cell: { x: Math.floor(token.position.x), y: Math.floor(token.position.y) },
+          cell: cellOf(token.position),
           size: token.size,
           image: cachedTokenImage(token, tokenImages),
           colour: placeholderColor(token),
+          initial: (token.name || '?').charAt(0).toUpperCase(),
+          figure: loadedFigure(token.figure, figurePictures),
+          facing: token.facing,
+          name: tokenDisplayName(token),
+          hp: visibleTokenHp(token, characterHpCache, isDM),
+          conditions: token.conditions ?? [],
           ring:
             token.id === currentTurnTokenId
               ? TURN_RING
@@ -406,10 +483,12 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           alpha,
         };
       }),
-    [visibleTokens, characterHpCache, held?.id, tokenImages, currentTurnTokenId, peekTokenId]
+    [visibleTokens, characterHpCache, held?.id, tokenImages, figurePictures, currentTurnTokenId, peekTokenId, isDM]
   );
 
   const hoverToken = useMemo(() => {
+    const onBody = hoverBodyId ? visibleTokens.find((token) => token.id === hoverBodyId) : undefined;
+    if (onBody) return onBody;
     if (!hoverCell) return null;
     for (let i = visibleTokens.length - 1; i >= 0; i--) {
       const token = visibleTokens[i];
@@ -424,7 +503,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       }
     }
     return null;
-  }, [hoverCell, visibleTokens]);
+  }, [hoverCell, hoverBodyId, visibleTokens]);
 
   // ── Reach ──────────────────────────────────────────────────────────────
   // Shown for the held token, or the one pointed at, when it has a speed:
@@ -605,8 +684,15 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         terrain?.(dropCell).blocked === true ||
         blockingTokensAt(tokens, held, dropCell, characterHpCache).length > 0);
     const token = sceneTokens.find((candidate) => candidate.id === held.id);
+    const from = cellOf(held.position);
     return token
-      ? { token, cell: dropCell, blocked, outOfReach: reach !== null && dropPath === null }
+      ? {
+          token,
+          cell: dropCell,
+          facing: facingAfterWalk(from, dropPath ?? straightWalk(from, dropCell), held.facing),
+          blocked,
+          outOfReach: reach !== null && dropPath === null,
+        }
       : null;
   }, [held, dropCell, isDM, tokens, characterHpCache, sceneTokens, reach, dropPath, boardHeights, terrain]);
 
@@ -629,7 +715,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx || !view || canvasSize.width === 0) return;
-    const frame = requestAnimationFrame(() => {
+    let frame = 0;
+    const draw = () => {
       const ratio = window.devicePixelRatio || 1;
       const width = Math.round(canvasSize.width * ratio);
       const height = Math.round(canvasSize.height * ratio);
@@ -644,7 +731,9 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           heights: boardHeights,
           mapImage,
           showGrid,
-          tokens: sceneTokens,
+          tokens: onTheirWalks(sceneTokens, walksRef.current, performance.now(), boardHeights),
+          pixelRatio: ratio,
+          pointedId: hoverToken?.id,
           hoverCell: held ? null : hoverCell,
           drop,
           reach: sceneReach,
@@ -655,7 +744,10 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         { zoom: camera.zoom * ratio, pan: { x: camera.pan.x * ratio, y: camera.pan.y * ratio } },
         { width, height }
       );
-    });
+      // One frame more after a walk ends draws the token standing.
+      if (walksRef.current.size > 0) frame = requestAnimationFrame(draw);
+    };
+    frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
   }, [
     view,
@@ -663,6 +755,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     mapImage,
     showGrid,
     sceneTokens,
+    hoverToken,
     hoverCell,
     held,
     drop,
@@ -687,6 +780,17 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     [camera]
   );
 
+  /** The token whose body is under an iso point, wherever it is on its walk. */
+  const bodyUnder = (at: { x: number; y: number }, among: readonly IsoToken[]): IsoToken | null =>
+    view &&
+    pickToken(
+      at.x,
+      at.y,
+      onTheirWalks(among, walksRef.current, performance.now(), boardHeights),
+      boardHeights,
+      view
+    );
+
   const canEmit = useCallback(() => Boolean(socket?.getSocket()), [socket]);
 
   const cancelHold = useCallback(() => {
@@ -706,13 +810,12 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   const click = (event: React.PointerEvent) => {
     const iso = toIso(event);
     if (!iso || !view || !currentMap) return;
-    const cell = pickCell(iso.x, iso.y, view, boardHeights);
-
     if (attacking) {
       setAttacking(null);
       return;
     }
     if (held) {
+      const cell = pickCell(iso.x, iso.y, view, boardHeights);
       if (!cell) return;
       const target = footprintOriginAt(cell, held.size, {
         cols: currentMap.width,
@@ -736,14 +839,19 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           return;
         }
       }
+      const from = cellOf(held.position);
+      const known = reach ? walkedPath(pathTo(reach, target), from, target) : null;
       if (canEmit())
         socket!.emitTokenMoveEnd({
           tokenId: held.id,
           mapId: currentMap.id,
           x: target.x,
           y: target.y,
+          ...(known && { path: known }),
         });
-      useGameStore.getState().applyTokenMove(held.id, target);
+      const squares = known ?? straightWalk(from, target);
+      startWalk(held, squares);
+      useGameStore.getState().applyTokenMove(held.id, target, facingAfterWalk(from, squares, held.facing));
       // On its own turn, a move inside its reach is counted against its
       // movement. One outside it is the table's to settle, and counts nothing.
       const walked = actingTurn && reach ? reach.stops.get(cellKey(target)) : undefined;
@@ -762,13 +870,14 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       return;
     }
 
-    // A disc stands above its cell and can cover the cells behind it, so the
-    // disc under the pointer is asked first, then the cell.
-    const disc = pickTokenDisc(iso.x, iso.y, sceneTokens, boardHeights, view);
-    const onDisc = disc ? visibleTokens.find((token) => token.id === disc.id) : undefined;
+    // A body stands above its cell and can cover the cells behind it, so the
+    // body under the pointer is asked first, then the cell.
+    const body = bodyUnder(iso, sceneTokens);
+    const onBody = body ? visibleTokens.find((token) => token.id === body.id) : undefined;
+    const cell = pickCell(iso.x, iso.y, view, boardHeights);
     const token =
-      onDisc && canMoveToken(onDisc)
-        ? onDisc
+      onBody && canMoveToken(onBody)
+        ? onBody
         : cell
           ? pickMovableTokenAt(tokens, cell.x, cell.y, canMoveToken, tokenView)
           : null;
@@ -778,12 +887,12 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     if (canEmit()) socket!.emitTokenMoveStart({ tokenId: token.id, mapId: currentMap.id });
   };
 
-  /** The token under the pointer: the disc first, then the cell. */
+  /** The token under the pointer: its body first, then the cell. */
   const tokenUnder = (event: { clientX: number; clientY: number }): Token | null => {
     const iso = toIso(event);
     if (!iso || !view) return null;
-    const disc = pickTokenDisc(iso.x, iso.y, sceneTokens, boardHeights, view);
-    if (disc) return visibleTokens.find((token) => token.id === disc.id) ?? null;
+    const body = bodyUnder(iso, sceneTokens);
+    if (body) return visibleTokens.find((token) => token.id === body.id) ?? null;
     const cell = pickCell(iso.x, iso.y, view, boardHeights);
     return cell ? pickTokenAt(tokens, cell.x, cell.y, tokenView) : null;
   };
@@ -915,16 +1024,17 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     }
     const iso = toIso(event);
     if (!iso || !view || !currentMap) return;
-    // A disc stands above its square and covers the ones behind it, so the
-    // pointer on a disc points at that token's square.
-    const disc = pickTokenDisc(
-      iso.x,
-      iso.y,
-      sceneTokens.filter((token) => token.id !== held?.id),
-      boardHeights,
-      view
+    // A body stands above its square and covers the ones behind it, so the
+    // pointer on a token points at that token's square. While one is carried
+    // the square is the ground's, seen through any body in front of it, so
+    // that it can be put down behind a creature; the body pointed at is still
+    // the one measured to and attacked.
+    const body = bodyUnder(
+      iso,
+      sceneTokens.filter((token) => token.id !== held?.id)
     );
-    const cell = disc ? disc.cell : pickCell(iso.x, iso.y, view, boardHeights);
+    setHoverBodyId(body?.id ?? null);
+    const cell = body && !held ? body.cell : pickCell(iso.x, iso.y, view, boardHeights);
     setHoverCell((previous) =>
       previous?.x === cell?.x && previous?.y === cell?.y ? previous : cell
     );
@@ -1037,7 +1147,10 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerLeave={() => setHoverCell(null)}
+        onPointerLeave={() => {
+          setHoverCell(null);
+          setHoverBodyId(null);
+        }}
         onContextMenu={(event) => event.preventDefault()}
       />
 

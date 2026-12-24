@@ -17,7 +17,8 @@ import {
 } from '../utils/spirit-layer';
 import { emitToMapReaders, emitToMapReadersAs, getSocketInstance } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId } from '../utils/asset-urls';
-import { canReadAssetById, canReferenceAsset, isMapPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
+import { storableFigure, FIGURE_PICTURE_REFUSAL } from '../services/figures';
+import { canReadAssetById, canReferenceAsset, isMapPicture, canControlToken, ownsTokenCharacter, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from '../validators/tokens';
 import { withMapsLocked, clampTokenPosition } from '../utils/mapTokens';
@@ -1491,6 +1492,14 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
 
+    // The pictures of its figure, by the same rule.
+    const figure = shapes.value.figure
+      ? await storableFigure(shapes.value.figure, req.session.userId!, undefined, campaignId)
+      : null;
+    if (shapes.value.figure && !figure) {
+      return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+    }
+
     // Control can only be given to a player of this campaign: the DM needs no
     // naming, and a spectator controls nothing. A token bound to a character
     // is controlled by that character's owner, while they are a player,
@@ -1561,6 +1570,8 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
       // token's owner, so it is set here and by the DM, never by a player.
       sightRadius: shapes.value.sightRadius || speciesSight,
       displayMode: displayMode,
+      figure,
+      ...(shapes.value.facing !== undefined && { facing: shapes.value.facing }),
       statBlock: shapes.value.statBlock ?? null,
       creatureTemplateId: shapes.value.creatureTemplateId ?? null,
       obscured: shapes.value.obscured ?? false,
@@ -1727,7 +1738,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       return res.status(400).json({ error: 'Validation Error', message: 'Invalid display mode' });
     }
 
-    // Players may only update position, rotation, and conditions on tokens they control
+    // Players may only update position, rotation, facing and conditions on tokens they control,
+    // and the figure of one bound to their own character
     // All stat fields (hp, notes, showHpBar, type, disposition, initiative) require DM role
     if (!isDM) {
       // `metadata` is here because nothing reads it structurally and nothing
@@ -1743,6 +1755,15 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
         if (updates[field] !== undefined) {
           return res.status(403).json({ error: 'Forbidden', message: `Only DM can update token field: ${field}` });
         }
+      }
+      // A token's figure follows the rule its picture does. The picture of a
+      // player's token is the one on their character (routes/characters.ts
+      // repaints the tokens bound to it), so whoever owns the character says
+      // what it looks like; a token bound to none, such as a creature lent to
+      // the player, looks as the DM made it. `imageUrl` itself stays above,
+      // since the character holds it; the token is what holds a figure.
+      if (updates.figure !== undefined && !(await ownsTokenCharacter(existingToken, userId))) {
+        return res.status(403).json({ error: 'Forbidden', message: 'Only DM can update token field: figure' });
       }
     }
 
@@ -1800,6 +1821,16 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
 
+    // And of its figure. A player's own reference is checked as the picture on
+    // their character is, without the exception a DM has for pictures already
+    // stored somewhere in the campaign: that may be on a map they are not shown.
+    const nextFigure = shapes.value.figure
+      ? await storableFigure(shapes.value.figure, userId, existingToken.figure, isDM ? campaignId : undefined)
+      : null;
+    if (shapes.value.figure && !nextFigure) {
+      return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+    }
+
     // Build updated token (merge updates with existing)
     const changes: Partial<Token> = {
       ...(shapes.value.name && { name: shapes.value.name }),
@@ -1820,6 +1851,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       ...(updates.initiative !== undefined && { initiative: shapes.value.initiative ?? null }),
       ...(updates.sightRadius !== undefined && { sightRadius: shapes.value.sightRadius ?? 0 }),
       ...(updates.displayMode !== undefined && { displayMode: updates.displayMode }),
+      ...(updates.figure !== undefined && { figure: nextFigure }),
+      ...(shapes.value.facing !== undefined && { facing: shapes.value.facing }),
       // The parsed value, not the raw one: Zod drops keys the schema does not
       // declare, and storing what arrived instead of what was checked is how
       // undeclared fields survived into sheets and then drifted. The create

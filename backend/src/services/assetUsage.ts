@@ -18,6 +18,8 @@ import { prisma } from '../config/database';
 import { extractAssetId } from '../utils/asset-urls';
 import { readJsonObject, readTokens } from '../utils/prisma-json';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
+import { figureAddresses } from '../figures/addresses';
+import { figureNaming } from './permissions';
 
 export type AssetUseKind =
   | 'map'
@@ -97,12 +99,12 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
         select: { name: true, tokenImageUrl: true },
       }),
       db.creatureTemplate.findMany({
-        where: { imageUrl: mentions },
-        select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
+        where: { OR: [{ imageUrl: mentions }, ...figureNaming(assetId)] },
+        select: { name: true, campaignId: true, imageUrl: true, figure: true, campaign: { select: { name: true } } },
       }),
       db.tokenTemplate.findMany({
-        where: { imageUrl: mentions },
-        select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
+        where: { OR: [{ imageUrl: mentions }, ...figureNaming(assetId)] },
+        select: { name: true, campaignId: true, imageUrl: true, figure: true, campaign: { select: { name: true } } },
       }),
       // The track a campaign is playing, and the tracks its time-of-day
       // periods play when the DM switches to them, inside its vibe settings.
@@ -128,7 +130,7 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
   }
 
   for (const m of mapsWithTokens) {
-    const count = readTokens(m.tokens).filter((t) => names(t?.imageUrl)).length;
+    const count = readTokens(m.tokens).filter((t) => names(t?.imageUrl) || figureAddresses(t?.figure).some(names)).length;
     if (count > 0) {
       uses.push({
         kind: 'token', name: m.name, campaignId: m.campaignId, campaignName: m.campaignName,
@@ -154,13 +156,13 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
   }
 
   for (const c of creatures) {
-    if (names(c.imageUrl)) {
+    if (names(c.imageUrl) || figureAddresses(c.figure).some(names)) {
       found({ kind: 'creature', name: c.name, campaignId: c.campaignId, campaignName: c.campaign?.name ?? null });
     }
   }
 
   for (const t of tokenTemplates) {
-    if (names(t.imageUrl)) {
+    if (names(t.imageUrl) || figureAddresses(t.figure).some(names)) {
       found({ kind: 'tokenTemplate', name: t.name, campaignId: t.campaignId, campaignName: t.campaign.name });
     }
   }

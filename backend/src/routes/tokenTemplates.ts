@@ -18,6 +18,7 @@ import {
 import { TOKEN_TYPES } from '../validators/tokens';
 import { issueMessages } from '../validators/issueMessages';
 import { jsonOrNull } from '../utils/prisma-json';
+import { storableFigure, readFigure, FIGURE_PICTURE_REFUSAL } from '../services/figures';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset } from '../services/permissions';
 import logger from '../utils/logger';
@@ -115,6 +116,10 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
     if (!(await canReferenceAsset(imageUrl, req.session.userId!, undefined, campaignId))) {
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
+    const figure = data.figure ? await storableFigure(data.figure, userId, undefined, campaignId) : null;
+    if (data.figure && !figure) {
+      return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+    }
     const template = await prisma.tokenTemplate.create({
       data: {
         id: randomUUID(),
@@ -123,6 +128,7 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
         type: data.type,
         disposition: data.disposition ?? null,
         displayMode: data.displayMode,
+        figure: jsonOrNull(figure),
         size: data.size,
         notes: data.notes ?? null,
         hp: jsonOrNull(data.hp),
@@ -170,6 +176,12 @@ router.put('/:id', campaignDM, async (req: AuthenticatedRequest, res: Response) 
     if (nextImageUrl !== undefined && !(await canReferenceAsset(nextImageUrl, req.session.userId!, existing.imageUrl, campaignId))) {
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
+    const figure = data.figure
+      ? await storableFigure(data.figure, req.session.userId!, readFigure(existing.figure), campaignId)
+      : null;
+    if (data.figure && !figure) {
+      return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+    }
     const updated = await prisma.tokenTemplate.update({
       where: { id },
       data: {
@@ -178,6 +190,7 @@ router.put('/:id', campaignDM, async (req: AuthenticatedRequest, res: Response) 
         ...(data.type !== undefined && { type: data.type }),
         ...(data.disposition !== undefined && { disposition: data.disposition }),
         ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
+        ...(data.figure !== undefined && { figure: jsonOrNull(figure) }),
         ...(data.size !== undefined && { size: data.size }),
         ...(data.notes !== undefined && { notes: data.notes }),
         ...(data.hp !== undefined && { hp: jsonOrNull(data.hp) }),
@@ -242,6 +255,10 @@ router.post('/from-token', campaignDM, async (req: AuthenticatedRequest, res: Re
     if (!(await canReferenceAsset(imageUrl, req.session.userId!, undefined, campaignId))) {
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
+    const figure = data.figure ? await storableFigure(data.figure, userId, undefined, campaignId) : null;
+    if (data.figure && !figure) {
+      return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+    }
     const template = await prisma.tokenTemplate.create({
       data: {
         id: randomUUID(),
@@ -250,6 +267,7 @@ router.post('/from-token', campaignDM, async (req: AuthenticatedRequest, res: Re
         type: data.type,
         disposition: data.disposition ?? null,
         displayMode: data.displayMode,
+        figure: jsonOrNull(figure),
         size: data.size,
         notes: data.notes ?? null,
         hp: jsonOrNull(data.hp),
@@ -318,6 +336,12 @@ router.post('/:id/copy-to/:targetCampaignId', campaignDM, async (req: Authentica
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
 
+    const sourceFigure = readFigure(source.figure);
+    const figure = sourceFigure ? await storableFigure(sourceFigure, userId, undefined, targetCampaignId) : null;
+    if (sourceFigure && !figure) {
+      return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+    }
+
     // Create the copy in the target campaign
     const copy = await prisma.tokenTemplate.create({
       data: {
@@ -327,6 +351,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignDM, async (req: Authentica
         type: source.type,
         disposition: source.disposition,
         displayMode: source.displayMode,
+        figure: jsonOrNull(figure),
         size: source.size as Prisma.InputJsonValue,
         notes: source.notes,
         hp: jsonOrNull(source.hp),

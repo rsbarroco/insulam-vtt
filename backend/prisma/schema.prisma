@@ -665,6 +665,7 @@ model CreatureTemplate {
   size         Json        @default("{\"width\":1,\"height\":1}") // Size object
   disposition  String      @default("hostile")                     // friendly/neutral/hostile
   displayMode  String      @default("pog")                         // pog/top-down/full-art
+  figure       Json?       // How it stands in the tactical view (figures/types.ts); null is a round marker
 
   // Who made it: null for the seeded SRD creatures, and for any whose
   // author's account has been deleted, which keeps the creature. `source`
@@ -717,6 +718,7 @@ model TokenTemplate {
   type        String  @default("object") // 'player' | 'npc' | 'object'
   disposition String? // 'friendly' | 'neutral' | 'hostile' | null
   displayMode String  @default("pog") // 'pog' | 'top-down' | 'full-art'
+  figure      Json? // How it stands in the tactical view (figures/types.ts); null is a round marker
   size        Json    @default("{\"width\":1,\"height\":1}")
   notes       String? @db.Text
   hp          Json? // { current, max, temp } or null

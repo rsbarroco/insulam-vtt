@@ -20,6 +20,8 @@ import { withMapsLocked, clampTokenPosition } from '../../utils/mapTokens';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { bestEffort, campaignSockets, stillInCampaign } from '../utils';
 import { offerOpportunityAttacks, zonesAfterMove } from './combat';
+import { facingAfterWalk, straightWalk, walkedPath } from '../../figures/tokenWalk';
+import type { Facing } from '../../figures/types';
 
 /** How one member is sent a dragged token. */
 interface FrameRecipient {
@@ -157,6 +159,17 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
   }
 
   /**
+   * Which way the token faces, for a recipient's copy of a move. Obscuring a
+   * token hides its facing (utils/tokenMask), so whoever is sent the mask is
+   * not told it here either.
+   */
+  function facingShownTo(token: Token, recipient: AuthenticatedSocket): { facing?: Facing } {
+    const masked = token.obscured === true && recipient.role !== 'DM'
+      && !canControlToken(recipient.role, token.controlledBy, recipient.userId);
+    return masked || token.facing === undefined ? {} : { facing: token.facing };
+  }
+
+  /**
    * A move event to everyone the map fetch would send this token to: every
    * DM, and a player for whom the role filter keeps it (visible, on their
    * plane). One path for every token, so a hidden token and a spirit-plane
@@ -190,7 +203,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         const sent = filterTokensByRole([token], recipient.role ?? 'PLAYER', spiritVisibility.get(recipient.userId) ?? false, recipient.userId);
         if (sent.length === 0) continue;
       }
-      s.emit(event, { ...payload, movedBy: moverShownTo(token, recipient) });
+      s.emit(event, { ...payload, ...facingShownTo(token, recipient), movedBy: moverShownTo(token, recipient) });
     }
   }
 
@@ -278,7 +291,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           const holds = audience.holding.has(s.id);
           if (recipient?.sees(token)) {
             if (!holds) s.emit('token:appeared', { token: recipient.shown(token), mapId: drag.mapId });
-            s.emit('token.moved', back);
+            s.emit('token.moved', { ...back, ...facingShownTo(token, s as unknown as AuthenticatedSocket) });
           } else if (holds) {
             s.emit('token:disappeared', { tokenId, mapId: drag.mapId });
           }
@@ -456,7 +469,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * TOKEN.MOVE.END - User finishes dragging (final position)
    * Updates database and broadcasts to campaign
    */
-  socket.on('token.move.end', async (data: { tokenId: string; mapId: string; x: number; y: number }) => {
+  socket.on('token.move.end', async (data: { tokenId: string; mapId: string; x: number; y: number; path?: unknown }) => {
     try {
       if (!socket.campaignId) {
         socket.emit('error', { message: 'Not authenticated to a campaign' });
@@ -545,7 +558,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           const holds = s.id === socket.id || audience === null || audience.holding.has(s.id);
           if (recipient && recipient.sees(token)) {
             if (!holds) s.emit('token:appeared', { token: recipient.shown(token), mapId });
-            s.emit('token.moved', back);
+            s.emit('token.moved', { ...back, ...facingShownTo(token, s as unknown as AuthenticatedSocket) });
           } else if (holds && s.id !== socket.id && recipient) {
             s.emit('token:disappeared', { tokenId, mapId });
           }
@@ -580,11 +593,17 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // DM's add or delete landing during the drag used to be written away.
       const cameFrom = { ...token.position };
       token.position = { x, y };
+      // The squares walked, as the mover's screen found them, or straight
+      // there; the token is left facing the way its last step went. Only for
+      // looks: what the move costs and provokes is decided elsewhere.
+      const path = walkedPath(data.path, cameFrom, token.position);
+      token.facing = facingAfterWalk(cameFrom, path ?? straightWalk(cameFrom, token.position), token.facing);
+      const facing = token.facing;
       const updatedTokens = await withMapsLocked([mapId], async (tx) => {
         const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
         const tokens = readTokens(fresh.tokens);
         const index = tokens.findIndex((t) => t.id === tokenId);
-        if (index !== -1) tokens[index] = { ...tokens[index], position: { x, y } };
+        if (index !== -1) tokens[index] = { ...tokens[index], position: { x, y }, ...(facing !== undefined && { facing }) };
         await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
         return tokens;
       });
@@ -604,7 +623,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         for (const s of stillInCampaign(members, socket.campaignId)) {
           const authedSocket = s as unknown as AuthenticatedSocket;
           if (authedSocket.role === 'DM') {
-            s.emit('token.moved', { tokenId, mapId, x, y, movedBy: socket.userId });
+            s.emit('token.moved', { tokenId, mapId, x, y, ...(path && { path }), ...facingShownTo(token, authedSocket), movedBy: socket.userId });
             continue;
           }
           if (!authedSocket.userId) continue;
@@ -636,9 +655,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
           const moved = visibleById.get(tokenId);
           if (moved) {
+            // Without the squares it walked: some may be out of this player's sight.
             // Visible: position update AND the full token (frontend deduplicates),
             // in case this player did not have it yet.
-            s.emit('token.moved', { tokenId, mapId, x, y, movedBy: moverShownTo(token, authedSocket) });
+            s.emit('token.moved', { tokenId, mapId, x, y, ...facingShownTo(token, authedSocket), movedBy: moverShownTo(token, authedSocket) });
             s.emit('token:appeared', { token: moved, mapId });
           } else if (mayHave.has(tokenId)) {
             s.emit('token:disappeared', { tokenId, mapId });
@@ -663,7 +683,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       } else {
         // The sender included, as confirmation that the write went through.
         await emitMoveToVisibleSockets(
-          'token.moved', token, mapId, map.campaign.currentMapId, { tokenId, mapId, x, y }, true
+          'token.moved', token, mapId, map.campaign.currentMapId, { tokenId, mapId, x, y, ...(path && { path }) }, true
         );
       }
 

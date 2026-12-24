@@ -10,6 +10,7 @@ import { ImportVibeSettingsSchema } from './campaigns';
 import { SPIRIT_STYLE_PATTERN } from '../utils/styleAllowlists';
 import { NpcStatBlockSchema } from './statBlock';
 import { TokenHpSchema, TokenSightRadiusSchema, TokenSizeSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from './tokens';
+import { FacingSchema, FigureSchema } from './figures';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, MAP_LIMITS, MAX_FOG_CELLS } from './maps';
 import { TOKEN_LIMITS } from './tokenLimits';
 import { CAMPAIGN_LIMITS } from './campaignLimits';
@@ -141,6 +142,9 @@ export const ImportTokenSchema = z.object({
   initiative: z.number().nullable().optional().catch(null),
   sightRadius: TokenSightRadiusSchema.nullable().optional().catch(null),
   displayMode: TokenDisplayModeSchema.default('pog').catch('pog'),
+  // A figure the app cannot read costs the token only its figure.
+  figure: FigureSchema.nullable().optional().catch(null),
+  facing: FacingSchema.optional().catch(undefined),
   statBlock: StatBlockSchema.nullable().optional(),
   // A UUID, as the token routes require; anything else links to nothing.
   creatureTemplateId: z.uuid().nullable().optional().catch(null),
@@ -223,6 +227,7 @@ export const CreatureTemplateSchema = z.object({
   // disposition the app cannot draw
   disposition: z.enum(TOKEN_DISPOSITIONS).optional().catch(undefined),
   displayMode: TokenDisplayModeSchema.optional().catch(undefined),
+  figure: FigureSchema.nullable().optional().catch(null),
 }).strip();
 
 // ── Token template ──────────────────────────────────────────────────────────
@@ -235,6 +240,7 @@ export const TokenTemplateImportSchema = z.object({
   type: TokenTypeSchema.catch('object'),
   disposition: TokenDispositionSchema,
   displayMode: TokenDisplayModeSchema.optional().catch(undefined),
+  figure: FigureSchema.nullable().optional().catch(null),
   size: TokenSizeSchema.optional().catch(undefined),
   notes: z.string().max(5000).nullable().optional(),
   hp: ImportHpSchema,

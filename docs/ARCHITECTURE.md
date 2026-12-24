@@ -556,6 +556,7 @@ erDiagram
         json size
         string disposition
         string displayMode
+        json figure
         string imageUrl
         string createdById FK
         string campaignId FK
@@ -576,6 +577,7 @@ erDiagram
         string name
         string type
         json size
+        json figure
         json statBlock
     }
 

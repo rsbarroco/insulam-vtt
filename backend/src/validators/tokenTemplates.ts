@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { NpcStatBlockSchema } from './statBlock';
 import { STAT_BLOCK_LIMITS } from './statBlockLimits';
+import { FigureSchema } from './figures';
 import { TokenSizeSchema, TokenHpSchema, TokenSightRadiusSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from './tokens';
 
 // ── Shared sub-schemas ──────────────────────────────────────────────────────
@@ -20,6 +21,7 @@ export const CreateTokenTemplateSchema = z.object({
   type: z.enum(TOKEN_TYPES).default('object'),
   disposition: z.enum(TOKEN_DISPOSITIONS).nullable().optional(),
   displayMode: z.enum(TOKEN_DISPLAY_MODES).default('pog'),
+  figure: FigureSchema.nullable().optional(),
   size: TokenSizeSchema.default({ width: 1, height: 1 }),
   notes: z.string().max(STAT_BLOCK_LIMITS.maxNotesLength).nullable().optional(),
   hp: TokenHpSchema.nullable().optional(),
@@ -34,6 +36,7 @@ export const UpdateTokenTemplateSchema = z.object({
   type: z.enum(TOKEN_TYPES).optional(),
   disposition: z.enum(TOKEN_DISPOSITIONS).nullable().optional(),
   displayMode: z.enum(TOKEN_DISPLAY_MODES).optional(),
+  figure: FigureSchema.nullable().optional(),
   size: TokenSizeSchema.optional(),
   notes: z.string().max(STAT_BLOCK_LIMITS.maxNotesLength).nullable().optional(),
   hp: TokenHpSchema.nullable().optional(),
@@ -52,6 +55,7 @@ export const SaveTokenAsTemplateSchema = z.object({
   type: z.enum(TOKEN_TYPES).default('object'),
   disposition: z.enum(TOKEN_DISPOSITIONS).nullable().optional(),
   displayMode: z.enum(TOKEN_DISPLAY_MODES).default('pog'),
+  figure: FigureSchema.nullable().optional(),
   size: TokenSizeSchema.default({ width: 1, height: 1 }),
   notes: z.string().max(STAT_BLOCK_LIMITS.maxNotesLength).nullable().optional(),
   hp: TokenHpSchema.nullable().optional(),

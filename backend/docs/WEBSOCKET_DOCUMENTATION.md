@@ -688,6 +688,7 @@ socket.on('token.moved', (data) => {
   mapId: string;
   x: number;        // Final grid column, a whole number of squares
   y: number;        // Final grid row, a whole number of squares
+  path?: { x: number; y: number }[];  // The squares walked, in order, the last one (x, y). Only for looks
 }
 ```
 
@@ -700,12 +701,14 @@ socket.on('token.moved', (data) => {
 - Coordinates must be whole numbers of grid squares (`error` "Invalid token move data" otherwise)
 - Position must be within map bounds
 - Token must exist
+- `path` is taken when it has at most 200 whole squares, each next to the one before, from where the token stood to the drop; any other is ignored, with no `error`, and the move counts as a straight one
 - User must have permission
 - A drop whose footprint (the token's `size`) would hang off the far edge is moved back until it fits, as the client does before sending; the stored position and every `token.moved` carry the corrected `x` and `y`
 
 **Database Update:**
 - Updates `Map.tokens` JSON array
 - Persists final position
+- Persists the token's `facing` (0 north, 1 east, 2 south, 3 west): the way of the last step walked
 
 **Broadcast:** `token.moved` to the members the map fetch would send this token to (every DM; a player only if the token is visible and on a plane they can see), the sender included. On a lit map the DM's sockets get `token.moved`, and each of those players is tested against their sight where the token stopped: one who sees it gets `token.moved` and then `token:appeared` (with the token as that player is sent it: never notes or a stat block, hit points only when its bar is on or the token is theirs, darkvision only for their own, and an obscured token as a shape with no identity), and one who does not gets `token:disappeared`. When the token is one of that player's own, whoever moved it, their sight has moved with it, so they are also sent `token:appeared` or `token:disappeared` for every other token they may have, their own tokens apart, as their new sight decides. A hidden token's final position reaches DMs only. `movedBy` is null for anyone but the DM and the mover while the token is obscured.
 **Broadcast Payload:**
@@ -716,8 +719,15 @@ socket.on('token.moved', (data) => {
   x: number;
   y: number;
   movedBy: string | null;
+  facing?: 0 | 1 | 2 | 3;             // Which way the token faces now
+  path?: { x: number; y: number }[];  // The squares walked, when the mover sent them
 }
 ```
+
+`facing` is left out for a player who is sent the token only as an obscured
+shape. On a lit map only the DM is sent `path`: some of its squares may be out
+of a player's sight. Without a `path`, draw the move as a straight one. Neither
+is measured against anything; how far a token may move is not decided here.
 
 **Why broadcast to sender?**
 Provides confirmation that database update succeeded. Client can use this to:

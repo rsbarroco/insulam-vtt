@@ -21,3 +21,15 @@ describe.each(['raycasting.ts', 'spatialIndex.ts', 'visibilityRule.ts', 'tokenMa
     expect(backendCopy).toBe(frontendCopy);
   });
 });
+
+/**
+ * What a figure is and which way a walk leaves it facing. The server checks
+ * and stores both; the client draws by them.
+ */
+describe.each(['types.ts', 'tokenWalk.ts'])('figures/%s', (file) => {
+  it('is byte-for-byte identical in backend/src/figures and frontend/src/figures', () => {
+    const backendCopy = readFileSync(path.resolve(__dirname, '../../figures', file), 'utf8');
+    const frontendCopy = readFileSync(path.resolve(__dirname, '../../../../frontend/src/figures', file), 'utf8');
+    expect(backendCopy).toBe(frontendCopy);
+  });
+});

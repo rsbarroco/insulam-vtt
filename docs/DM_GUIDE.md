@@ -1020,10 +1020,14 @@ The **Tactical view** button at the top of the map draws the current map on a di
 
 - Turn the view a quarter turn at a time with the arrow buttons or **Q** and **E**. Zoom with the wheel, drag to pan.
 - Tokens are picked up and put down with a click, as in the top-down view, and the move reaches everyone in either view.
+- A token with a figure stands upright on its square, turned to you, and shows its front or its back by the way it faces on the map. It turns to where it walks and keeps that facing; a creature on more than one square stands as much taller. A token without a figure keeps its round picture, on a small stand.
+- A moved token walks there square by square on everyone's screen. With your system's "reduce motion" setting on, it jumps instead.
+- Over each token's head are its hit point bar, its name and its conditions, by the same rules as in the top-down view: players see a creature's hit points only when you show its bar, and an obscured token as an unknown creature. On a small board, names appear for the token whose turn it is and the one you point at.
+- Click a token anywhere on its body, not only its square. While you carry a token, a left click puts it down on the ground behind any body in the way, and a right click means the body.
 - The grid button hides or shows the grid lines.
 - The button that switches to the other view is the last one in the map's toolbar, in both views; on a narrow screen it shows only its icon.
 
-**What it does not do yet.** The tactical view draws no fog of war and no dynamic lighting, so players are offered it only on a map where both are off; on any other map they stay in the top-down view, and are returned to it if you switch either on. You may use it on any map. Walls, lights, fog, the ruler, hit point bars and the token menu are in the top-down view only. The plan is in [TACTICAL_MODE.md](TACTICAL_MODE.md).
+**What it does not do yet.** The tactical view draws no fog of war and no dynamic lighting, so players are offered it only on a map where both are off; on any other map they stay in the top-down view, and are returned to it if you switch either on. You may use it on any map. Walls, lights, fog, the ruler and the token menu are in the top-down view only. The plan is in [TACTICAL_MODE.md](TACTICAL_MODE.md).
 
 ### Shaping the ground
 

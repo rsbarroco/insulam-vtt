@@ -12,6 +12,7 @@ describe('maskObscuredToken', () => {
     characterId: 'char-1', type: 'player' as const, disposition: 'friendly' as const,
     hp: { current: 5, max: 9, temp: 0 }, showHpBar: true, initiative: 14, creatureTemplateId: 'tmpl-1',
     displayMode: 'full-art' as const, obscured: true,
+    figure: { kind: 'made' as const, recipe: { v: 1 as const, parts: { hat: 'hood' }, colours: {} } }, facing: 3 as const,
     // A field tokens do not have today, standing in for one added later.
     description: 'the party thief in a guard uniform',
   };
@@ -53,6 +54,9 @@ describe('maskObscuredToken', () => {
   it('is built from a list of what may be known, so a field added later is left out by default', () => {
     const sent = maskObscuredToken(token);
     expect(sent).not.toHaveProperty('description');
+    // What it looks like and the way it looks say who it is.
+    expect(sent).not.toHaveProperty('figure');
+    expect(sent).not.toHaveProperty('facing');
     expect(Object.keys(sent).sort()).toEqual([...MASKED_TOKEN_FIELDS].sort());
   });
 
@@ -115,6 +119,7 @@ describe('tokenSentTo', () => {
     const everything = {
       ...token, characterId: 'char-1', type: 'npc' as const, disposition: 'hostile' as const, initiative: 12,
       displayMode: 'pog' as const, creatureTemplateId: 'tmpl-1', showHpBar: true,
+      figure: { kind: 'made' as const, recipe: { v: 1 as const, parts: {}, colours: {} } }, facing: 1 as const,
       // A field tokens do not have today, standing in for a DM-only one added later.
       trapTrigger: 'the third flagstone',
     };

@@ -344,6 +344,8 @@ When your DM is using a map without fog of war or dynamic lighting, a **Tactical
 - **Turn the view** a quarter turn at a time with the two arrow buttons or the **Q** and **E** keys, so nothing stays hidden behind a tall tile.
 - **Zoom** with the mouse wheel, **drag** to pan, and use the frame button to fit the whole map back on screen.
 - **Move your token** exactly as in the top-down view: click it to pick it up, click a square to put it down, or press **Esc** to put it back.
+- Creatures with a **figure** stand upright on their square and turn to where they walk; the others keep their round picture on a small stand. A moved token walks there square by square, or jumps if your system asks for reduced motion. Click a creature anywhere on its body.
+- Over each token are its name, its conditions, and its hit points when you may see them, as in the top-down view. On a small screen, names appear for the token whose turn it is and the one you point at.
 - The bottom-left corner shows the square under your pointer and its height.
 - If a token has a speed, pointing at it or picking it up tints the squares it can reach this turn in blue, and the hint counts the feet to the square you are pointing at and warns of a fall. Stepping off a drop of 10 feet or more is a fall: the VTT rolls the damage (1d6 for every 10 feet), takes it from your hit points and leaves you **Prone**. You can still put your token down outside them, on a square tinted amber; your DM decides whether that stands.
 

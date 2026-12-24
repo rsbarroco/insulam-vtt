@@ -11,10 +11,8 @@
 
 import { heightAt, isBlocked, isDifficult, type HeightGrid } from './heightGrid';
 import {
-  cellDepth,
   cellDiamond,
   drawOrder,
-  footprintCentre,
   isoMetrics,
   projectPoint,
   type Cell,
@@ -22,26 +20,21 @@ import {
   type IsoView,
   type Point,
 } from './projection';
+import {
+  drawStandingToken,
+  drawTokenLabels,
+  standAnchor,
+  tokenBodyCentre,
+  type IsoToken,
+} from './drawFigures';
+
+export type { IsoToken } from './drawFigures';
+export { footprintHeight, nearestFootprintCell } from './footprint';
 
 /** Zoom and pan of the iso scene on the canvas. */
 export interface IsoCamera {
   readonly zoom: number;
   readonly pan: Point;
-}
-
-/** A token as the scene draws it. */
-export interface IsoToken {
-  readonly id: string;
-  /** Bottom-left cell of the footprint. */
-  readonly cell: Cell;
-  readonly size: { readonly width: number; readonly height: number };
-  readonly image: HTMLImageElement | undefined;
-  /** Fill behind the picture, and the whole disc when there is none. */
-  readonly colour: string;
-  /** Ring round the disc: whose turn it is, or the token being pointed at. */
-  readonly ring?: string;
-  /** 1 is solid. A held or downed token is drawn fainter. */
-  readonly alpha: number;
 }
 
 export interface IsoScene {
@@ -51,12 +44,18 @@ export interface IsoScene {
   readonly mapImage: HTMLImageElement | null;
   readonly showGrid: boolean;
   readonly tokens: readonly IsoToken[];
+  /** Device pixels to a CSS pixel, which names and bars are sized by. */
+  readonly pixelRatio?: number;
+  /** The token pointed at, whose name is shown at any zoom. */
+  readonly pointedId?: string | null;
   /** The cell under the pointer. */
   readonly hoverCell: Cell | null;
   /** Where a held token would be put down, and whether it may be. */
   readonly drop: {
     readonly token: IsoToken;
     readonly cell: Cell;
+    /** Which way the token would face there. */
+    readonly facing?: IsoToken['facing'];
     readonly blocked: boolean;
     /** The token has a reach and this cell is outside it. The move is still allowed. */
     readonly outOfReach?: boolean;
@@ -112,64 +111,7 @@ export const ISO_COLOURS = {
   sightClear: 'rgba(96, 200, 120, 0.95)',
   sightCover: 'rgba(235, 170, 60, 0.95)',
   sightBlocked: 'rgba(220, 80, 70, 0.95)',
-  shadow: 'rgba(0, 0, 0, 0.35)',
-  tokenEdge: 'rgba(0, 0, 0, 0.75)',
 } as const;
-
-/** How much of a cell's width a token's disc takes. */
-const TOKEN_DISC_SHARE = 0.55;
-
-/** The cell of a footprint nearest the viewer, which decides when it is drawn. */
-export function nearestFootprintCell(
-  cell: Cell,
-  size: { width: number; height: number },
-  view: IsoView
-): Cell {
-  let nearest = cell;
-  let depth = -Infinity;
-  for (let dy = 0; dy < size.height; dy++) {
-    for (let dx = 0; dx < size.width; dx++) {
-      const candidate = { x: cell.x + dx, y: cell.y + dy };
-      const candidateDepth = cellDepth(candidate, view);
-      if (candidateDepth > depth) {
-        depth = candidateDepth;
-        nearest = candidate;
-      }
-    }
-  }
-  return nearest;
-}
-
-/** The tallest cell under a footprint: a large token stands on the highest ground it covers. */
-export function footprintHeight(
-  cell: Cell,
-  size: { width: number; height: number },
-  heights: HeightGrid | null
-): number {
-  let tallest = 0;
-  for (let dy = 0; dy < size.height; dy++) {
-    for (let dx = 0; dx < size.width; dx++) {
-      tallest = Math.max(tallest, heightAt(heights, cell.x + dx, cell.y + dy));
-    }
-  }
-  return tallest;
-}
-
-/** Radius of a token's disc in iso pixels. */
-export function tokenRadius(size: { width: number; height: number }, view: IsoView): number {
-  return isoMetrics(view.gridSize).halfW * TOKEN_DISC_SHARE * Math.max(size.width, size.height);
-}
-
-/** Centre of a token's upright disc in iso pixels. */
-export function tokenDiscCentre(
-  cell: Cell,
-  size: { width: number; height: number },
-  heights: HeightGrid | null,
-  view: IsoView
-): Point {
-  const foot = footprintCentre(cell, size, footprintHeight(cell, size, heights), view);
-  return { x: foot.x, y: foot.y - tokenRadius(size, view) };
-}
 
 function tracePolygon(ctx: CanvasRenderingContext2D, points: readonly Point[]): void {
   ctx.beginPath();
@@ -253,50 +195,6 @@ function drawTileSides(ctx: CanvasRenderingContext2D, diamond: Diamond, drop: nu
   ctx.fill();
 }
 
-function drawToken(
-  ctx: CanvasRenderingContext2D,
-  token: IsoToken,
-  scene: IsoScene,
-  alpha = token.alpha
-): void {
-  const { view, heights } = scene;
-  const radius = tokenRadius(token.size, view);
-  const centre = tokenDiscCentre(token.cell, token.size, heights, view);
-  const foot = { x: centre.x, y: centre.y + radius };
-
-  ctx.save();
-  ctx.globalAlpha = alpha;
-
-  // Shadow on the tile, so the disc reads as standing on it.
-  ctx.beginPath();
-  ctx.ellipse(foot.x, foot.y, radius * 0.8, radius * 0.4, 0, 0, Math.PI * 2);
-  ctx.fillStyle = ISO_COLOURS.shadow;
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
-  ctx.fillStyle = token.colour;
-  ctx.fill();
-  if (token.image && token.image.naturalWidth > 0) {
-    ctx.save();
-    ctx.clip();
-    ctx.drawImage(token.image, centre.x - radius, centre.y - radius, radius * 2, radius * 2);
-    ctx.restore();
-  }
-  ctx.lineWidth = Math.max(1.5, radius * 0.08);
-  ctx.strokeStyle = ISO_COLOURS.tokenEdge;
-  ctx.stroke();
-
-  if (token.ring) {
-    ctx.beginPath();
-    ctx.arc(centre.x, centre.y, radius + ctx.lineWidth * 1.5, 0, Math.PI * 2);
-    ctx.lineWidth = Math.max(2, radius * 0.12);
-    ctx.strokeStyle = token.ring;
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 /** Tint the top faces of a footprint. */
 /** An impassable square: darkened, with a cross from corner to corner. */
 function drawImpassable(ctx: CanvasRenderingContext2D, diamond: Diamond, zoom: number): void {
@@ -361,7 +259,7 @@ export function drawIsoScene(
   // Which tokens are drawn straight after which cell.
   const standingOn = new Map<string, IsoToken[]>();
   const stand = (token: IsoToken) => {
-    const anchor = nearestFootprintCell(token.cell, token.size, view);
+    const anchor = standAnchor(token, scene);
     const key = `${anchor.x},${anchor.y}`;
     const list = standingOn.get(key);
     if (list) list.push(token);
@@ -369,7 +267,15 @@ export function drawIsoScene(
   };
   for (const token of scene.tokens) stand(token);
   // The held token's ghost stands where it would be put down.
-  const ghost = scene.drop ? { ...scene.drop.token, cell: scene.drop.cell, alpha: 0.6 } : null;
+  const ghost: IsoToken | null = scene.drop
+    ? {
+        ...scene.drop.token,
+        cell: scene.drop.cell,
+        facing: scene.drop.facing ?? scene.drop.token.facing,
+        walk: undefined,
+        alpha: 0.6,
+      }
+    : null;
   if (ghost) stand(ghost);
 
   // The cells under every footprint the token could stop on, and under the
@@ -445,9 +351,15 @@ export function drawIsoScene(
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.hover, scene);
     }
     if (tokens) {
-      for (const token of tokens) drawToken(ctx, token, scene);
+      for (const token of tokens) drawStandingToken(ctx, token, scene, camera.zoom);
     }
   }
+
+  drawTokenLabels(ctx, scene.tokens, scene, {
+    zoom: camera.zoom,
+    pixelRatio: scene.pixelRatio,
+    pointedId: scene.pointedId,
+  });
 
   // Each spell area's name, over its centre square (or its caster), above everything on the board.
   for (const zone of scene.zones ?? []) {
@@ -469,8 +381,8 @@ export function drawIsoScene(
   // Over everything, so the line reads even where a tile hides one end.
   if (scene.sightLine) {
     const { from, to, colour } = scene.sightLine;
-    const a = tokenDiscCentre(from.cell, from.size, heights, view);
-    const b = tokenDiscCentre(to.cell, to.size, heights, view);
+    const a = tokenBodyCentre(from, scene);
+    const b = tokenBodyCentre(to, scene);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
@@ -481,31 +393,4 @@ export function drawIsoScene(
     ctx.setLineDash([]);
   }
   ctx.restore();
-}
-
-/**
- * The token whose disc is under an iso pixel, nearest the viewer first, or
- * null. A disc stands above its cell, so it can cover cells behind it; this
- * is asked before the cell under the pointer.
- */
-export function pickTokenDisc(
-  isoX: number,
-  isoY: number,
-  tokens: readonly IsoToken[],
-  heights: HeightGrid | null,
-  view: IsoView
-): IsoToken | null {
-  let found: IsoToken | null = null;
-  let foundDepth = -Infinity;
-  for (const token of tokens) {
-    const centre = tokenDiscCentre(token.cell, token.size, heights, view);
-    const radius = tokenRadius(token.size, view);
-    if (Math.hypot(isoX - centre.x, isoY - centre.y) > radius) continue;
-    const depth = cellDepth(nearestFootprintCell(token.cell, token.size, view), view);
-    if (depth >= foundDepth) {
-      found = token;
-      foundDepth = depth;
-    }
-  }
-  return found;
 }

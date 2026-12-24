@@ -107,6 +107,51 @@ own data.
 | 13 | Adventures | An adventure as an ordered set of prepared maps and encounters, with objectives and challenges, that the GM runs scene by scene. |
 | 14 | Combat resolution | On a creature's turn: choose an action, see valid targets and the area, confirm, and the server rolls, applies damage and conditions and writes the result to the log. The GM can adjust or undo. Fog and dynamic lighting in the tactical view. |
 
+### The look: standing figures and built scenes
+
+The tactical view becomes a scene: painted characters standing upright on a
+raised board, always turned to the viewer, among scenery the GM builds. The
+technique (flat figures in a scene with depth) is common to many games. The
+art here is this project's own: smooth, illustrated shapes with soft shading
+and a clean outline, not pixel art, and nothing taken from or made to
+resemble a particular game.
+
+| # | Phase | What ships |
+| --- | --- | --- |
+| 15 | Standing figures | A token in the tactical view stands as a full figure with its feet on the tile, a shadow under it, a name, a hit point bar and condition marks. It faces one of four ways, seen from the front or the back and mirrored for the other two, turns as it walks and steps from square to square. Facing is only for looks. A token without a figure keeps its round marker, now on a stand. |
+| 16 | Your own picture | Any player uploads a picture for their own token: a full figure with a clear background, front and, if they have one, back, placed on the tile with a size and foot position they can adjust. |
+| 17 | Character maker | A figure built from parts drawn by this project: body, species features, face, hair, clothes, armour, weapon, shield and colours, with a live preview in all four directions. It suggests a start from the character's species, class and equipment. Saved as the choices, not as a picture, so it can be changed later. |
+| 18 | Scene maker | The GM paints ground (grass, dirt, stone, sand, water, snow, wood) onto cells and places scenery (trees, rocks, houses, walls, fences, furniture, lamps), which stand on the board, turn with the camera and fade when a figure is behind them. A map can start blank, with no picture. Scenery can block squares, as raised ground does. |
+| 19 | Monsters as figures | Drawn figures for the kinds of creature in the reference document, chosen by type and size, so a fight has no plain discs. |
+| 20 | Life in the scene | Short motions for attacking, casting, being hit and falling, and effects for spells and damage numbers. Reduced-motion settings are obeyed. |
+| 21 | Light and fog in the scene | Fog, vision and light sources drawn in the tactical view, so players can use it on every map (the rest of design decision 7). |
+| 22 | Ready to play | A sample campaign made with these tools, a full fight played in a browser by a GM and players on a computer and a phone, and the faults it shows fixed. |
+
+### How the work runs
+
+The work goes round one loop until the list under "Finished means" holds.
+
+1. **Plan.** Read the status table and the faults found, and choose the next
+   slices. Slices built at the same time must not depend on each other.
+2. **Build.** One branch for each slice, with tests and documentation.
+3. **Test.** Type checks, lint and tests, then the real application in a
+   browser. What the browser shows wrong goes back into the plan.
+4. **Ship.** One pull request for each slice, merged when every CI job
+   passes. An instance is updated from `main`, as
+   [DEPLOYMENT.md](DEPLOYMENT.md) describes, when its owner decides.
+5. **Record.** Update the status table, then start again.
+
+**Finished means** that, in a browser and without help from the table:
+
+- a player creates a character with the guided builder and makes or uploads
+  its figure;
+- a GM builds a scene from blank, with ground, height and scenery, and puts
+  monsters in it;
+- a whole fight is played in the tactical view, on a computer and on a phone,
+  with every class feature and spell the reference document gives either
+  resolved by the server or listed in the DM guide as left to the table;
+- everyone at the table sees the same scene, with hidden things hidden.
+
 ### The rules and what may be shipped
 
 Wizards of the Coast publishes the core of the 2024 rules as the System
@@ -203,7 +248,7 @@ matters, change per map.
 | 0 Plan | Done |
 | 1 Geometry core | Done: `map/iso/heightGrid.ts`, `map/iso/projection.ts` |
 | 2 Height data | Done: `Map.tileHeights`, `GET` and `PUT /maps/:id/heights`, the `heights:replaced` event, carried through resize, export and import |
-| 3 Isometric view | Done: `MapView.tsx` switches between `MapCanvas` and `TacticalMapCanvas.tsx`, drawn by `map/iso/drawIsoScene.ts`. No fog, lighting, hit point bars or token menu in this view yet |
+| 3 Isometric view | Done: `MapView.tsx` switches between `MapCanvas` and `TacticalMapCanvas.tsx`, drawn by `map/iso/drawIsoScene.ts`. No fog, lighting or token menu in this view yet |
 | 4 Height brush | Done: raise, lower and level brushes with undo in `TacticalMapCanvas.tsx`, from `map/iso/heightBrush.ts` and `map/iso/useHeightBrush.ts` |
 | 5 Movement reach | Done, then reworked by phase 6: the reach flood fill, highlighted cells and path preview |
 | 6 Movement by the rules | Done: speed from the stat block or set on the token, eight-way movement with the map's diagonal rule, slopes, climbs and falls, in `map/iso/reach.ts`. Replaces phase 5's Move and Jump. Player character speed is set by hand until the server reads sheets |
@@ -215,3 +260,11 @@ matters, change per map.
 | 12 Monsters of the reference document | Done: the 330 stat blocks of the SRD 5.2.1 are in `backend/src/rules/dnd/data/srd-5.2.1-monsters.json` (built by `scripts/srd-monsters.py`, read by `monsters.ts`), and the creature library is filled from them (`services/creatureSeed.ts`) in place of the 2014 creatures it used to fetch |
 | 13 | Not started |
 | 14 Combat resolution | Part done: attack rolls and saving throws. `backend/src/rules/dnd/resolveAttack.ts` and `resolveSave.ts` decide them, and `websocket/handlers/combat.ts` (`combat.actions`, `combat.attack`, `combat.save`) applies the damage and logs the roll; `AttackMenu.tsx` asks for them in the tactical view. Distance and cover are in `utils/boardSight.ts`, the same file on both sides. Casting a levelled spell spends a spell slot of the level chosen. An effect with an area is aimed at a creature, or at an empty square (`combat.save` with `point`, checked against its range): `utils/boardArea.ts` finds the squares it covers and the menu sends everyone standing in them. `featureEffects.ts` reads from a sheet's features how many attacks the Attack action makes (Extra Attack) and which features cost a Bonus Action or a Reaction; the turn counts attacks and offers those features. Death saving throws are rolled by `combat.deathSave` and marked by damage at 0 Hit Points. Class features with uses are counted on the sheet (`resources.ts`, `featureUses`): Second Wind heals and Action Surge gives the action back through `combat.feature`, and rests give the uses back. Rage is applied as a `rage` mark (resistance, Rage Damage, Strength Advantage, no spells). Sneak Attack adds the Rogue's dice once on each turn (`rules/dnd/sneakAttack.ts`). Bardic Inspiration, Channel Divinity, Wild Shape, Focus Points, Sorcery Points and Favored Enemy are counted and given back on rests (`rules/dnd/resources.ts`); their effects are the table's. Cunning Action and a Monk's Focus change the turn as Bonus Actions (`rules/dnd/bonusActions.ts`). Lay on Hands heals from the Paladin's pool, or ends Poisoned, through the server. The Help action (`combat.help`) leaves a `help` mark for an ally's next attack; the Ready action (`combat.ready`) a `ready` mark, released by `combat.attack` with `readied: true`. Healing spells (`combat.heal`) roll and apply their healing. Concentration is a `concentration` mark, saved for on damage (`combat.concentrate` starts or ends one by hand). A stat block's Legendary Actions are counted per round (`legendary` marks). A stat block's Multiattack is read into its attacks (`rules/dnd/multiattack.ts`) and made from the attack menu in one go. A stat block's "(Recharge 5–6)" action is spent when used and rolled for at the start of its creature's turn (a `recharge` mark). Conditions a stat block's hit or failed save gives (`rules/dnd/actionConditions.ts`) are put on the target, and those tied to a creature's next turn come off when it starts or ends; a repeated save is rolled at the end of the target's turn (`websocket/turnHooks.ts`). Armor Class from equipped armor, Shield, Unarmored Defense and Defense (`utils/srdArmor.ts`, both sides). Feats (`rules/dnd/feats.ts`): Savage Attacker, Archery, Great Weapon Fighting in attacks; Alert and Dwarven Toughness at creation. Species traits (`rules/dnd/species.ts`): Darkvision on a character's new token, species resistances, Halfling Luck, Orc Relentless Endurance. The DM can undo the last resolved combat actions (`websocket/combatUndo.ts`). Still to do: other features' effects, and fog and lighting in the tactical view |
+| 15 Standing figures | Done: a token's `figure` and `facing` (`frontend/src/figures/types.ts`, the same file in `backend/src/figures`), carried by tokens, token templates and creatures. `map/iso/drawFigures.ts` draws and picks the standing tokens, with names, hit point bars and condition marks; `map/iso/figureRaster.ts` keeps made figures as pictures; `map/iso/figureWalk.ts` walks a moved token from square to square, for everyone who sees the move. The token menu of the top-down view is still missing here, and there is no screen yet that sets a figure (phases 16 and 17) |
+| 16 Your own picture | Not started |
+| 17 Character maker | Being built |
+| 18 Scene maker | Being built |
+| 19 Monsters as figures | Not started |
+| 20 Life in the scene | Not started |
+| 21 Light and fog in the scene | Not started |
+| 22 Ready to play | Being built: a first round of play in a browser to find faults |
