@@ -229,4 +229,15 @@ describe('combat.rest', () => {
     });
     expect((await ask(player, 'combat.rest', { characterId: other.id, kind: 'short' })).error).toBe('That is not a D&D 5e character you can rest');
   });
+
+  it('leaves the dead dead, unless the DM says so', async () => {
+    const dead = { ...heroSheet(), hp: { current: 0, maximum: 30, temporary: 0 }, deathSaves: { successes: 0, failures: 3 } };
+    await prisma.character.update({ where: { id: heroCharacterId }, data: { data: toJson(dead) } });
+    const refused = await ask(dm, 'combat.rest', { characterId: heroCharacterId, kind: 'long' });
+    expect(refused).toMatchObject({ ok: false, dead: true, error: 'Hero is dead, and a Long Rest does not raise the dead' });
+    expect((await heroData()).hp.current).toBe(0);
+    expect((await ask(dm, 'combat.rest', { characterId: heroCharacterId, kind: 'short', raiseDead: true })).ok).toBe(false);
+    expect((await ask(dm, 'combat.rest', { characterId: heroCharacterId, kind: 'long', raiseDead: true })).ok).toBe(true);
+    expect((await heroData()).hp.current).toBe(30);
+  });
 });

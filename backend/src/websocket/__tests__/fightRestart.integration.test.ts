@@ -584,6 +584,16 @@ describe('the turn of a dead monster', () => {
     expect(now.get()).toMatchObject({ currentTokenId: HERO, round: 2 });
   });
 
+  it('is passed over for a dead character too, whom the DM can go back to', async () => {
+    await setSheet({ ...casterSheet(), hp: { current: 0, maximum: 40, temporary: 0 }, deathSaves: { successes: 1, failures: 3 } });
+    fight({ currentTokenId: GOBLIN });
+    await next();
+    expect(now.get().currentTokenId).not.toBe(HERO);
+    expect(now.get()).toMatchObject({ round: 2, skipped: [HERO] });
+    await next({ backTo: HERO });
+    expect(now.get().currentTokenId).toBe(HERO);
+  });
+
   it('counts rounds over the end of the order, and gives a living legendary creature its uses back', async () => {
     fight({
       currentTokenId: ALLY,

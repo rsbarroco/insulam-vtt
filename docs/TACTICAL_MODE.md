@@ -256,7 +256,9 @@ matters, change per map.
   A Cube is placed around the creature aimed at (one an even number of
   squares wide reaches one square further left and up), or laid against the
   caster when the spell's Cube starts there (Thunderwave). An Emanation reaches its
-  size from the caster's edges. Heights are not counted.
+  size from the caster's edges. Heights are not counted. Where the scenery
+  counts in the rules, a creature with total cover from the point the area
+  starts at is left out of it (`backend/src/utils/clearPath.ts`).
 - **Sight and cover.** A creature stands two height steps tall for each
   square of its size. Lines run from the top of the attacker to four heights
   on the target. Ground that rises above a line blocks it. None blocked is no

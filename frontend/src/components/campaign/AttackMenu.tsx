@@ -171,7 +171,7 @@ export default function AttackMenu({
         ? [
             // An Emanation leaves its caster out, and the spell does not.
             { ...attacker, label: `${attacker.name} (yourself)` },
-            ...around(Math.max(5, action.buff.rangeFeet)).filter(notSelf),
+            ...around(Math.max(5, action.buff.rangeFeet)).filter((one) => notSelf(one) && !one.foe),
           ].filter(notTarget)
         : action.cast
           ? [

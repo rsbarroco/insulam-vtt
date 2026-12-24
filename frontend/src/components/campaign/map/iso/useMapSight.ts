@@ -18,7 +18,7 @@ import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGameStore } from '@/stores/gameStore';
 import { controlsToken } from '@/utils/tokenOwnership';
-import { tokenCentre } from '@/utils/tokenCentre';
+import { spacePoints } from '@/utils/tokenCentre';
 import { propSquares, type MapScene } from '@/utils/mapScene';
 import { difficultScenery, sceneryFor, wallsOfRoom, withScenery } from '@/utils/sceneRules';
 import type { WallEdit } from '@/utils/sceneStamp';
@@ -402,8 +402,7 @@ export function useMapSight(options: {
       : tokens.filter((token) => {
           // The server withholds what is out of sight; this is the safeguard.
           if (!canSee || isOwn(token)) return true;
-          const { x, y } = tokenCentre(token, gridSize, rows);
-          return canSee(x, y);
+          return spacePoints(token, gridSize, rows).some(({ x, y }) => canSee(x, y));
         });
     const view = {
       isDM: wholeView,

@@ -25,6 +25,8 @@ GRID = 50
 GROUNDS = ["none", "grass", "dirt", "stone", "cobble", "sand", "water", "snow", "wood", "lava"]
 # Scenery that closes its squares, and what each piece covers, as utils/mapScene.ts has them.
 BLOCKS = {"oak", "pine", "birch", "deadTree", "rocks", "boulder", "houseSmall", "houseLarge", "tower", "ruin", "wall", "fence", "well", "cart", "statue", "bookshelf"}
+# Scenery that burns, and lights the map by itself: no light is drawn for it.
+BURNS = {"lamp", "torch", "campfire", "candle"}
 
 
 class Board:
@@ -57,6 +59,8 @@ class Board:
                 prop["tint"] = tint
             if kind in BLOCKS:
                 prop["blocks"] = True
+            if kind in BURNS:
+                prop["light"] = True
             self.props.append(prop)
 
     def wall(self, *points, kind="wall"):
@@ -65,7 +69,7 @@ class Board:
             self.walls.append({"x1": x1 * GRID, "y1": round((self.rows - y1) * GRID), "x2": x2 * GRID, "y2": round((self.rows - y2) * GRID), "type": kind})
 
     def lamp(self, x, y, bright, dim, color="#ffcc66"):
-        """A light in the middle of a square."""
+        """A light that comes from no piece of scenery, in the middle of a square."""
         self.lights.append({"x": x * GRID + GRID // 2, "y": (self.rows - y) * GRID - GRID // 2, "brightRadius": bright, "dimRadius": dim, "color": color, "enabled": True})
 
     def reveal(self, *box):
@@ -89,7 +93,7 @@ class Board:
                 for i, token in enumerate(same, 1):
                     token["name"] = f"{name} {i}"
         out = {"name": self.name, "width": self.cols, "height": self.rows, "gridSize": GRID, "feetPerSquare": 5, "diagonalRule": "flat", **self.light}
-        out["scene"] = {"ground": self.ground, "props": self.props}
+        out["scene"] = {"ground": self.ground, "props": self.props, "rules": True}
         if any(self.heights):
             out["heights"] = self.heights
         if any(self.difficult):
@@ -148,8 +152,7 @@ def village():
     b.put("barrel", (17, 9), (8, 13))
     b.put("crate", (17, 8), (14, 13))
     b.put("banner", (11, 14), tint="#3f6f8f")
-    lamps = [(9, 13), (16, 13), (9, 7), (16, 7), (3, 12), (23, 12)]
-    b.put("lamp", *lamps)
+    b.put("lamp", (9, 13), (16, 13), (9, 7), (16, 7), (3, 12), (23, 12))
     b.put("fence", (8, 5), (9, 5), (10, 5), (15, 5), (16, 5))
     b.put("oak", (0, 18), (6, 18), (1, 13), (24, 5), (0, 5), (17, 18))
     b.put("birch", (9, 17), (25, 14), (24, 9))
@@ -157,8 +160,6 @@ def village():
     b.put("tallGrass", (1, 3), (3, 3), (9, 3), (10, 3), (15, 3), (16, 3), (22, 3), (24, 3), (2, 4), (23, 4))
     b.put("flowers", (8, 15), (18, 10), (2, 12), (17, 14), tint="#d9b7e0")
     b.put("stump", (4, 18))
-    for x, y in lamps:
-        b.lamp(x, y, 4, 8)
     # What is left of the daylight: dim everywhere, bright nowhere.
     for x, y in ((5, 5), (20, 5), (5, 15), (20, 15)):
         b.lamp(x, y, 0, 15, "#8a7fb0")
@@ -271,10 +272,6 @@ def chapel():
     b.put("bush", (3, 14), (20, 5), (14, 1))
     b.put("fence", (8, 3), (15, 3))
     b.put("lamp", (9, 4), (14, 4), (10, 15), (13, 15))
-    for x, y in ((9, 4), (14, 4)):
-        b.lamp(x, y, 4, 8)
-    for x, y in ((10, 15), (13, 15)):
-        b.lamp(x, y, 3, 7, "#8fd6c4")
     b.lamp(20, 8, 2, 4, "#ffb35c")
     b.lamp(12, 1, 0, 12, "#8a7fb0")
     b.reveal(0, 0, 23, 4)
@@ -305,9 +302,8 @@ def vault():
     outline = [(1, 1), (1, 17), (6, 17), (8, 15), (16, 15), (18, 17), (23, 17), (23, 10), (21, 8), (23, 6), (23, 1), (17, 1), (15, 2), (9, 2), (7, 1), (1, 1)]
     b.wall(*outline)
     # A wall of rock hides the way in from the island.
-    # Its ends stop short of the corner, so two creatures there still see each other.
-    b.wall((5, 6), (5, 7.7))
-    b.wall((5, 10.3), (5, 12))
+    b.wall((5, 6), (5, 8))
+    b.wall((5, 10), (5, 12))
     b.put("stairs", (1, 9), turn=1)
     b.put("wall", (5, 6), (5, 7), (5, 10), (5, 11))
     b.put("statue", (10, 11), (10, 6))
@@ -318,7 +314,6 @@ def vault():
     b.put("ruin", (20, 11))
     b.put("barrel", (21, 14), (22, 14))
     b.put("crate", (22, 15), (3, 6))
-    b.lamp(12, 9, 3, 7, "#8fd6c4")
     b.lamp(2, 9, 3, 6)
     b.lamp(21, 14, 2, 5, "#ffb35c")
     b.lamp(8, 4, 0, 5, "#4fae9b")

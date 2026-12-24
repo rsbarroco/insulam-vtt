@@ -17,7 +17,7 @@ interface LandsAidPickerProps {
   /** The dice the creature healed regains: "2d6". */
   dice: string;
   /** The creatures in the area. */
-  creatures: Array<{ id: string; name: string }>;
+  creatures: Array<{ id: string; name: string; foe?: boolean }>;
   busy: boolean;
   /** Use it: the creatures that save, and the one that regains Hit Points, if any. */
   onUse: (targetIds: string[], healId: string | undefined) => void;
@@ -70,7 +70,7 @@ export default function LandsAidPicker({
               className="input-cozy text-xs py-1"
             >
               <option value="">Nobody</option>
-              {creatures.map((creature) => (
+              {creatures.filter((creature) => !creature.foe).map((creature) => (
                 <option key={creature.id} value={creature.id}>
                   {creature.name}
                 </option>

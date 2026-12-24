@@ -20,6 +20,8 @@ export interface Creature {
   name: string;
   /** Dead: left out of a spell's targets until the caster asks for it. */
   dead?: boolean;
+  /** On the other side: left out of the lists of whom a spell helps. */
+  foe?: boolean;
 }
 
 export const signed = (bonus: number) => (bonus >= 0 ? `+${bonus}` : String(bonus));

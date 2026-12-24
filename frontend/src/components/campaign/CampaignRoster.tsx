@@ -63,6 +63,8 @@ export default function CampaignRoster() {
   // refetches can answer out of order.
   const rosterSeq = useRef(0);
   const fighting = useGameStore((s) => s.combat.active);
+  /** A dead character the DM gave a Long Rest, until it is confirmed. */
+  const [raising, setRaising] = useState<{ characterId: string; error: string } | null>(null);
   /** A rest the DM chose during a fight, until it is confirmed. */
   const [restInFight, setRestInFight] = useState<(() => void) | null>(null);
 
@@ -250,6 +252,8 @@ export default function CampaignRoster() {
   const rest = async (characterId: string, kind: 'short' | 'shortFinish' | 'long' | 'magicalCunning', restore?: true) => {
     if (!socket) return;
     const answer = restore ? await socket.rest(characterId, kind, undefined, true) : await socket.rest(characterId, kind);
+    // A Long Rest leaves the dead out, unless the DM says so knowingly.
+    if (!answer.ok && answer.dead) return setRaising({ characterId, error: answer.error });
     showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'success' : 'error');
   };
   // Rests are resolved by the D&D rules, for D&D 5e characters.
@@ -631,6 +635,22 @@ export default function CampaignRoster() {
           restInFight?.();
         }}
         onCancel={() => setRestInFight(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={raising !== null}
+        title="Raise the dead?"
+        message={`${raising?.error ?? ''}. Bring this character back to life with all its Hit Points anyway?`}
+        confirmLabel="Raise from the dead"
+        variant="danger"
+        onConfirm={() => {
+          setRaising(null);
+          if (raising)
+            void socket?.raiseWithLongRest(raising.characterId).then((answer) =>
+              showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'success' : 'error')
+            );
+        }}
+        onCancel={() => setRaising(null)}
       />
 
       <ConfirmDialog

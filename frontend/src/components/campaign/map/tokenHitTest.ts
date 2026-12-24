@@ -209,11 +209,9 @@ function footprintsOverlap(
  * choice rather than something the rules spell out.
  *
  * Only the same layer counts: a spirit-realm token does not block a token on
- * the material one. Hidden tokens are skipped as well, and deliberately so —
- * this runs on the client, where a player has never been sent them. Enforcing
- * the same rule on the server would turn a refused move into a way to probe for
- * invisible creatures, which is exactly the kind of leak the server-side token
- * filter exists to prevent.
+ * the material one. Hidden tokens are skipped as well: this runs on the client,
+ * where a player has never been sent them. The server refuses a player's move
+ * onto one of those itself, and says only that the way is blocked.
  */
 export function blockingTokensAt(
   tokens: readonly Token[],

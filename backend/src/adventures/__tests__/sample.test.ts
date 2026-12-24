@@ -12,6 +12,8 @@ import { findSpell } from '../../rules/dnd/spells';
 import { allRules } from '../../rules/dnd/rulesText';
 import { CHARACTER_RULE_KEYS, type CharacterRules } from '../../utils/characterRules';
 import { propSquares, type SceneProp } from '../../utils/mapScene';
+import { sceneLights } from '../../utils/sceneRules';
+import { creatureSees } from '../../utils/spirit-layer';
 import { findSrdArmor } from '../../utils/srdArmor';
 import { findSrdWeapon } from '../../utils/srdWeapons';
 import { validateCharacterData } from '../../validators/game-systems';
@@ -112,5 +114,62 @@ describe('the sample adventure', () => {
     // Everyone of a full table arrives on a marked square: none is taken or blocked.
     const party = scene.entry.map(() => ({ token: { position: { x: 0, y: 0 }, size: { width: 1, height: 1 } } }));
     expect(placeParty(party, scene.entry, map.tokens, { width: map.width, height: map.height, heights: map.tileHeights })).toEqual(scene.entry);
+  });
+
+  it.each(read.maps.map((map) => [map.name, map] as const))('%s: its scenery counts in the rules, and no light is drawn twice', (_name, map) => {
+    expect(map.scene!.rules).toBe(true);
+    const own = sceneLights(map.scene, map.gridSize, 5);
+    const burning = map.scene!.props.filter((prop) => ['lamp', 'torch', 'campfire', 'candle'].includes(prop.kind));
+    expect(own).toHaveLength(burning.length);
+    const at = (light: { x: number; y: number }) => `${light.x},${light.y}`;
+    const places = [...own, ...map.lights].map(at);
+    expect(new Set(places).size).toBe(places.length);
+  });
+
+  it.each(read.maps.map((map) => [map.name, map] as const))('%s: a party can walk from every entry square to every creature, the doors once open', (_name, map) => {
+    const { width, height, gridSize } = map;
+    const grid = map.tileHeights;
+    const cross = (ax: number, ay: number, bx: number, by: number) =>
+      map.wallSegments.some((wall) => {
+        const w = { x1: wall.x1 / gridSize, y1: height - wall.y1 / gridSize, x2: wall.x2 / gridSize, y2: height - wall.y2 / gridSize };
+        if (wall.type.startsWith('door')) return false;
+        const side = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) => Math.sign((qx - px) * (ry - py) - (qy - py) * (rx - px));
+        return (
+          side(ax, ay, bx, by, w.x1, w.y1) !== side(ax, ay, bx, by, w.x2, w.y2) &&
+          side(w.x1, w.y1, w.x2, w.y2, ax, ay) !== side(w.x1, w.y1, w.x2, w.y2, bx, by)
+        );
+      });
+    const level = (x: number, y: number) => grid?.heights[y * width + x] ?? 0;
+    const reach = (from: { x: number; y: number }) => {
+      const seen = new Set([`${from.x},${from.y}`]);
+      const queue = [from];
+      while (queue.length > 0) {
+        const { x, y } = queue.shift()!;
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height || seen.has(`${nx},${ny}`)) continue;
+          if (grid?.blocked?.[ny * width + nx] || cross(x + 0.5, y + 0.5, nx + 0.5, ny + 0.5)) continue;
+          if (grid?.cliff && level(nx, ny) - level(x, y) >= grid.cliff) continue;
+          seen.add(`${nx},${ny}`);
+          queue.push({ x: nx, y: ny });
+        }
+      }
+      return seen;
+    };
+    for (const entry of read.scenes.find((scene) => scene.mapId === map.id)!.entry) {
+      const there = reach(entry);
+      expect(map.tokens.filter((token) => !there.has(`${token.position.x},${token.position.y}`)).map((token) => token.name)).toEqual([]);
+    }
+  });
+
+  it('hides the island of the vault behind whole walls, and shows whoever stands past their end', () => {
+    const map = read.maps.find((one) => one.name === 'The Bell Vault')!;
+    const board = { ...map, wallSegments: map.wallSegments, globalIllumination: true };
+    const at = (x: number, y: number) => ({ position: { x, y }, size: { width: 1, height: 1 }, sightRadius: 0 });
+    // Diagonally past the end of the wall, both ways, at both ends.
+    for (const [a, b] of [[at(4, 7), at(5, 8)], [at(4, 10), at(5, 9)]]) {
+      expect(creatureSees(a, b, board)).toBe(true);
+      expect(creatureSees(b, a, board)).toBe(true);
+    }
+    expect(creatureSees(at(4, 7), at(6, 7), board)).toBe(false);
   });
 });

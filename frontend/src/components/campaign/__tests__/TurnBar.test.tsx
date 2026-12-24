@@ -100,6 +100,9 @@ const as = (role: string, userId: string) => {
   h.userId = userId;
 };
 
+/** Open the panel that holds the less used actions. */
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: 'More' }));
+
 beforeEach(() => {
   localStorage.clear();
   h.emitTurnUpdate.mockReset();
@@ -268,6 +271,15 @@ describe('a character at 0 Hit Points', () => {
     expect(h.rollDeathSave).toHaveBeenCalledWith('hero');
   });
 
+  it.each(['stable', 'dead'] as const)('has no death save to make once %s', (state) => {
+    as('PLAYER', 'player-1');
+    down(0);
+    useGameStore.getState().setCharacterHp('char-1', { current: 0, max: 30, temp: 0, down: state });
+    render(<TurnBar />);
+    expect(screen.getByText('Unconscious')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Death save' })).not.toBeInTheDocument();
+  });
+
   it('is not offered one on its feet, nor to someone who cannot act for it', () => {
     as('PLAYER', 'player-1');
     down(7);
@@ -307,6 +319,7 @@ describe('what the character’s features give its turn', () => {
     h.listCombatActions.mockResolvedValue(abilities);
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Features' }));
     expect(screen.getByText(/1d10 plus your Fighter level/)).toBeInTheDocument();
 
@@ -321,6 +334,7 @@ describe('what the character’s features give its turn', () => {
     h.listCombatActions.mockResolvedValue(abilities);
     fight({ turn: { ...fresh, bonusAction: true } });
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Features' }));
     expect(screen.getByRole('button', { name: 'Use Second Wind as a Bonus Action' })).toBeDisabled();
   });
@@ -509,6 +523,7 @@ describe('class features with uses', () => {
     h.listCombatActions.mockResolvedValue(listing([{ name: 'Second Wind', max: 2, used: 0 }]));
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Features' }));
     expect(screen.getByText(/2\/2 left/)).toBeInTheDocument();
 
@@ -524,6 +539,7 @@ describe('class features with uses', () => {
     h.listCombatActions.mockResolvedValue(listing([{ name: 'Second Wind', max: 2, used: 2 }]));
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Features' }));
     expect(screen.getByRole('button', { name: 'Use Second Wind as a Bonus Action' })).toBeDisabled();
   });
@@ -533,6 +549,7 @@ describe('class features with uses', () => {
     h.listCombatActions.mockResolvedValue(listing([{ name: 'Action Surge', max: 1, used: 0 }]));
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Action Surge (1/1)' }));
     await waitFor(() => expect(h.useFeature).toHaveBeenCalledWith('hero', 'Action Surge'));
   });
@@ -548,6 +565,7 @@ describe('a barbarian', () => {
     h.listCombatActions.mockResolvedValue({ ok: true, actions: [], attacksPerAction: 1, features: [], resources: [{ name: 'Rage', max: 3, used: 0 }] });
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Rage (3/3)' }));
     await waitFor(() => expect(h.useFeature).toHaveBeenCalledWith('hero', 'Rage'));
   });
@@ -557,6 +575,7 @@ describe('a barbarian', () => {
     h.listCombatActions.mockResolvedValue({ ok: true, actions: [], attacksPerAction: 1, features: [], resources: [{ name: 'Rage', max: 3, used: 1 }] });
     fight({ marks: [{ kind: 'rage', attackerId: 'hero', targetId: 'hero', turnEndsLeft: 2 }] });
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'End Rage' }));
     await waitFor(() => expect(h.useFeature).toHaveBeenCalledWith('hero', 'End Rage'));
   });
@@ -575,6 +594,7 @@ describe('a barbarian', () => {
     });
     fight({ marks: [{ kind: 'rage', attackerId: 'hero', targetId: 'hero', turnEndsLeft: 1 }] });
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Extend Rage' }));
     await waitFor(() => expect(h.useFeature).toHaveBeenCalledWith('hero', 'Extend Rage'));
     fireEvent.click(screen.getByRole('button', { name: 'Regain Rages' }));
@@ -609,6 +629,7 @@ describe('the features the server counts', () => {
     });
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Focus Points (4/4)' }));
     await waitFor(() => expect(h.useFeature).toHaveBeenCalledWith('hero', 'Focus Points'));
     expect(screen.getByRole('button', { name: 'Channel Divinity (0/2)' })).toBeDisabled();
@@ -625,6 +646,7 @@ describe('the features the server counts', () => {
     });
     fight({ turn: { movementSpent: 0, dashes: 0, action: null, bonusAction: true, attacks: 0 } });
     render(<TurnBar />);
+    openMore();
     expect(await screen.findByRole('button', { name: 'Bardic Inspiration (3/3)' })).toBeDisabled();
   });
 
@@ -640,6 +662,7 @@ describe('the features the server counts', () => {
     h.useFeature.mockReset().mockResolvedValue({ ok: true, summary: 'Hero gives Ogre a d6 Bardic Inspiration die', left: 2 });
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Bardic Inspiration (3/3)' }));
     fireEvent.change(screen.getByLabelText('Creature inspired'), { target: { value: 'ogre' } });
     fireEvent.click(screen.getByRole('button', { name: 'Inspire' }));
@@ -659,6 +682,7 @@ describe('the features the server counts', () => {
     h.useFeature.mockReset().mockResolvedValue({ ok: true, summary: 'Hero expends a level 2 spell slot', left: 1 });
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.change(await screen.findByLabelText('Spell slot for Font of Inspiration'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Font of Inspiration' }));
     await waitFor(() =>
@@ -683,6 +707,7 @@ describe('a paladin', () => {
     });
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Lay on Hands (15/15)' }));
     fireEvent.change(screen.getByLabelText('Creature touched'), { target: { value: 'ogre' } });
     fireEvent.change(screen.getByLabelText('Hit Points to restore'), { target: { value: '7' } });
@@ -714,6 +739,7 @@ describe('concentration', () => {
     h.listCombatActions.mockResolvedValue({ ok: true, actions: [], attacksPerAction: 1, features: [], resources: [], concentrationSpells: ['Bless', 'Haste'] });
     fight();
     const { unmount } = render(<TurnBar />);
+    openMore();
     fireEvent.change(await screen.findByLabelText('Concentration spell'), { target: { value: 'Haste' } });
     fireEvent.click(screen.getByRole('button', { name: 'Concentrate' }));
     await waitFor(() => expect(h.concentrate).toHaveBeenCalledWith('hero', { spell: 'Haste' }));
@@ -724,6 +750,44 @@ describe('concentration', () => {
     expect(await screen.findByText('Concentrating: Bless')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'End concentration' }));
     await waitFor(() => expect(h.concentrate).toHaveBeenCalledWith('hero', { end: true }));
+  });
+});
+
+describe('a character with many features', () => {
+  it('keeps them behind one button, and the bar to what every turn uses', async () => {
+    as('PLAYER', 'player-1');
+    const names = ['Rage', 'Lay on Hands', 'Bardic Inspiration', 'Focus Points', 'Channel Divinity'];
+    h.listCombatActions.mockResolvedValue({
+      ok: true,
+      actions: [],
+      attacksPerAction: 1,
+      features: [],
+      resources: names.map((name) => ({ name, max: 3, used: 0 })),
+    });
+    fight();
+    render(<TurnBar />);
+    await waitFor(() => expect(h.listCombatActions).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: /End turn/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rage (3/3)' })).toBeNull();
+    openMore();
+    for (const name of names) expect(await screen.findByRole('button', { name: `${name} (3/3)` })).toBeInTheDocument();
+    openMore();
+    expect(screen.queryByRole('button', { name: 'Rage (3/3)' })).toBeNull();
+  });
+});
+
+describe('the end of a fight', () => {
+  const fallen = { ...OGRE, disposition: 'hostile', hp: { current: 0, max: 20, temporary: 0 } } as unknown as Token;
+
+  it('tells the DM alone that every hostile creature is down', () => {
+    fight();
+    useGameStore.getState().setTokens([HERO, fallen]);
+    const { unmount } = render(<TurnBar />);
+    expect(screen.getByRole('button', { name: 'End combat' })).toBeInTheDocument();
+    unmount();
+    as('PLAYER', 'player-1');
+    render(<TurnBar />);
+    expect(screen.queryByRole('button', { name: 'End combat' })).toBeNull();
   });
 });
 
@@ -874,6 +938,7 @@ describe('collapsing the bar', () => {
     });
     fight();
     render(<TurnBar />);
+    openMore();
     fireEvent.click(await screen.findByRole('button', { name: 'Features' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lay on Hands (15/15)' }));
     expect(screen.getByLabelText('Features of Hero')).toBeInTheDocument();

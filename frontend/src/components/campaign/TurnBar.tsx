@@ -51,6 +51,9 @@ import SorceryControl from './SorceryControl';
 import HeroicInspiration from './HeroicInspiration';
 import TurnFeatures from './TurnFeatures';
 import SpellZoneList from './SpellZoneList';
+import TurnMore from './TurnMore';
+import FightOver from './FightOver';
+import { helpTargets, hostilesDown, hostilesWaiting } from './turnTargets';
 import { isProne, movingSpeed, standUpCost } from './map/iso/tacticalStats';
 
 /** The class features the server counts and the table applies: a button each, while uses are left. */
@@ -238,8 +241,8 @@ export default function TurnBar() {
   // A character at 0 Hit Points spends its turn on a death saving throw.
   const actingHp = acting?.characterId ? characterHp[acting.characterId] : undefined;
   const down = actingHp !== undefined && actingHp.current <= 0;
-  // One each turn; the DM may roll another.
-  const dying = canAct && down && (isDM || !turn.deathSaved);
+  // One each turn; the DM may roll another. None for the dead, nor for one who is Stable.
+  const dying = canAct && down && (actingHp.down ?? 'dying') === 'dying' && (isDM || !turn.deathSaved);
   const rollDeathSave = async () => {
     const answer = await socket.rollDeathSave(actingId);
     if (answer.ok) showToast(answer.summary, answer.result === 'dead' ? 'error' : 'info');
@@ -289,15 +292,7 @@ export default function TurnBar() {
   const layOnHands = resource('Lay on Hands');
   const inspiration = resource('Bardic Inspiration');
   const preserveLife = canAct ? (known?.preserveLife ?? null) : null;
-  const touchTargets = [
-    ...(acting ? [{ id: acting.id, name: actingName }] : []),
-    ...combat.combatants
-      .filter((combatant) => combatant.tokenId !== actingId)
-      .flatMap((combatant) => {
-        const token = tokens.find((entry) => entry.id === combatant.tokenId);
-        return token && (isDM || token.visible !== false) ? [{ id: token.id, name: tokenDisplayName(token) }] : [];
-      }),
-  ];
+  const helped = helpTargets(acting, combat, tokens, characterHp, isDM);
   const raging = combat.marks.some((mark) => mark.kind === 'rage' && mark.attackerId === actingId);
 
   // The Opportunity Attacks this viewer may take: the attacker is theirs.
@@ -351,6 +346,26 @@ export default function TurnBar() {
       ? `${formatFeet(turn.movementSpent)} ft moved`
       : `${formatFeet(movementLeft(speed, turn))} of ${formatFeet(movementBudget(speed, turn))} ft left`;
 
+  const concentrating =
+    combat.marks.find((mark) => mark.kind === 'concentration' && mark.attackerId === actingId)?.action ?? null;
+  // On the bar while a spell is held; the choice of one to hold is with the rest of the turn.
+  const concentration = (
+    <ConcentrationControl
+      key={actingId}
+      concentrating={concentrating}
+      spells={known?.concentrationSpells ?? []}
+      concentrate={(change) => socket.concentrate(actingId, change)}
+      onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+    />
+  );
+  const fightOver = isDM && (
+    <FightOver
+      over={hostilesDown(combat, tokens, characterHp)}
+      waiting={hostilesWaiting(combat, tokens, characterHp).map(tokenDisplayName)}
+      end={() => socket.emitInitiativeEnd()}
+    />
+  );
+
   const toggle = (
     <Button
       variant="ghost"
@@ -395,6 +410,7 @@ export default function TurnBar() {
         role="group"
         aria-label={`Turn of ${actingName}`}
       >
+        {fightOver}
         <span className="font-medium truncate min-w-0 max-w-40">{actingName}</span>
         {ownTurn && <span className="font-semibold text-brand-ink whitespace-nowrap">Your turn</span>}
         {ownTurn && (
@@ -440,6 +456,7 @@ export default function TurnBar() {
       role="group"
       aria-label={`Turn of ${actingName}`}
     >
+      {fightOver}
       {toggle}
       <span className="font-medium truncate max-w-40">{actingName}</span>
       {down && <span className="text-danger-ink">Unconscious</span>}
@@ -454,15 +471,15 @@ export default function TurnBar() {
       {canAct ? (
         <>
           <label className="flex items-center gap-1">
-            Action
+            <span className="max-sm:sr-only">Action</span>
             <select
-              className="input-cozy text-sm py-1 w-32"
+              className="input-cozy text-sm py-1 w-40"
               value={turn.action ?? ''}
               onChange={(event) =>
                 socket.emitTurnUpdate(actionChange(turn, event.target.value || null))
               }
             >
-              <option value="">Not taken</option>
+              <option value="">No action yet</option>
               {STANDARD_ACTIONS.map((action) => (
                 <option key={action} value={action}>
                   {action}
@@ -506,7 +523,9 @@ export default function TurnBar() {
               checked={turn.bonusAction}
               onChange={(event) => socket.emitTurnUpdate({ bonusAction: event.target.checked })}
             />
-            Bonus action used
+            <span>
+              Bonus <span className="max-sm:sr-only">action </span>used
+            </span>
           </label>
         </>
       ) : (
@@ -588,273 +607,265 @@ export default function TurnBar() {
         );
       })}
 
-      {canAct && (
-        <TurnFeatures
-          features={features.filter((feature) => feature.cost === 'bonusAction').map((feature) => feature.name)}
-          bonusActionSpent={turn.bonusAction}
-          use={async (feature, options) => {
-            const answer = await socket.useFeature(actingId, feature, undefined, undefined, options);
-            if (answer.ok) setListed((count) => count + 1);
-            return answer;
-          }}
-          hide={() => socket.resolveCheck({ tokenId: actingId, hide: true, bonusAction: true })}
-          sleight={() => socket.resolveCheck({ tokenId: actingId, skill: 'sleightOfHand', bonusAction: true })}
-          moved={turn.movementSpent > 0}
-          onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
-        />
-      )}
-
-
-      {canAct && known && (known.wildShapeForms.length > 0 || known.wildShape) && (
-        <WildShapeControl
-          key={`${actingId}:${known.wildShape ?? ''}`}
-          forms={known.wildShapeForms}
-          current={known.wildShape}
-          uses={resource('Wild Shape')}
-          bonusActionSpent={turn.bonusAction}
-          change={async (form) => {
-            const answer = form
-              ? await socket.useFeature(actingId, 'Wild Shape', undefined, undefined, { form })
-              : await socket.useFeature(actingId, 'End Wild Shape');
-            if (answer.ok) setListed((count) => count + 1);
-            return answer;
-          }}
-          onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
-        />
-      )}
-
-      {canAct && resource('Wild Shape') && (
-        <WildShapeExtras
-          resurgence={resource('Wild Resurgence')}
-          spend={async (feature, slotLevel) => {
-            const answer = await socket.useFeature(
-              actingId,
-              feature,
-              undefined,
-              undefined,
-              slotLevel === undefined ? undefined : { slotLevel }
-            );
-            if (answer.ok) setListed((count) => count + 1);
-            return answer;
-          }}
-          onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
-        />
-      )}
+      {canAct && concentrating && concentration}
 
       {canAct && (
-        <ConcentrationControl
-          key={actingId}
-          concentrating={combat.marks.find((mark) => mark.kind === 'concentration' && mark.attackerId === actingId)?.action ?? null}
-          spells={known?.concentrationSpells ?? []}
-          concentrate={(change) => socket.concentrate(actingId, change)}
-          onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
-        />
-      )}
+        <TurnMore key={`more:${actingId}`} name={actingName}>
+          {!concentrating && concentration}
+          <TurnFeatures
+            features={features.filter((feature) => feature.cost === 'bonusAction').map((feature) => feature.name)}
+            bonusActionSpent={turn.bonusAction}
+            use={async (feature, options) => {
+              const answer = await socket.useFeature(actingId, feature, undefined, undefined, options);
+              if (answer.ok) setListed((count) => count + 1);
+              return answer;
+            }}
+            hide={() => socket.resolveCheck({ tokenId: actingId, hide: true, bonusAction: true })}
+            sleight={() => socket.resolveCheck({ tokenId: actingId, skill: 'sleightOfHand', bonusAction: true })}
+            moved={turn.movementSpent > 0}
+            onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+          />
 
-      {canAct && (
-        <CheckRoller
-          tokenId={actingId}
-          name={actingName}
-          passivePerception={known?.passivePerception ?? null}
-          resolve={(check) => socket.resolveCheck(check)}
-          onResult={showToast}
-        />
-      )}
+          {known && (known.wildShapeForms.length > 0 || known.wildShape) && (
+            <WildShapeControl
+              key={`${actingId}:${known.wildShape ?? ''}`}
+              forms={known.wildShapeForms}
+              current={known.wildShape}
+              uses={resource('Wild Shape')}
+              bonusActionSpent={turn.bonusAction}
+              change={async (form) => {
+                const answer = form
+                  ? await socket.useFeature(actingId, 'Wild Shape', undefined, undefined, { form })
+                  : await socket.useFeature(actingId, 'End Wild Shape');
+                if (answer.ok) setListed((count) => count + 1);
+                return answer;
+              }}
+              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+            />
+          )}
 
-      {rage &&
-        (raging ? (
-          <>
+          {resource('Wild Shape') && (
+            <WildShapeExtras
+              resurgence={resource('Wild Resurgence')}
+              spend={async (feature, slotLevel) => {
+                const answer = await socket.useFeature(
+                  actingId,
+                  feature,
+                  undefined,
+                  undefined,
+                  slotLevel === undefined ? undefined : { slotLevel }
+                );
+                if (answer.ok) setListed((count) => count + 1);
+                return answer;
+              }}
+              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+            />
+          )}
+
+          <CheckRoller
+            tokenId={actingId}
+            name={actingName}
+            passivePerception={known?.passivePerception ?? null}
+            resolve={(check) => socket.resolveCheck(check)}
+            onResult={showToast}
+          />
+
+          {rage &&
+            (raging ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={turn.bonusAction}
+                  title="A Bonus Action: the Rage lasts to the end of your next turn. An attack roll against an enemy, or a save you force on one, extends it too."
+                  onClick={() => void applyOnServer('Extend Rage')}
+                >
+                  Extend Rage
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => void applyOnServer('End Rage')}>
+                  End Rage
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={rage.used >= rage.max || turn.bonusAction}
+                title="A Bonus Action: Resistance to Bludgeoning, Piercing and Slashing damage, Rage Damage on Strength attacks, Advantage on Strength checks and saves. No spells."
+                onClick={() => void applyOnServer('Rage')}
+              >
+                Rage ({rage.max - rage.used}/{rage.max})
+              </Button>
+            ))}
+
+          {rage && persistentRage && persistentRage.used < persistentRage.max && rage.used > 0 && (
             <Button
               variant="secondary"
               size="sm"
-              disabled={turn.bonusAction}
-              title="A Bonus Action: the Rage lasts to the end of your next turn. An attack roll against an enemy, or a save you force on one, extends it too."
-              onClick={() => void applyOnServer('Extend Rage')}
+              title="Persistent Rage: when you roll Initiative, regain every use of Rage. Once until a Long Rest."
+              onClick={() => void applyOnServer('Persistent Rage')}
             >
-              Extend Rage
+              Regain Rages
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => void applyOnServer('End Rage')}>
-              End Rage
-            </Button>
-          </>
-        ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={rage.used >= rage.max || turn.bonusAction}
-            title="A Bonus Action: Resistance to Bludgeoning, Piercing and Slashing damage, Rage Damage on Strength attacks, Advantage on Strength checks and saves. No spells."
-            onClick={() => void applyOnServer('Rage')}
-          >
-            Rage ({rage.max - rage.used}/{rage.max})
-          </Button>
-        ))}
-
-      {rage && persistentRage && persistentRage.used < persistentRage.max && rage.used > 0 && (
-        <Button
-          variant="secondary"
-          size="sm"
-          title="Persistent Rage: when you roll Initiative, regain every use of Rage. Once until a Long Rest."
-          onClick={() => void applyOnServer('Persistent Rage')}
-        >
-          Regain Rages
-        </Button>
-      )}
-
-      {layOnHands && (
-        <LayOnHands
-          pool={layOnHands}
-          targets={touchTargets}
-          bonusActionSpent={turn.bonusAction}
-          cures={known?.cures ?? ['Poisoned']}
-          touch={async (targetId, amount, cure) => {
-            const answer = await socket.useFeature(actingId, 'Lay on Hands', amount, { targetId, ...(cure ? { cure } : {}) });
-            if (answer.ok) setListed((count) => count + 1);
-            return answer;
-          }}
-          onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
-        />
-      )}
-
-      {preserveLife && (
-        <PreserveLife
-          pool={preserveLife.pool}
-          targets={touchTargets}
-          actionSpent={turn.action !== null}
-          divide={async (shares) => {
-            const answer = await socket.heal({ casterId: actingId, action: preserveLife.index, shares });
-            if (answer.ok) setListed((count) => count + 1);
-            return answer;
-          }}
-          onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
-        />
-      )}
-
-      {inspiration && (
-        <BardicInspiration
-          uses={inspiration}
-          targets={touchTargets.filter((target) => target.id !== actingId)}
-          bonusActionSpent={turn.bonusAction}
-          inspire={async (targetId) => {
-            const answer = await socket.useFeature(actingId, 'Bardic Inspiration', undefined, { targetId });
-            if (answer.ok) setListed((count) => count + 1);
-            return answer;
-          }}
-          onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
-          fontSlots={known?.fontOfInspiration ?? []}
-          regain={async (slotLevel) => {
-            const answer = await socket.useFeature(actingId, 'Font of Inspiration', undefined, undefined, { slotLevel });
-            if (answer.ok) setListed((count) => count + 1);
-            return answer;
-          }}
-        />
-      )}
-
-      {canAct && known && (known.fontOfMagic || resource('Innate Sorcery')) && (
-        <SorceryControl
-          points={resource('Sorcery Points')}
-          innate={resource('Innate Sorcery')}
-          innateActive={combat.marks.some((mark) => mark.kind === 'innate' && mark.attackerId === actingId)}
-          font={known.fontOfMagic}
-          bonusActionSpent={turn.bonusAction}
-          use={async (feature, options) => {
-            const answer = await socket.useFeature(actingId, feature, undefined, undefined, options);
-            if (answer.ok) setListed((count) => count + 1);
-            return answer;
-          }}
-          onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
-        />
-      )}
-
-      {canAct && known && known.heroicInspiration !== null && (
-        <HeroicInspiration
-          name={actingName}
-          held={known.heroicInspiration}
-          isDM={isDM}
-          give={() => void applyOnServer('Heroic Inspiration')}
-          spend={() => void applyOnServer('Spend Heroic Inspiration')}
-        />
-      )}
-
-      {counted.map((entry) => (
-        <Button
-          key={entry.name}
-          variant="secondary"
-          size="sm"
-          disabled={entry.used >= entry.max}
-          title={COUNTED_TITLES[entry.name]}
-          onClick={() => void applyOnServer(entry.name)}
-        >
-          {entry.name} ({entry.max - entry.used}/{entry.max})
-        </Button>
-      ))}
-
-      {canAct && known?.fiendishVigor && (
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={turn.action !== null}
-          title="Fiendish Vigor: cast False Life on yourself without a spell slot, a Magic action, for 12 Temporary Hit Points."
-          onClick={() => void applyOnServer('Fiendish Vigor')}
-        >
-          Fiendish Vigor
-        </Button>
-      )}
-
-      {surge && (
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={surge.used >= surge.max}
-          title="One more action this turn, not the Magic action. Back on a Short or Long Rest."
-          onClick={() => void applyOnServer('Action Surge')}
-        >
-          Action Surge ({surge.max - surge.used}/{surge.max})
-        </Button>
-      )}
-
-      {features.length > 0 && (
-        <span className="relative">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Sparkles}
-            aria-expanded={showFeatures}
-            onClick={() => setShowFeatures((open) => !open)}
-          >
-            Features
-          </Button>
-          {showFeatures && (
-            <ul
-              aria-label={`Features of ${actingName}`}
-              className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-80 max-h-80 overflow-y-auto glass-panel bg-parchment/95 backdrop-blur-xs p-2 space-y-2 text-left shadow-lg"
-            >
-              {features.map((feature) => (
-                <li key={`${feature.name}:${feature.cost}`} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">
-                      {feature.name}{' '}
-                      <span className="text-xs font-normal text-ink-muted">
-                        {feature.cost === 'bonusAction' ? 'Bonus Action' : 'Reaction'}
-                        {resource(feature.name) &&
-                          ` · ${resource(feature.name)!.max - resource(feature.name)!.used}/${resource(feature.name)!.max} left`}
-                      </span>
-                    </span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={spent(feature)}
-                      aria-label={`Use ${feature.name} as a ${feature.cost === 'bonusAction' ? 'Bonus Action' : 'Reaction'}`}
-                      onClick={() => spendFeature(feature)}
-                    >
-                      {spent(feature) ? 'Spent' : 'Use'}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-ink-muted whitespace-pre-line">{feature.text}</p>
-                </li>
-              ))}
-            </ul>
           )}
-        </span>
+
+          {layOnHands && (
+            <LayOnHands
+              pool={layOnHands}
+              targets={helped.living}
+              bonusActionSpent={turn.bonusAction}
+              cures={known?.cures ?? ['Poisoned']}
+              touch={async (targetId, amount, cure) => {
+                const answer = await socket.useFeature(actingId, 'Lay on Hands', amount, { targetId, ...(cure ? { cure } : {}) });
+                if (answer.ok) setListed((count) => count + 1);
+                return answer;
+              }}
+              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+            />
+          )}
+
+          {preserveLife && (
+            <PreserveLife
+              pool={preserveLife.pool}
+              targets={helped.bloodied}
+              actionSpent={turn.action !== null}
+              divide={async (shares) => {
+                const answer = await socket.heal({ casterId: actingId, action: preserveLife.index, shares });
+                if (answer.ok) setListed((count) => count + 1);
+                return answer;
+              }}
+              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+            />
+          )}
+
+          {inspiration && (
+            <BardicInspiration
+              uses={inspiration}
+              targets={helped.hearing}
+              bonusActionSpent={turn.bonusAction}
+              inspire={async (targetId) => {
+                const answer = await socket.useFeature(actingId, 'Bardic Inspiration', undefined, { targetId });
+                if (answer.ok) setListed((count) => count + 1);
+                return answer;
+              }}
+              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+              fontSlots={known?.fontOfInspiration ?? []}
+              regain={async (slotLevel) => {
+                const answer = await socket.useFeature(actingId, 'Font of Inspiration', undefined, undefined, { slotLevel });
+                if (answer.ok) setListed((count) => count + 1);
+                return answer;
+              }}
+            />
+          )}
+
+          {known && (known.fontOfMagic || resource('Innate Sorcery')) && (
+            <SorceryControl
+              points={resource('Sorcery Points')}
+              innate={resource('Innate Sorcery')}
+              innateActive={combat.marks.some((mark) => mark.kind === 'innate' && mark.attackerId === actingId)}
+              font={known.fontOfMagic}
+              bonusActionSpent={turn.bonusAction}
+              use={async (feature, options) => {
+                const answer = await socket.useFeature(actingId, feature, undefined, undefined, options);
+                if (answer.ok) setListed((count) => count + 1);
+                return answer;
+              }}
+              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+            />
+          )}
+
+          {known && known.heroicInspiration !== null && (
+            <HeroicInspiration
+              name={actingName}
+              held={known.heroicInspiration}
+              isDM={isDM}
+              give={() => void applyOnServer('Heroic Inspiration')}
+              spend={() => void applyOnServer('Spend Heroic Inspiration')}
+            />
+          )}
+
+          {counted.map((entry) => (
+            <Button
+              key={entry.name}
+              variant="secondary"
+              size="sm"
+              disabled={entry.used >= entry.max}
+              title={COUNTED_TITLES[entry.name]}
+              onClick={() => void applyOnServer(entry.name)}
+            >
+              {entry.name} ({entry.max - entry.used}/{entry.max})
+            </Button>
+          ))}
+
+          {known?.fiendishVigor && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={turn.action !== null}
+              title="Fiendish Vigor: cast False Life on yourself without a spell slot, a Magic action, for 12 Temporary Hit Points."
+              onClick={() => void applyOnServer('Fiendish Vigor')}
+            >
+              Fiendish Vigor
+            </Button>
+          )}
+
+          {surge && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={surge.used >= surge.max}
+              title="One more action this turn, not the Magic action. Back on a Short or Long Rest."
+              onClick={() => void applyOnServer('Action Surge')}
+            >
+              Action Surge ({surge.max - surge.used}/{surge.max})
+            </Button>
+          )}
+
+          {features.length > 0 && (
+            <span className="relative">
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Sparkles}
+                aria-expanded={showFeatures}
+                onClick={() => setShowFeatures((open) => !open)}
+              >
+                Features
+              </Button>
+              {showFeatures && (
+                <ul
+                  aria-label={`Features of ${actingName}`}
+                  className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-80 max-h-80 overflow-y-auto glass-panel bg-parchment/95 backdrop-blur-xs p-2 space-y-2 text-left shadow-lg"
+                >
+                  {features.map((feature) => (
+                    <li key={`${feature.name}:${feature.cost}`} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium">
+                          {feature.name}{' '}
+                          <span className="text-xs font-normal text-ink-muted">
+                            {feature.cost === 'bonusAction' ? 'Bonus Action' : 'Reaction'}
+                            {resource(feature.name) &&
+                              ` · ${resource(feature.name)!.max - resource(feature.name)!.used}/${resource(feature.name)!.max} left`}
+                          </span>
+                        </span>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={spent(feature)}
+                          aria-label={`Use ${feature.name} as a ${feature.cost === 'bonusAction' ? 'Bonus Action' : 'Reaction'}`}
+                          onClick={() => spendFeature(feature)}
+                        >
+                          {spent(feature) ? 'Spent' : 'Use'}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-ink-muted whitespace-pre-line">{feature.text}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </span>
+          )}
+        </TurnMore>
       )}
 
       {dying && (

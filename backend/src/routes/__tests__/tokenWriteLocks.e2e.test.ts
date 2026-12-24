@@ -171,3 +171,32 @@ describe('a write to the tokens that lands while the map is locked', () => {
     expect(find(tokens, HERO)?.imageUrl).toBe(`/api/assets/tokens/${assetId}`);
   });
 });
+
+describe('a player moving a token over REST', () => {
+  const put = (position: { x: number; y: number }) =>
+    player.put(`/api/campaigns/${campaignId}/maps/${mapId}/tokens/${HERO}`).send({ position });
+  const layOut = (down: object, others: object[] = []) =>
+    Promise.all([
+      prisma.campaign.update({ where: { id: campaignId }, data: { gameSystem: 'DND_5E' } }),
+      prisma.character.update({ where: { id: characterId }, data: { gameSystem: 'DND_5E', data: toJson(down) } }),
+      prisma.map.update({
+        where: { id: mapId },
+        data: { tokens: toJson([token(HERO, { characterId, controlledBy: playerId, type: 'player' }), ...others]) },
+      }),
+    ]);
+
+  it('does not walk a character at 0 Hit Points', async () => {
+    await layOut({ hp: { current: 0, maximum: 10, temporary: 0 } });
+    const answer = await put({ x: 4, y: 4 });
+    expect(answer.status).toBe(403);
+    expect(answer.body.message).toMatch(/is at 0 Hit Points and cannot move$/);
+  });
+
+  it('does not end on a creature the player is not sent, and says only that the way is blocked', async () => {
+    const lurker = token(randomUUID(), { name: 'Lurker', visible: false, position: { x: 4, y: 4 } });
+    await layOut({ hp: { current: 9, maximum: 10, temporary: 0 } }, [lurker]);
+    const answer = await put({ x: 4, y: 4 });
+    expect([answer.status, answer.body.message]).toEqual([403, 'The way is blocked']);
+    expect((await put({ x: 5, y: 4 })).status).toBe(200);
+  });
+});

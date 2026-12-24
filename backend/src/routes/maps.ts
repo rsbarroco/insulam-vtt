@@ -22,6 +22,7 @@ import { canReadAssetById, canReferenceAsset, isMapPicture, canControlToken, can
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from '../validators/tokens';
 import { withMapsLocked, clampTokenPosition } from '../utils/mapTokens';
+import { playerMoveRefusal } from '../services/playerMoves';
 import type { WallSegment, FogState, LightSource } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
@@ -1944,6 +1945,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     const position = requested
       ? clampTokenPosition(requested, shapes.value.size ?? existingToken.size ?? { width: 1, height: 1 }, map)
       : undefined;
+    // The same two rules the socket's drop applies to a player's move.
+    const blocked = position && !isDM ? await playerMoveRefusal(map, tokensArray, existingToken, position, userId) : null;
+    if (blocked) return res.status(403).json({ error: 'Forbidden', message: blocked });
 
     // Control can only be handed to a player of this campaign: the DM needs
     // no naming, and a spectator controls nothing.

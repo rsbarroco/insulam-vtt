@@ -29,11 +29,23 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **A sample adventure, *The Quiet Bell*,** for four characters of level 3, who come with it. An empty D&D 5e campaign offers it.
 - **The DM can ask a player for a check or a saving throw,** give the whole party a Long Rest, and roll initiative for all monsters at once.
 - **A fight survives a server restart.** The initiative order, round, turn, concentration, conditions, buffs and spell areas of a fight under way are saved as it goes and come back after a restart, an upgrade or a crash. A choice that was waiting for an answer is settled and the chat says how.
-- **Dead monsters' turns are skipped** in D&D 5e campaigns, and the DM can go back to one from the turn bar. Characters at 0 hit points keep theirs.
+- **Dead monsters' turns are skipped** in D&D 5e campaigns, and the DM can go back to one from the turn bar. A dead character's turn is skipped too; a dying one keeps it, for its death save.
+- **The DM is told when every hostile creature in a fight is down,** with a button to end the combat. It never ends by itself.
 
 ### Changed
 
+- **Walls and doors stop attacks, spells and areas, where the scenery counts in the rules.** A drawn wall and a shut or locked door give total cover to weapon attacks, targeted spells, healing, touches, Opportunity Attacks and areas of effect; a window gives three-quarters cover. Maps without **Scenery counts in the rules** play as before.
+- **The turn bar is shorter.** Class features, checks and the less used actions are behind one **More** button, and **Preview Player View** no longer lies over the bar.
+- **A Long Rest does not raise the dead by itself.** The roster asks the DM to confirm it for a dead character, and the rest for all creatures on a map leaves the dead out. A player's healing does not raise them either.
+- **The sample adventure's scenes count in the rules,** and its lamps and fires give their own light.
 - **PostgreSQL 18.** The database runs `postgres:18-alpine`, and the backend image carries the PostgreSQL 18 client tools for backups and restores, on the current Alpine. The backend image had been held on Alpine 3.22, which stops receiving security fixes on 1 May 2027, because it was the last Alpine with tools close to PostgreSQL 15. A one-shot `database-upgrade` container copies an existing PostgreSQL 15 database across on the first start.
+
+### Fixed
+
+- **A creature just past the end of a wall is seen.** On a lit map it was hidden while any part of the wall stood before the middle of its square, even next to you.
+- **A player cannot end a move on a creature they cannot see.** The map says only that the way is blocked, and the step costs nothing.
+- **A player cannot walk a D&D character that is at 0 hit points or dead.** The DM still can.
+- **Lists of whom to heal or help leave out the dead and the enemy,** such as those of Preserve Life and Lay on Hands.
 
 ---
 

@@ -11,7 +11,7 @@
 
 import type { AuthenticatedSocket } from './auth';
 
-export type AckAnswer = { ok: true; [field: string]: unknown } | { ok: false; error: string };
+export type AckAnswer = { ok: true; [field: string]: unknown } | { ok: false; error: string; [field: string]: unknown };
 export type SocketAck = (answer: AckAnswer) => void;
 
 /** The acknowledgement a client passed, if the argument is one. */
