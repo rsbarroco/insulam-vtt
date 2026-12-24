@@ -121,9 +121,9 @@ export function markLabels(marks: CombatState['marks'], tokenId: string): string
   if (marks.some((mark) => mark.kind === 'help' && mark.targetId === tokenId)) labels.push('Distracted');
   if (marks.some((mark) => mark.kind === 'ready' && mark.targetId === tokenId)) labels.push('Readied against');
   if (marks.some((mark) => mark.kind === 'reckless' && mark.attackerId === tokenId)) labels.push('Reckless');
-  // Bless, Bane, Haste and the others that change numbers, by name: nothing else on screen says who has one.
+  // Bless, Bane, Haste and what a spell leaves for a turn (Guiding Bolt, Command), by name: nothing else on screen says who has one.
   for (const mark of marks) {
-    if (mark.kind === 'spell' && mark.targetId === tokenId && mark.action && !labels.includes(mark.action)) labels.push(mark.action);
+    if ((mark.kind === 'spell' || mark.kind === 'rider') && mark.targetId === tokenId && mark.action && !labels.includes(mark.action)) labels.push(mark.action);
   }
   const held = marks.find((mark) => mark.kind === 'concentration' && mark.attackerId === tokenId);
   if (held) labels.push(`Concentrating (${held.action ?? 'a spell'})`);
