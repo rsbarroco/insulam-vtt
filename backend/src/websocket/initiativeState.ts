@@ -57,6 +57,8 @@ export interface TurnState {
   slip?: number;
   /** Haste's additional action: the attack or the Hide it was taken for, still to make, or `used`. */
   hasted?: 'attack' | 'hide' | 'used';
+  /** The creatures that have cast a spell with a spell slot on this turn, whoever's it is (handlers/slotCasts.ts). The server's to keep. */
+  slotCasts?: string[];
 }
 
 export interface CombatState {
@@ -219,7 +221,8 @@ export interface WeaponMark {
 }
 
 /** The combat state as a member is sent it: an offered attack without where its target stood. */
-export type SentCombatState = Omit<CombatState, 'opportunities' | 'held'> & {
+export type SentCombatState = Omit<CombatState, 'opportunities' | 'held' | 'turn'> & {
+  turn: Omit<TurnState, 'slotCasts'> | null;
   opportunities: Array<Pick<OpportunityOffer, 'attackerId' | 'targetId' | 'reason'>>;
 };
 
@@ -651,12 +654,14 @@ export function projectCombatState(
   // A turn belongs to the acting combatant, so a recipient who is not shown
   // that combatant is not shown its turn either; likewise a spent reaction.
   const listed = new Set(combatants.map((c) => c.tokenId));
+  // Who has cast on this turn may be a creature this recipient does not know of.
+  const { slotCasts: _slotCasts, ...turn } = state.turn ?? freshTurn();
   return {
     active: state.active,
     round: state.round,
     currentTokenId,
     combatants,
-    turn: currentTokenId ? state.turn : null,
+    turn: currentTokenId && state.turn ? turn : null,
     reactionsSpent: state.reactionsSpent.filter((tokenId) => listed.has(tokenId)),
     dodging: state.dodging.filter((tokenId) => listed.has(tokenId)),
     // Where the target stood is the server's to keep.

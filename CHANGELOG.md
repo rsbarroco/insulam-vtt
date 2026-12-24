@@ -37,6 +37,10 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 
 ### Changed
 
+- **One spell with a spell slot a turn, in D&D 5e fights.** The server refuses a second one before anything is spent, does not offer Shield, Counterspell, Hellish Rebuke or Divine Smite where a slot can no longer pay for it, and the attack menu says why. A spell on somebody else's turn is a new allowance; cantrips and casts without a slot do not count. The DM can overrule it.
+- **Creatures can be placed hidden.** The Creature Library has **Place hidden from players**, and creatures, characters and token templates land on free squares near the middle of what you see on the map, not of the whole map.
+- **The guided character builder says what is still to choose** above **Create Character**, which stays off until then, and marks the Equipment step as it does the others.
+- **On a phone, a tap that could mean several creatures asks which one** in the tactical view, and the turn bar's **More** panel closes once a feature is used.
 - **Walls and doors stop attacks, spells and areas, where the scenery counts in the rules.** A drawn wall and a shut or locked door give total cover to weapon attacks, targeted spells, healing, touches, Opportunity Attacks and areas of effect; a window gives three-quarters cover. Maps without **Scenery counts in the rules** play as before.
 - **The turn bar is shorter.** Class features, checks and the less used actions are behind one **More** button, and **Preview Player View** no longer lies over the bar.
 - **A Long Rest does not raise the dead by itself.** The roster asks the DM to confirm it for a dead character, and the rest for all creatures on a map leaves the dead out. A player's healing does not raise them either.
@@ -50,12 +54,19 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **A player cannot walk a D&D character that is at 0 hit points or dead.** The DM still can.
 - **Lists of whom to heal or help leave out the dead and the enemy,** such as those of Preserve Life and Lay on Hands.
 - **A click beside a creature lying down no longer lands on it.** In the tactical view a Prone or downed creature still took the clicks meant for whoever stood behind it.
-- **The Alert feat's swap waits until every ally has rolled.** It was asked at once, and offered an ally with no Initiative yet as "(null)".
+- **The Alert feat's swap waits until every ally has rolled.** It was asked at once, and offered an ally with no Initiative yet as "(null)". Starting the fight before the last ally has rolled no longer drops it.
 - **A Fighter/Rogue is proficient with every Martial weapon,** as the Fighter is. The Rogue's shorter list had won.
 - **Opening or closing the Spirit Layer, and changing its style, reach a page in the tactical view at once,** and so does a new time of day from the DM's settings. They needed a reload.
 - **The figure maker no longer scrolls out of its window** when you pick a colour far down the list.
 - **The guided character builder lists spells by level.**
 - **The offer of the sample adventure goes away once the campaign has a map.**
+- **A creature banished for good no longer blocks the square it left.**
+- **The Help action is not offered beyond 5 feet,** where it was refused.
+- **A Speed of 0 stays 0.** Remarkable Athlete and the like promised movement after Steady Aim had taken it away.
+- **Blessed Healer says nothing at full Hit Points.**
+- **The label at the pointer names the creature you point at,** not the square behind it.
+- **Long messages on a phone stay below the top bar.**
+- **Feats offered in the builder and at level up name the campaign's own maximum score,** 22 where it is 22.
 
 ---
 

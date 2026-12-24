@@ -3,22 +3,48 @@
 //
 // The libraries put a token at the middle of the map. A second creature
 // landed on the first, and four goblins looked like one; each now goes to
-// the free square nearest the middle. Creatures of one name are numbered, so
+// the free square nearest the middle of what is on screen (viewCentre.ts). Creatures of one name are numbered, so
 // the turn order and the dice log say which one acted.
 // ============================================
 
 import type { Token } from '@/types';
+import { viewCentre } from './viewCentre';
 
 type Placed = Pick<Token, 'position' | 'size'>;
 
-/** The square nearest the middle of the map where nothing stands; the middle when the map is full. */
+/** The part of a map that says where a token can stand. */
+interface Ground {
+  id?: string;
+  width: number;
+  height: number;
+  /** A square nobody stands on (a wall block, a pillar) is marked 1 in `blocked`, row by row. */
+  tileHeights?: { blocked?: readonly number[] } | null;
+}
+
+/**
+ * The square where nothing stands nearest the middle of what is on screen, or
+ * of the map when it is not shown; that middle when the map is full.
+ */
 export function freeSpotNearMiddle(
-  map: { width: number; height: number },
+  map: Ground,
   size: { width: number; height: number },
   tokens: readonly Placed[]
 ): { x: number; y: number } {
-  const middle = { x: Math.floor(map.width / 2), y: Math.floor(map.height / 2) };
+  const middle = (map.id && viewCentre(map.id)) || {
+    x: Math.floor(map.width / 2),
+    y: Math.floor(map.height / 2),
+  };
+  const blocked = map.tileHeights?.blocked;
+  const open = (x: number, y: number) => {
+    for (let row = y; row < y + size.height; row++) {
+      for (let col = x; col < x + size.width; col++) {
+        if (blocked?.[row * map.width + col]) return false;
+      }
+    }
+    return true;
+  };
   const free = (x: number, y: number) =>
+    open(x, y) &&
     tokens.every(
       ({ position, size: other }) =>
         x >= position.x + other.width ||

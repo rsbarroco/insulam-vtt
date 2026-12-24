@@ -32,6 +32,8 @@ export interface OtherAction {
   marks: string[];
   title: string;
   spent?: string;
+  /** The server refuses it: the row cannot be opened. */
+  refused?: boolean;
   run: () => void;
 }
 
@@ -213,7 +215,7 @@ export default function ActionList({
       marks={other.marks}
       detail={other.detail}
       title={other.title}
-      reason={other.spent ? { reason: other.spent, refused: false } : undefined}
+      reason={other.spent ? { reason: other.spent, refused: other.refused === true } : undefined}
       disabled={busy}
       onOpen={other.run}
     />

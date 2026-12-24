@@ -333,6 +333,8 @@ describe('what a spell’s hit leaves', () => {
     fight();
     rolls = [2, 4, 4, 4, 4];
     expect(await spellAttack('Acid Arrow', FAR)).toMatchObject({ hit: false, dealt: 8 });
+    // On another of the Hero's turns: one spell slot a turn.
+    setState(campaignId, { ...getState(campaignId), turn: { movementSpent: 0, dashes: 0, action: null, bonusAction: false, attacks: 0 } });
     rolls = [15, 1, 1, 1, 1, 1];
     expect((await spellAttack('Acid Arrow', FAR, { slotLevel: 3 })).summary).toContain('3d4 Acid damage at the end of its next turn');
     const before = (await tokenNow(FAR)).hp!.current;

@@ -328,3 +328,74 @@ it('counts a step against the movement only once the server lets the token stand
   act(() => done({ ok: true }));
   expect(sent('emitTurnUpdate').map(([, payload]) => payload)).toEqual([{ movementSpent: 15 }]);
 });
+
+describe('a finger on a board seen whole', () => {
+  const second = { ...goblin, id: 'second', name: 'Goblin 2', position: { x: 3, y: 2 } };
+  const view = { cols: 10, rows: 8, gridSize: 50, rotation: 0 as const };
+
+  /** The board far out, so that two creatures side by side are closer than a finger is wide. */
+  const farOut = async () => {
+    act(() => useGameStore.getState().setTokens([goblin, second]));
+    h.size = { width: 200, height: 150 };
+    act(() => h.measure.forEach((measure) => measure()));
+    await frame();
+  };
+  const press = async (pointerType: string) => {
+    const at = footprintCentre({ x: 2, y: 2 }, { width: 1, height: 1 }, 0, view);
+    const { zoom, pan } = camera();
+    const board = screen.getByTestId('tactical-map').querySelector('canvas[data-token-board]')!;
+    board.setPointerCapture = () => undefined;
+    const context = vi.mocked(HTMLCanvasElement.prototype.getContext);
+    context.mockReturnValue(null);
+    const point = { button: 0, clientX: at.x * zoom + pan.x, clientY: at.y * zoom + pan.y };
+    for (const type of ['pointerdown', 'pointerup']) {
+      const event = new MouseEvent(type, { bubbles: true, ...point });
+      Object.defineProperty(event, 'pointerType', { value: pointerType });
+      fireEvent(board, event);
+    }
+    context.mockReturnValue({} as never);
+    await frame();
+  };
+
+  it('is asked which creature it meant, and takes up the one chosen', async () => {
+    await farOut();
+    await press('touch');
+    const list = screen.getByRole('menu', { name: 'Which one?' });
+    expect(list).toHaveTextContent('Goblin');
+    expect(screen.queryByText(/to put/)).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Goblin 2' }));
+    await frame();
+    expect(screen.getByText(/to put Goblin 2 down/)).toBeInTheDocument();
+    expect(screen.queryByRole('menu', { name: 'Which one?' })).toBeNull();
+  });
+
+  it('is not asked with a mouse, which points at one', async () => {
+    await farOut();
+    await press('mouse');
+    expect(screen.queryByRole('menu', { name: 'Which one?' })).toBeNull();
+    expect(screen.getByText(/to put Goblin/)).toBeInTheDocument();
+  });
+});
+
+it('names a creature’s own square when the pointer is on its body, not the one behind it', async () => {
+  act(() => useGameStore.getState().setTokens([goblin, { ...goblin, id: 'ogre', name: 'Ogre', position: { x: 5, y: 5 } }]));
+  await frame();
+  const view = { cols: 10, rows: 8, gridSize: 50, rotation: 0 as const };
+  const board = screen.getByTestId('tactical-map').querySelector('canvas[data-token-board]')!;
+  board.setPointerCapture = () => undefined;
+  const context = vi.mocked(HTMLCanvasElement.prototype.getContext);
+  context.mockReturnValue(null);
+  const { zoom, pan } = camera();
+  const pointAt = (x: number, y: number, up = 0) => {
+    const at = footprintCentre({ x, y }, { width: 1, height: 1 }, 0, view);
+    return { button: 0, clientX: at.x * zoom + pan.x, clientY: (at.y - up) * zoom + pan.y };
+  };
+  // Carrying the goblin, the pointer on the Ogre's head is over a square behind it.
+  fireEvent.pointerDown(board, pointAt(2, 2));
+  fireEvent.pointerUp(board, pointAt(2, 2));
+  await frame();
+  fireEvent.pointerMove(board, pointAt(5, 5, 45));
+  context.mockReturnValue({} as never);
+  await frame();
+  expect(screen.getByText('Ogre ·').parentElement).toHaveTextContent('(5, 5)');
+});

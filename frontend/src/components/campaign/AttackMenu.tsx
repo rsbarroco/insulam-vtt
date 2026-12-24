@@ -34,6 +34,7 @@ import {
 import { metamagicOf, twinned } from './attack/metamagic';
 import {
   areaOf,
+  helpUnavailable,
   offered,
   reachingFirst,
   reachOf,
@@ -154,6 +155,7 @@ export default function AttackMenu({
     distanceFeet: point ? null : distanceFeet,
     silenced: attacker.silenced === true,
     raging: combat.marks.some((mark) => mark.kind === 'rage' && mark.attackerId === attacker.id),
+    slotCast: listed?.slotCast === true,
     metamagic: listed?.metamagic ?? [],
   };
 
@@ -523,7 +525,7 @@ export default function AttackMenu({
           detail: 'an ally’s next attack roll against it has Advantage · within 5 ft',
           marks: ['Action'],
           title: `The Help action: distract ${target.name} (within 5 feet) so an ally's next attack roll against it has Advantage, until your next turn.`,
-          spent: moment.turn?.action ? `Action already used: ${moment.turn.action}` : undefined,
+          ...helpUnavailable(moment),
           run: () => void ask(null, () => socket.help(attacker.id, target.id)),
         },
       ];

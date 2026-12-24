@@ -39,13 +39,13 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
         role="alert"
         aria-live="assertive"
         aria-atomic="true"
-        className={`glass-panel border-2 ${styles} shadow-lg rounded-lg p-4 flex items-start gap-3 min-w-[280px] max-w-sm`}
+        className={`glass-panel border-2 ${styles} shadow-lg rounded-lg p-4 flex items-start gap-3 min-w-[280px] max-w-sm max-sm:max-w-none`}
       >
         <div className="shrink-0 mt-0.5" aria-hidden="true">
           {icon}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium wrap-break-word">{toast.message}</p>
+          <p className="text-sm font-medium wrap-break-word max-sm:max-h-[25vh] overflow-y-auto">{toast.message}</p>
         </div>
         <button
           onClick={() => onDismiss(toast.id)}
@@ -98,7 +98,8 @@ export default function ToastContainer() {
   return (
     <div
       aria-label="Notifications"
-      className="fixed top-4 right-4 z-9998 flex flex-col gap-2 pointer-events-none"
+      // On a phone below the page's top bar, whose buttons a long message covered.
+      className="fixed top-4 right-4 max-sm:top-16 max-sm:left-4 z-9998 flex flex-col gap-2 pointer-events-none"
     >
       <AnimatePresence mode="sync">
         {toasts.map((toast) => (

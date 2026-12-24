@@ -307,6 +307,16 @@ describe('The Life Domain on a healing spell', () => {
     expect((await sheetNow()).hp.current).toBe(14);
   });
 
+  it('says nothing of Blessed Healer at full Hit Points, and only what the Cleric was missing', async () => {
+    fight();
+    await asCleric(6, ['Blessed Healer (Cleric 6)'], { hp: { current: 30, maximum: 30, temporary: 0 } });
+    await hurt({ [OGRE]: 2 });
+    const cure = async () => ask(dm, 'combat.heal', { casterId: HERO, targetId: OGRE, action: await indexOf('Cure Wounds'), slotLevel: 2 });
+    expect((await cure()).summary).not.toContain('Blessed Healer');
+    await asCleric(6, ['Blessed Healer (Cleric 6)'], { hp: { current: 29, maximum: 30, temporary: 0 } });
+    expect((await cure()).summary).toContain('Hero regains 1 Hit Points (Blessed Healer)');
+  });
+
   it('does not heal the Cleric twice when it heals itself', async () => {
     fight();
     await asCleric(6, ['Disciple of Life', 'Blessed Healer'], { hp: { current: 5, maximum: 30, temporary: 0 } });

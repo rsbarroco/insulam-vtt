@@ -316,15 +316,15 @@ describe('combat.heal', () => {
   it('Healing Word reaches 60 ft with the Bonus Action; Cure Wounds does not reach past a touch', async () => {
     await cleric();
     fight();
+    expect((await heal(FAR, (await actionNamed('Cure Wounds')).index)).error).toBe(
+      'Far Ogre is beyond the 5 ft range of Cure Wounds'
+    );
     const word = await actionNamed('Healing Word');
     rolls = [1, 1];
     expect((await heal(OGRE, word.index)).summary).toBe(
       'Healing Word (level 1): Ogre regains 6 Hit Points'
     );
     expect(getState(campaignId).turn?.bonusAction).toBe(true);
-    expect((await heal(FAR, (await actionNamed('Cure Wounds')).index)).error).toBe(
-      'Far Ogre is beyond the 5 ft range of Cure Wounds'
-    );
   });
 
   it('is refused to a caster at 0 Hit Points, who is Unconscious', async () => {

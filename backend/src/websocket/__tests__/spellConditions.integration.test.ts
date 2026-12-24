@@ -287,6 +287,8 @@ describe('Hold Person', () => {
     expect(await conditionsOf(BANDIT)).toEqual([]);
     expect(getState(campaignId).marks).toEqual([]);
 
+    // On another of the Hero's turns: one spell slot a turn.
+    setState(campaignId, { ...getState(campaignId), turn: { movementSpent: 0, dashes: 0, action: null, bonusAction: false, attacks: 0 } });
     rolls = [2];
     await cast('Hold Person', [BANDIT]);
     const ended = await ask(player, 'combat.concentrate', { tokenId: HERO, end: true });

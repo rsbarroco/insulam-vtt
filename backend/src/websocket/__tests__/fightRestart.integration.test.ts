@@ -298,7 +298,8 @@ describe.each(['stop', 'kill'] as const)('after a %s', (how) => {
     const before = structuredClone(now.get());
     await restart();
     expect(now.get()).toEqual(before);
-    expect(now.get()).toMatchObject({ currentTokenId: HERO, turn: { movementSpent: 15, action: 'Magic' } });
+    expect(now.get()).toMatchObject({ currentTokenId: HERO, turn: { movementSpent: 15, action: 'Magic', slotCasts: [HERO] } });
+    expect(await ask(now.player, 'combat.heal', { casterId: HERO, targetIds: [HERO], action: await actionIndex(now.player, HERO, 'Bless') })).toMatchObject({ ok: false, error: expect.stringContaining('only one a turn') });
     // Bless still counts, in the concentration save after a hit.
     await next();
     rolls = [15, 4, 2, 1];

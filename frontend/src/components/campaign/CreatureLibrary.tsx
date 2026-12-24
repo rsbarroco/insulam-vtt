@@ -135,6 +135,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
   // ── UI state ──
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  /** Creatures are placed unseen by the players, for an ambush; kept while the library is open. */
+  const [placeHidden, setPlaceHidden] = useState(false);
   const [placingId, setPlacingId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingCreature, setEditingCreature] = useState<CreatureTemplate | null>(null);
@@ -287,7 +289,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         disposition: creature.disposition,
         hp: { current: hpMax, max: hpMax, temp: 0 },
         showHpBar: true,
-        visible: true,
+        visible: !placeHidden,
         controlledBy: null,
         conditions: [],
         notes: '',
@@ -307,7 +309,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     } finally {
       setPlacingId(null);
     }
-  }, [campaign, currentMap]);
+  }, [campaign, currentMap, placeHidden]);
 
   // ── Duplicate creature ──
   const handleDuplicate = useCallback(async (creatureId: string) => {
@@ -514,6 +516,14 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             </button>
           )}
         </div>
+        <label className="flex items-center gap-2 text-xs text-ink">
+          <input
+            type="checkbox"
+            checked={placeHidden}
+            onChange={(e) => setPlaceHidden(e.target.checked)}
+          />
+          Place hidden from players
+        </label>
         {seedResult && (
           <div className="text-[10px] text-success-ink bg-success/10 rounded-sm px-2 py-1">
             {seedResult}

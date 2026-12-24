@@ -13,7 +13,7 @@ import api from '@/services/api';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
 import DndCharacterBuilder from './dnd/DndCharacterBuilder';
-import { initialState, lackingIn, missing, toChoices, toDraft, type BuilderState } from './dnd/builderState';
+import { initialState, stillToChoose, toChoices, toDraft, type BuilderState } from './dnd/builderState';
 import type { DndRulesCatalogue } from '@/types';
 import { firstFigure } from '@/figures/characterFigure';
 
@@ -133,6 +133,8 @@ export default function NewCharacterModal({
   // The guided D&D builder: what is chosen so far, and the campaign's rules once loaded.
   const [builder, setBuilder] = useState<BuilderState>(initialState);
   const [catalogue, setCatalogue] = useState<DndRulesCatalogue | null>(null);
+  // What the builder still asks for; null while the rules load.
+  const [lacking, setLacking] = useState<string[] | null>(null);
   // The character just built by the rules, while its figure is offered: the dialog's last step.
   const [figureStep, setFigureStep] = useState<Character | null>(null);
   const [savingFigure, setSavingFigure] = useState(false);
@@ -262,9 +264,9 @@ export default function NewCharacterModal({
         try {
           // What the server asks for these choices, and what it makes of the answers.
           const { questions, choices } = await api.getDndBuildQuestions(selectedCampaignId!, toDraft(builder, catalogue));
-          const lacking = [...missing(name, builder, catalogue), ...questions.flatMap((question) => lackingIn(question) ?? [])];
-          if (lacking.length > 0) {
-            setError(`Still to choose:\n${lacking.map((item) => `• ${item}`).join('\n')}`);
+          const open = stillToChoose(builder, catalogue, questions);
+          if (open.length > 0) {
+            setError(`Still to choose:\n${open.map((item) => `• ${item}`).join('\n')}`);
             return;
           }
           const built = await api.buildDndCharacter(selectedCampaignId!, toChoices(name, builder, catalogue, choices));
@@ -362,7 +364,7 @@ export default function NewCharacterModal({
     }
   };
 
-  const isFormValid = name.trim().length >= 2;
+  const isFormValid = name.trim().length >= 2 && (!guided || lacking?.length === 0);
 
   // The character exists already, so leaving in any way skips the step.
   const leaveFigureStep = () => {
@@ -546,6 +548,7 @@ export default function NewCharacterModal({
                     state={builder}
                     onChange={setBuilder}
                     onCatalogue={setCatalogue}
+                    onLacking={setLacking}
                     disabled={loading}
                   />
                 )}
@@ -571,6 +574,12 @@ export default function NewCharacterModal({
                   >
                     <p className="text-sm text-danger-ink font-medium whitespace-pre-wrap">{error}</p>
                   </div>
+                )}
+
+                {guided && !!lacking?.length && (
+                  <p role="status" className="text-sm text-ink-muted">
+                    <strong className="text-ink">Still to choose:</strong> {lacking.join(', ')}.
+                  </p>
                 )}
 
                 {/* Actions */}

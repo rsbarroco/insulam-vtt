@@ -21,11 +21,12 @@ import { askReaction } from '../reactionPrompts';
 import type { Token } from '../shared';
 import type { CombatAction } from '../../rules/dnd/actions';
 import { auraFeet } from '../../rules/dnd/auras';
-import { canAct, readConditions } from '../../rules/dnd/conditions';
+import { canAct, effectiveSpeed, readConditions } from '../../rules/dnd/conditions';
 import { hasImprovedPotentSpellcasting } from '../../rules/dnd/cleric';
 import { sideOf } from '../../rules/dnd/opportunity';
 import { abilityModifier } from '../../rules/dnd/resources';
 import { sheetSpeed } from '../../rules/dnd/species';
+import { lastingSpellsOf, spellSpeed } from '../../rules/dnd/spellEffects';
 import { findSpell } from '../../rules/dnd/spells';
 import { addMark, giveTemporaryHitPointsTo, hiddenFromPlayers, sheetOf, standing } from './combat';
 import { boardOf } from './castPlace';
@@ -44,7 +45,9 @@ const side = (token: Token) => sideOf({ type: token.type ?? 'npc', disposition: 
 export function giveHalfMove(campaignId: string, token: Token, sheet: Sheet, feature: string, safe: boolean): string[] {
   const combat = getState(campaignId);
   if (!someoneActing(combat) || combat.currentTokenId !== token.id || !combat.turn) return [];
-  const own = sheetSpeed(sheet) ?? 30;
+  // Half of what its Speed is now: nothing once Steady Aim, a grapple or a spell has made it 0.
+  const own = combat.turn.steadyAim ? 0 : spellSpeed(effectiveSpeed(sheetSpeed(sheet) ?? 30, readConditions(token.conditions ?? [])), token.id, combat.marks, lastingSpellsOf(token.metadata)).speed;
+  if (own <= 0) return [];
   const feet = Math.floor(own / 2);
   combat.turn = { ...combat.turn, halfMoves: (combat.turn.halfMoves ?? 0) + 1, ...(safe ? { slip: (combat.turn.slip ?? 0) + feet } : {}) };
   setState(campaignId, combat);

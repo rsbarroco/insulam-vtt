@@ -136,6 +136,8 @@ export default function TurnBar() {
   // Asked again after a feature is used, so its uses left are the sheet's.
   const [listed, setListed] = useState(0);
   const [showFeatures, setShowFeatures] = useState(false);
+  /** How often something in the More panel was used, for it to close by on a phone. */
+  const [used, setUsed] = useState(0);
   // The melee attacks to choose between for an Opportunity Attack, once asked.
   const [weapons, setWeapons] = useState<{
     attackerId: string;
@@ -256,9 +258,14 @@ export default function TurnBar() {
   const resources = canAct ? (known?.resources ?? []) : [];
   const resource = (name: string) => resources.find((entry) => entry.name === name) ?? null;
   /** A feature the server applies: it spends the use, and Second Wind its Bonus Action. */
+  /** Something in the More panel was used, or refused: say so, and count the uses for the panel to close by. */
+  const say = (message: string, type: 'success' | 'info' | 'error' = 'info') => {
+    showToast(message, type);
+    if (type !== 'error') setUsed((count) => count + 1);
+  };
   const applyOnServer = async (feature: CombatFeatureName) => {
     const answer = await socket.useFeature(actingId, feature);
-    showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'success' : 'error');
+    say(answer.ok ? answer.summary : answer.error, answer.ok ? 'success' : 'error');
     if (answer.ok) setListed((count) => count + 1);
   };
   const spendFeature = (feature: CombatFeatureOption) => {
@@ -276,7 +283,7 @@ export default function TurnBar() {
     if ((healing || counted) && resource(feature.name)) return void applyOnServer(feature.name as CombatFeatureName);
     if (feature.cost === 'bonusAction') socket.emitTurnUpdate({ bonusAction: true });
     else socket.emitTurnUpdate({ reaction: { tokenId: actingId, spent: true } });
-    showToast(`${actingName} uses ${feature.name}`, 'info');
+    say(`${actingName} uses ${feature.name}`, 'info');
   };
   const spent = (feature: CombatFeatureOption) => {
     const counted = resource(feature.name);
@@ -612,7 +619,7 @@ export default function TurnBar() {
       {canAct && <HasteAction socket={socket} combat={combat} onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')} />}
 
       {canAct && (
-        <TurnMore key={`more:${actingId}`} name={actingName}>
+        <TurnMore key={`more:${actingId}`} name={actingName} used={used}>
           {!concentrating && concentration}
           <TurnFeatures
             features={features.filter((feature) => feature.cost === 'bonusAction').map((feature) => feature.name)}
@@ -625,7 +632,7 @@ export default function TurnBar() {
             hide={() => socket.resolveCheck({ tokenId: actingId, hide: true, bonusAction: true })}
             sleight={() => socket.resolveCheck({ tokenId: actingId, skill: 'sleightOfHand', bonusAction: true })}
             moved={turn.movementSpent > 0}
-            onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+            onResult={(message, ok) => say(message, ok ? 'success' : 'error')}
           />
 
           {known && (known.wildShapeForms.length > 0 || known.wildShape) && (
@@ -642,7 +649,7 @@ export default function TurnBar() {
                 if (answer.ok) setListed((count) => count + 1);
                 return answer;
               }}
-              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+              onResult={(message, ok) => say(message, ok ? 'success' : 'error')}
             />
           )}
 
@@ -660,7 +667,7 @@ export default function TurnBar() {
                 if (answer.ok) setListed((count) => count + 1);
                 return answer;
               }}
-              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+              onResult={(message, ok) => say(message, ok ? 'success' : 'error')}
             />
           )}
 
@@ -669,7 +676,7 @@ export default function TurnBar() {
             name={actingName}
             passivePerception={known?.passivePerception ?? null}
             resolve={(check) => socket.resolveCheck(check)}
-            onResult={showToast}
+            onResult={say}
           />
 
           {rage &&
@@ -722,7 +729,7 @@ export default function TurnBar() {
                 if (answer.ok) setListed((count) => count + 1);
                 return answer;
               }}
-              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+              onResult={(message, ok) => say(message, ok ? 'success' : 'error')}
             />
           )}
 
@@ -736,7 +743,7 @@ export default function TurnBar() {
                 if (answer.ok) setListed((count) => count + 1);
                 return answer;
               }}
-              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+              onResult={(message, ok) => say(message, ok ? 'success' : 'error')}
             />
           )}
 
@@ -750,7 +757,7 @@ export default function TurnBar() {
                 if (answer.ok) setListed((count) => count + 1);
                 return answer;
               }}
-              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+              onResult={(message, ok) => say(message, ok ? 'success' : 'error')}
               fontSlots={known?.fontOfInspiration ?? []}
               regain={async (slotLevel) => {
                 const answer = await socket.useFeature(actingId, 'Font of Inspiration', undefined, undefined, { slotLevel });
@@ -772,7 +779,7 @@ export default function TurnBar() {
                 if (answer.ok) setListed((count) => count + 1);
                 return answer;
               }}
-              onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')}
+              onResult={(message, ok) => say(message, ok ? 'success' : 'error')}
             />
           )}
 

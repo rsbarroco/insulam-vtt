@@ -37,6 +37,7 @@ const turn = z.object({
   halfMoves: z.number().optional(),
   hasted: z.enum(['attack', 'hide', 'used']).optional(),
   slip: z.number().optional(),
+  slotCasts: z.array(id).optional(),
 });
 
 const offer = z.object({ attackerId: id, targetId: id, from: cell, reason: z.literal('Retaliation').optional() });

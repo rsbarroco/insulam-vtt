@@ -124,7 +124,7 @@ describe('the list', () => {
     });
     renderMenu({ distanceFeet: 30 });
     // Nothing is left to do with the turn, so what is spent is shown at once.
-    expect(await screen.findAllByText('Out of range: 30 ft away, reaches 5 ft')).toHaveLength(6);
+    expect(await screen.findAllByText('Out of range: 30 ft away, reaches 5 ft')).toHaveLength(7);
     expect(screen.getByRole('button', { name: /Quarterstaff/ })).toBeDisabled();
     const spell = screen.getByRole('button', { name: /^Fireball/ });
     expect(spell).toBeEnabled();

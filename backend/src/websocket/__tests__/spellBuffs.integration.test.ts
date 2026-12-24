@@ -282,6 +282,8 @@ describe('Bane', () => {
     fight();
     rolls = [5];
     expect((await ask(player, 'combat.save', { sourceId: HERO, targetIds: [OGRE], action: await indexOf('Bane') })).summary).toContain('Ogre fails');
+    // On another of the Hero's turns: one spell slot a turn.
+    setState(campaignId, { ...getState(campaignId), turn: { movementSpent: 0, dashes: 0, action: null, bonusAction: false, attacks: 0 } });
     // Casting Bane again ends the first the moment it starts: 15 - 2 = 13 meets DC 13, with no d4 off.
     rolls = [15];
     const again = await ask(player, 'combat.save', { sourceId: HERO, targetIds: [OGRE], action: await indexOf('Bane') });

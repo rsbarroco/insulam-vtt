@@ -19,7 +19,7 @@ import { readCharacterRules } from '../utils/characterRules';
 import { BuildDraftSchema, CharacterChoicesSchema } from '../validators/characterBuild';
 import { CLASSES, improvements, type Tracks } from '../rules/dnd/advancement';
 import { allClasses } from '../rules/dnd/classes';
-import { allBackgrounds, allFeats, allSpecies } from '../rules/dnd/origins';
+import { allBackgrounds, allFeats, featInCampaign, allSpecies } from '../rules/dnd/origins';
 import { buildCharacter, classSkillChoices, featPointsRule } from '../rules/dnd/buildCharacter';
 import { buildQuestions } from '../rules/dnd/buildQuestions';
 import { choiceCatalogue, FEATURE_CHOICES } from '../rules/dnd/featureChoices';
@@ -71,7 +71,7 @@ router.get('/:campaignId/rules/dnd', campaignMember, async (req: AuthenticatedRe
           : entry
       ),
       backgrounds: allBackgrounds().map((background) => ({ ...background, startingEquipment: backgroundEquipment(background) })),
-      feats: allFeats().map((feat) => ({ ...feat, abilityPoints: featPointsRule(feat, rules) })),
+      feats: allFeats().map((feat) => ({ ...featInCampaign(feat, rules), abilityPoints: featPointsRule(feat, rules) })),
       classes: allClasses().map((entry) => ({
         id: entry.id,
         name: entry.name,

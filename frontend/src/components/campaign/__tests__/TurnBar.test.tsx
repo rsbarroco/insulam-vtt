@@ -329,6 +329,25 @@ describe('what the character’s features give its turn', () => {
     expect(h.emitTurnUpdate).toHaveBeenCalledWith({ reaction: { tokenId: 'hero', spent: true } });
   });
 
+  it('closes the More panel once something in it was used on a phone, and keeps it on a wide screen', async () => {
+    as('PLAYER', 'player-1');
+    h.listCombatActions.mockResolvedValue(abilities);
+    fight();
+    const use = async (phone: boolean) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: phone && query.includes('639'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+      const { unmount } = render(<TurnBar />);
+      openMore();
+      fireEvent.click(await screen.findByRole('button', { name: 'Features' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Use Second Wind as a Bonus Action' }));
+      const open = screen.queryByRole('group', { name: 'More for Hero' }) !== null;
+      unmount();
+      vi.unstubAllGlobals();
+      return open;
+    };
+    expect(await use(true)).toBe(false);
+    expect(await use(false)).toBe(true);
+  });
+
   it('shows a feature as spent once its Bonus Action is', async () => {
     as('PLAYER', 'player-1');
     h.listCombatActions.mockResolvedValue(abilities);

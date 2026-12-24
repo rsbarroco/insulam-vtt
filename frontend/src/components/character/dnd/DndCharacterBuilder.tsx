@@ -35,6 +35,7 @@ import {
   improvementKey,
   originFeats,
   skillChoices,
+  stillToChoose,
   toDraft,
   totalScores,
   type BuilderState,
@@ -50,6 +51,8 @@ interface DndCharacterBuilderProps {
   onChange: (state: BuilderState) => void;
   /** The catalogue once loaded, so the modal can turn the form into choices. */
   onCatalogue: (catalogue: DndRulesCatalogue | null) => void;
+  /** What is still to choose, the character's name aside; null while the rules load. */
+  onLacking?: (lacking: string[] | null) => void;
   disabled?: boolean;
 }
 
@@ -112,8 +115,13 @@ function PackageRadios({
   onChange: (option: string) => void;
 }) {
   return (
-    <fieldset className="rounded-lg border border-ink/10 p-3 space-y-1.5">
-      <legend className="text-sm font-medium text-ink px-1">{title}</legend>
+    <fieldset
+      className={`rounded-lg border p-3 space-y-1.5 ${value ? 'border-ink/10' : 'border-warning/50'}`}
+    >
+      <legend className="text-sm font-medium text-ink px-1">
+        {title}
+        {!value && <span className="badge-warning ml-2">Still to choose</span>}
+      </legend>
       {packages.map((entry) => (
         <label key={entry.option} className="flex items-start gap-2 text-sm text-ink">
           <input
@@ -143,6 +151,7 @@ export default function DndCharacterBuilder({
   state,
   onChange,
   onCatalogue,
+  onLacking,
   disabled,
 }: DndCharacterBuilderProps) {
   const [catalogue, setCatalogue] = useState<DndRulesCatalogue | null>(null);
@@ -172,6 +181,13 @@ export default function DndCharacterBuilder({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once for a campaign; onCatalogue is the modal's setter
   }, [campaignId]);
+
+  // One line for each thing left, so that the modal hears of a change and not of every draw.
+  const lacking = catalogue && stillToChoose(state, catalogue, questions).join('\n');
+  useEffect(() => {
+    onLacking?.(lacking === null ? null : lacking.split('\n').filter(Boolean));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onLacking is the modal's setter
+  }, [lacking]);
 
   if (problem) return <p className="text-sm text-danger-ink">{problem}</p>;
   if (!catalogue)
