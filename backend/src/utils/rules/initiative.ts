@@ -124,14 +124,15 @@ export function dnd5eInitiativeModifier(data: unknown): number {
 
 /**
  * Whether a 5e sheet rolls Initiative with Advantage: it lists a Champion's
- * Remarkable Athlete among its features ("Remarkable Athlete (Fighter 3)").
+ * Remarkable Athlete or a Barbarian's Feral Instinct among its features
+ * ("Remarkable Athlete (Fighter 3)").
  */
 export function dnd5eInitiativeAdvantage(data: unknown): boolean {
   const features = rec(data)?.featuresAndTraits;
   if (!Array.isArray(features)) return false;
   return features.some((entry) => {
     const name = typeof entry === 'string' ? entry : rec(entry)?.name;
-    return typeof name === 'string' && /^remarkable athlete(\s*\(.*\))?$/i.test(name.trim());
+    return typeof name === 'string' && /^(?:remarkable athlete|feral instinct)(\s*\(.*\))?$/i.test(name.trim());
   });
 }
 
@@ -270,7 +271,7 @@ export function resolveCharacterInitiative(
 
   switch (gameSystem) {
     case 'DND_5E': {
-      // A Champion's Remarkable Athlete: Advantage on Initiative rolls.
+      // A Champion's Remarkable Athlete, a Barbarian's Feral Instinct: Advantage on Initiative rolls.
       const modifier = dnd5eInitiativeModifier(data);
       if (!dnd5eInitiativeAdvantage(data)) return d20With(modifier);
       const expression = `2d20kh1${formatModifier(modifier)}`;

@@ -1723,7 +1723,7 @@ export interface SpellZone {
 
 /** A lasting weapon mastery on a creature, as the server keeps it. */
 export interface WeaponMark {
-  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell';
+  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell' | 'rider';
   attackerId: string;
   targetId: string;
   turnEndsLeft: number;
@@ -1808,12 +1808,38 @@ export interface CombatActionSummary {
   areaHeal?: string;
   /** Magic Missile, made with `combat.save` and `darts`: how many darts at its own level, what each deals and its range. */
   darts?: { count: number; damage: string; rangeFeet: number };
+  /** What a spell made with `combat.attack` or `combat.save` lets its caster choose as it is cast: a damage type, a command, a curse. */
+  choice?: { label: string; options: string[] };
+  /** What a spell that is still running lets its caster do now ("Spiritual Weapon: attack again"): no slot. */
+  followUp?: true;
+  /** It takes no part of the turn: a bead exploded, a sphere a creature ends its turn beside. */
+  free?: true;
   /**
    * A spell cast on creatures it chooses (Bless, Haste, Mage Armor, Aid…), made with `combat.heal` and `targetIds`:
    * how many it chooses at its own level and how many more a slot level above, its range, whether it is the caster's
    * alone, and what the caster chooses as it casts (`skill` or `damageType`).
    */
   buff?: { maxTargets: number; perSlotLevel: number; rangeFeet: number; self?: true; choice?: 'skill' | 'damageType' };
+  /**
+   * A spell made with `combat.cast`: what it does (`text`: the table plays it), how many creatures it chooses and how
+   * many more a slot level above, its range, whether it is its caster's alone or never its caster's, whether it is
+   * aimed at a square, what is chosen as it is cast, a casting time longer than a turn, whether it can be a Ritual, how
+   * long it lasts and its text.
+   */
+  cast?: {
+    kind: string;
+    maxTargets: number;
+    perSlotLevel: number;
+    rangeFeet: number;
+    self?: true;
+    others?: true;
+    point?: true;
+    choice?: { label: string; options: string[] };
+    longer?: string;
+    ritual?: true;
+    duration: string;
+    text: string;
+  };
   /**
    * A spell that leaves an area on the map, cast with `combat.save`: its shape and size, whether the creatures in it
    * save as it is cast, whether its caster spares creatures (Spirit Guardians), how far its caster can move it
@@ -1860,6 +1886,8 @@ export type CombatActionsAck =
       /** The spell it concentrates on, and the concentration spells its sheet has ready. */
       concentration?: string | null;
       concentrationSpells?: string[];
+      /** The spells it keeps going, ended by their `id`; `rounds` null for one that lasts until it is dispelled. */
+      running?: Array<{ id: string; spell: string; level: number; concentration: boolean; rounds: number | null; detail?: string }>;
       /** A Barbarian's Reckless Attack, decided with the first attack roll of its turn. */
       reckless?: boolean;
       /** A Barbarian's Brutal Strike, on a turn it attacks recklessly. */
@@ -1924,6 +1952,10 @@ export interface CombatAttackEvent {
   overchannel?: true;
   /** Pact of the Blade: the damage type the pact weapon deals instead of its own. */
   pactDamage?: PactDamageType;
+  /** Another ray of the Scorching Ray just cast: no slot, no action. */
+  ray?: true;
+  /** What the action's `choice` offers. */
+  choice?: string;
 }
 /** The damage types a Warlock's pact weapon can deal by choice. */
 export type PactDamageType = 'necrotic' | 'psychic' | 'radiant';
@@ -1951,6 +1983,8 @@ export interface CombatSaveEvent {
   darts?: number[];
   /** Blindness/Deafness: the condition the caster chooses. */
   condition?: 'Blinded' | 'Deafened';
+  /** What the action's `choice` offers. */
+  choice?: string;
   /** A spell that leaves an area: the creatures Spirit Guardians spares, and its Necrotic damage. */
   zone?: {
     spared?: string[];

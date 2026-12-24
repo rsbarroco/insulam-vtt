@@ -84,6 +84,11 @@ describe('D&D 5e initiative', () => {
     expect(resolveCharacterInitiative('DND_5E', dnd5e(14, 5))).toMatchObject({ expression: '1d20+7' });
   });
 
+  it('rolls with Advantage for a Barbarian with Feral Instinct', () => {
+    const barbarian = { ...dnd5e(14), featuresAndTraits: [{ name: 'Feral Instinct (Barbarian 7)', description: '' }] };
+    expect(resolveCharacterInitiative('DND_5E', barbarian)).toMatchObject({ kind: 'roll', expression: '2d20kh1+2' });
+  });
+
   it('rolls with Advantage for a Champion with Remarkable Athlete', () => {
     const champion = { ...dnd5e(14), featuresAndTraits: [{ name: 'Remarkable Athlete (Fighter 3)', description: '' }] };
     expect(resolveCharacterInitiative('DND_5E', champion)).toEqual({ kind: 'roll', expression: '2d20kh1+2', label: '2d20kh1+2' });

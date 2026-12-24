@@ -44,6 +44,7 @@ import {
 } from '../initiativeState';
 import { bestEffort, campaignSockets, emitCharacterUpdated, getSocketInstance, stillInCampaign } from '../utils';
 import { broadcastMapData, stateRequestAllowed, withinCeiling } from '../shared';
+import { carryIntoFight, carryOutOfFight } from '../runningSpells';
 import { ensureFight, noteFight } from '../fightStore';
 import { passingTurns, runTurnEnd, runTurnStart, type HookProgress, type PassingTurn } from '../turnHooks';
 import { InitiativeNextSchema, TurnEndSchema, TurnUpdateSchema } from '../../validators/turn';
@@ -843,6 +844,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       state.opportunities = [];
       state.marks = [];
       setCombatState(socket.campaignId, state);
+      // The spells kept on the tokens go on in the fight: concentration, Bless and its kind.
+      await carryIntoFight(io, socket.campaignId);
       await broadcastInitiativeState(socket.campaignId);
       logger.info('initiative.start', { campaignId: socket.campaignId, first: state.combatants[0].name });
     } catch (error) {
@@ -897,6 +900,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (!withinCeiling(socket, 'initiative.end')) return;
       if (socket.role !== 'DM') { socket.emit('error', { message: 'Only the DM can end combat' }); return; }
 
+      // The spells still going last out their time on the tokens.
+      await carryOutOfFight(io, socket.campaignId);
       clearCombatState(socket.campaignId);
       await broadcastInitiativeState(socket.campaignId);
       logger.info('initiative.end', { campaignId: socket.campaignId });

@@ -3,7 +3,7 @@
 //
 // Before an attack, a save, a heal, a fall or a class feature changes
 // anything, its handler takes a snapshot of what it may change: the Hit
-// Points, conditions and uses a day (`dailyUses`) of the tokens on the map, the sheets of the
+// Points, conditions, uses a day (`dailyUses`) and spells of the tokens on the map, the sheets of the
 // characters involved, and the combat state (turn, marks, reactions, the
 // spell areas). Once the action is done the snapshot is kept, with the
 // action's log line and the combat state as the action left it, five at most
@@ -16,7 +16,8 @@
 // Bless) and the spell areas it placed go, the ones it ended come back, and a
 // reaction or a Dodge it spent is given back.
 //
-// Only what was snapshot is restored: a token moved since stays where it is,
+// A creature the action summoned goes, one it took off the map comes back, and one it moved goes back where it
+// stood unless it has moved since. Only what was snapshot is restored: a token moved since stays where it is,
 // and a sheet's other changes since the action are lost with it, which is
 // why it is the DM's and the last action's.
 //
@@ -29,20 +30,28 @@
 import { prisma } from '../config/database';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { withMapsLocked } from '../utils/mapTokens';
+import type { Token } from './shared';
 import { noteFight } from './fightStore';
-import { getState, setState, turnSerial, type CombatState, type WeaponMark } from './initiativeState';
+import { getState, setState, turnSerial, withoutCombatants, type CombatState, type WeaponMark } from './initiativeState';
 import { DAILY_USES } from '../rules/dnd/statBlockSpells';
 
 export interface CombatSnapshot {
   mapId: string;
   /** `dailyUses`: a stat block's uses a day spent, from the token's metadata (null when none). */
-  tokens: Array<{ id: string; hp: unknown; conditions: unknown; dailyUses?: unknown }>;
+  tokens: Array<{ id: string; hp: unknown; conditions: unknown; dailyUses?: unknown; spells?: Record<string, unknown> }>;
+  /** The tokens a spell put on the map (a summons), moved (a teleport, a push) or took off it. */
+  created?: string[];
+  moved?: Array<{ id: string; from: { x: number; y: number }; to: { x: number; y: number } }>;
+  removed?: Token[];
   characters: Array<{ id: string; data: unknown }>;
   combat: CombatState;
   /** The combat state as the action left it, and the turn it was taken on (turnSerial). */
   after?: { combat: CombatState; serial: number };
   summary: string;
 }
+
+/** What spells keep on a token's metadata (runningSpells.ts, wildShape.ts), which goes back with the action. */
+const SPELL_KEYS = ['spellEffects', 'running', 'wildShape', 'polymorph'] as const;
 
 const KEPT = 5;
 const history = new Map<string, CombatSnapshot[]>();
@@ -70,6 +79,7 @@ export async function prepareUndo(
       hp: token.hp ?? null,
       conditions: token.conditions ?? [],
       dailyUses: token.metadata?.[DAILY_USES] ?? null,
+      spells: Object.fromEntries(SPELL_KEYS.map((key) => [key, token.metadata?.[key] ?? null])),
     })),
     characters: characters.map((character) => ({ id: character.id, data: character.data })),
     combat: structuredClone(getState(campaignId)),
@@ -116,7 +126,10 @@ export async function restoreSnapshot(campaignId: string, snapshot: CombatSnapsh
   const map = await withMapsLocked([snapshot.mapId], async (tx) => {
     const fresh = await tx.map.findUnique({ where: { id: snapshot.mapId } });
     if (!fresh) return null;
-    const list = readTokens(fresh.tokens).map((token) => {
+    const created = new Set(snapshot.created ?? []);
+    const here = readTokens(fresh.tokens).filter((token) => !created.has(token.id));
+    const gone = (snapshot.removed ?? []).filter((token) => !here.some((other) => other.id === token.id));
+    const list = [...here, ...gone].map((token) => {
       const was = snapshot.tokens.find((entry) => entry.id === token.id);
       if (!was) return token;
       const metadata = { ...(token.metadata ?? {}) };
@@ -124,7 +137,13 @@ export async function restoreSnapshot(campaignId: string, snapshot: CombatSnapsh
         if (was.dailyUses === null) delete metadata[DAILY_USES];
         else metadata[DAILY_USES] = was.dailyUses;
       }
-      return { ...token, hp: was.hp as typeof token.hp, conditions: was.conditions as string[], metadata };
+      for (const [key, value] of Object.entries(was.spells ?? {})) {
+        if (value === null) delete metadata[key];
+        else metadata[key] = value;
+      }
+      // One the action moved goes back, unless it has moved since.
+      const step = snapshot.moved?.find((entry) => entry.id === token.id && entry.to.x === token.position.x && entry.to.y === token.position.y);
+      return { ...token, ...(step ? { position: { ...token.position, ...step.from } } : {}), hp: was.hp as typeof token.hp, conditions: was.conditions as string[], metadata };
     });
     return tx.map.update({ where: { id: snapshot.mapId }, data: { tokens: toJson(list) } });
   });
@@ -136,7 +155,11 @@ export async function restoreSnapshot(campaignId: string, snapshot: CombatSnapsh
     if (updated) characters.push(updated);
   }
   // The fight's state goes back only while that fight goes on: an undo after it ended does not start it again.
-  if (getState(campaignId).active && snapshot.combat.active) setState(campaignId, undoneCombat(getState(campaignId), snapshot, turnSerial(campaignId)));
+  if (getState(campaignId).active && snapshot.combat.active) {
+    const back = undoneCombat(getState(campaignId), snapshot, turnSerial(campaignId));
+    const created = new Set(snapshot.created ?? []);
+    setState(campaignId, (created.size > 0 ? withoutCombatants(back, (entry) => created.has(entry.tokenId)) : null) ?? back);
+  }
   return { map, characters };
 }
 

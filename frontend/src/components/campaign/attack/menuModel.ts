@@ -44,6 +44,25 @@ function buffText(buff: NonNullable<CombatActionSummary['buff']>): string {
   return `on up to ${buff.maxTargets} ${buff.maxTargets === 1 ? 'creature' : 'creatures'}${more} · ${reach}`;
 }
 
+/** A spell made with `combat.cast`: what it does, how far and how long. */
+function castText(cast: NonNullable<CombatActionSummary['cast']>): string {
+  const reach = cast.self
+    ? 'on yourself'
+    : cast.rangeFeet <= 0
+      ? 'self'
+      : cast.rangeFeet <= 5
+        ? 'touch'
+        : `range ${cast.rangeFeet} ft`;
+  return [
+    cast.kind === 'text' ? 'the table plays its text' : '',
+    reach,
+    /instantaneous/i.test(cast.duration) ? '' : cast.duration.replace(/^Concentration, /, ''),
+    cast.ritual ? 'Ritual' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function rangeText(attack: NonNullable<CombatActionSummary['attack']>): string {
   const range = attack.rangeFeet;
   const far =
@@ -91,7 +110,9 @@ export function describe(action: CombatActionSummary): string {
             ? `${saveText(action.save)}${action.zone ? ' · stays on the map' : ''}`
             : action.zone
               ? zoneText(action.zone)
-              : '';
+              : action.cast
+                ? castText(action.cast)
+                : '';
   const uses = [
     action.legendary &&
       `Legendary, ${action.legendary.max - action.legendary.used}/${action.legendary.max} left`,
@@ -125,7 +146,7 @@ const COSTS: Record<CombatActionSummary['cost'], string> = {
 /** The cost of an action, as its marks: what of the turn it takes, and the lowest slot. */
 export function costMarks(action: CombatActionSummary): string[] {
   return [
-    COSTS[action.cost],
+    action.free ? 'No action' : (action.cast?.longer ?? COSTS[action.cost]),
     ...(takesSlot(action) ? [`Slot ${action.spell!.level}+`] : []),
     ...(action.spell?.concentration ? ['Concentration'] : []),
   ];
@@ -158,7 +179,7 @@ const refused = (reason: string): Unavailable => ({ reason, refused: true });
 const against = (reason: string): Unavailable => ({ reason, refused: false });
 
 /** How far an action reaches one creature, in feet; null when it is not aimed at one, or does not say. */
-function reachOf(action: CombatActionSummary): number | null {
+export function reachOf(action: CombatActionSummary): number | null {
   if (action.attack) {
     const { kind, reachFeet, rangeFeet } = action.attack;
     const far = rangeFeet ? (rangeFeet.long ?? rangeFeet.normal) : null;
@@ -167,6 +188,13 @@ function reachOf(action: CombatActionSummary): number | null {
   if (action.heal) return Math.max(5, action.heal.rangeFeet);
   if (action.darts) return action.darts.rangeFeet;
   if (action.buff) return action.buff.self ? null : Math.max(5, action.buff.rangeFeet);
+  if (action.cast) {
+    const { kind, self, others, point, maxTargets, rangeFeet } = action.cast;
+    // One that can be cast on its caster too is never out of range of the menu.
+    return kind === 'text' || self || point || !others || maxTargets !== 1
+      ? null
+      : Math.max(5, rangeFeet);
+  }
   if (action.zone) {
     return action.zone.follows || action.zone.shape === 'wall' || action.zone.rangeFeet <= 0
       ? null
@@ -231,6 +259,7 @@ export function unavailable(action: CombatActionSummary, moment: Moment): Unavai
   if (action.cost === 'reaction')
     return moment.reactionSpent ? against('Reaction already used') : null;
   const turn = moment.turn;
+  if (action.cast?.longer && turn) return refused(`Takes ${action.cast.longer} to cast`);
   if (!turn) return null;
   if (action.cost === 'bonusAction')
     return turn.bonusAction ? against('Bonus Action already used') : null;
@@ -273,10 +302,13 @@ export function offered(
   return actions.filter((action) => {
     if (action.cost === 'reaction' && action.spell && !action.spell.noSlot) return false;
     if (atSquare) {
+      // A teleport or a summoning goes to a square; a spell for creatures does not.
+      if (action.cast) return action.cast.point === true || action.cast.maxTargets === 0;
       // An area round its caster (Spirit Guardians) is not aimed at a square.
       return !action.zone?.follows && (Boolean(action.save?.area) || action.zone !== undefined);
     }
     return (
+      (action.cast !== undefined && !action.cast.point) ||
       isMultiattack(action) ||
       action.attack !== null ||
       action.save !== null ||
@@ -291,6 +323,7 @@ export function offered(
 function groupOf(action: CombatActionSummary): { key: string; label: string; order: number } {
   if (action.cost === 'legendary')
     return { key: 'legendary', label: 'Legendary Actions', order: 20 };
+  if (action.followUp) return { key: 'running', label: 'Spells you keep going', order: 0 };
   if (action.cost === 'reaction') return { key: 'reactions', label: 'Reactions', order: 21 };
   if (action.spell) {
     const { level } = action.spell;

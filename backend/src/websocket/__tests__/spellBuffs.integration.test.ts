@@ -254,8 +254,12 @@ describe('Bless', () => {
     expect((await cast('Bless', [HERO, ALLY, MAGE, OGRE], { slotLevel: 2 })).ok).toBe(true);
   });
 
-  it('needs a fight, where concentration is kept', async () => {
-    expect((await cast('Bless', [HERO])).error).toContain('needs concentration');
+  it('is kept on the tokens outside a fight, and goes into one that starts', async () => {
+    expect((await cast('Bless', [HERO])).ok).toBe(true);
+    const map = await prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+    const hero = (map.tokens as unknown as Array<{ id: string; metadata: { spellEffects?: Array<{ spell: string }>; running?: Array<{ spell: string }> } }>).find((t) => t.id === HERO)!;
+    expect(hero.metadata.spellEffects?.map((entry) => entry.spell)).toEqual(['Bless']);
+    expect(hero.metadata.running?.map((entry) => entry.spell)).toEqual(['Bless']);
   });
 });
 

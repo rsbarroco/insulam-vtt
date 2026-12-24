@@ -276,6 +276,7 @@ export const SOCKET_CEILINGS = {
   'combat.ready': turnEvents,
   'combat.concentrate': turnEvents,
   'combat.heal': turnEvents,
+  'combat.cast': turnEvents,
   'combat.undo': turnEvents,
   'combat.react': turnEvents,
   'combat.check': turnEvents,

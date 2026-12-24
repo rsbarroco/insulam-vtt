@@ -426,7 +426,7 @@ describe('Wild Resurgence and Wild Companion', () => {
     fight();
     await asDruid(2);
     const done = await feature('Wild Companion');
-    expect(done.summary).toBe('Hero: Wild Companion: Find Familiar cast with a use of Wild Shape (1 left); the familiar is the table’s to place');
+    expect(done.summary).toBe('Hero: Wild Companion: Find Familiar cast with a use of Wild Shape (1 left); the familiar is placed by casting Find Familiar, or by the DM');
     expect(getState(campaignId).turn?.action).toBe('Magic');
     expect((await feature('Wild Companion')).error).toBe('Hero has taken its action this turn');
     fight();

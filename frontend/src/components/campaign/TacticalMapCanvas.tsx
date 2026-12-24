@@ -53,7 +53,7 @@ import TacticalTokenList, { type ListedToken, type TokenListHandle } from './Tac
 import { useTokenMenu } from './map/useTokenMenu';
 import PreviewControls from './PreviewControls';
 import { usePreviewChoice, type PreviewChoice } from './usePreviewChoice';
-import { useSpellZones } from './map/useSpellZones';
+import { useSpellZones, useZonesInPlay } from './map/useSpellZones';
 import { footprintOf, zoneTerrain } from './map/zoneTerrain';
 import { useLongPress } from '@/hooks/useLongPress';
 import { areaCells, standsIn, type AreaOfEffect } from '@/utils/boardArea';
@@ -728,10 +728,11 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
       : fullSpeed;
   // What the spell areas on this map do to its movement: Difficult Terrain, halved Speed, walls.
   const { terrainInSight, rules } = look;
+  const zonesInPlay = useZonesInPlay(tokens);
   const terrain = useMemo(() => {
     if (!reachToken || !currentMap) return null;
     const oneSquare = zoneTerrain(
-      combat.zones.filter((zone) => zone.mapId === currentMap.id),
+      zonesInPlay.filter((zone) => zone.mapId === currentMap.id),
       { id: reachToken.id, size: { width: 1, height: 1 } },
       (zone) => footprintOf(tokens.find((token) => token.id === zone.casterId)),
       {
@@ -747,7 +748,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
       reachToken.size,
       currentMap.width
     );
-  }, [reachToken, currentMap, combat.zones, tokens, terrainInSight, rules]);
+  }, [reachToken, currentMap, zonesInPlay, tokens, terrainInSight, rules]);
   const reach = useMemo(() => {
     if (!reachToken || reachSpeed === null || !currentMap) return null;
     const obstacles = reachObstacles(reachToken, visibleTokens, characterHpCache);

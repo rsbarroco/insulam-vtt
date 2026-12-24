@@ -9,6 +9,9 @@
 //   • Damage resistances: Dwarven Resilience (Poison); a Dragonborn's Damage
 //     Resistance, of its Draconic Ancestry's type; a Tiefling's Fiendish
 //     Legacy (Abyssal Poison, Chthonic Necrotic, Infernal Fire).
+//   • Advantage on saves: Gnomish Cunning (Intelligence, Wisdom, Charisma),
+//     Dwarven Resilience (Poisoned), Fey Ancestry (Charmed), Brave
+//     (Frightened); an Elf's Trance keeps magic from putting it to sleep.
 //   • Luck (Halfling): a 1 on the d20 of a D20 Test is rerolled, and the new
 //     roll is used.
 //   • Relentless Endurance (Orc): reduced to 0 Hit Points but not killed
@@ -20,6 +23,7 @@
 // Pure: a sheet in, what its species gives out.
 // ============================================
 
+import type { Ability } from './conditions';
 import type { RollDie } from './d20';
 import type { DamageType } from './damage';
 import { findSpecies, type Species } from './origins';
@@ -90,6 +94,28 @@ export function speciesResistances(sheet: Sheet | null): DamageType[] {
   if (named(species, 'Fiendish Legacy') && choice && FIENDISH[choice.toLowerCase()])
     out.push(FIENDISH[choice.toLowerCase()]);
   return out;
+}
+
+/** The traits that give Advantage on saves to avoid or end a condition, and the condition. */
+const STEADFAST: Readonly<Record<string, string>> = { 'Dwarven Resilience': 'poisoned', 'Fey Ancestry': 'charmed', Brave: 'frightened' };
+
+/**
+ * The species trait that gives a sheet Advantage on a save, or null: Gnomish Cunning on every Intelligence, Wisdom
+ * and Charisma save; Dwarven Resilience, Fey Ancestry and Brave on one that avoids or ends their condition, when
+ * `conditions` (what a failure gives, or what a success ends) names it.
+ */
+export function speciesSaveAdvantage(sheet: Sheet | null, ability: Ability, conditions: readonly string[] = []): string | null {
+  const found = speciesOf(sheet);
+  if (!found) return null;
+  if (named(found.species, 'Gnomish Cunning') && (ability === 'int' || ability === 'wis' || ability === 'cha')) return 'Gnomish Cunning';
+  const against = conditions.map((condition) => condition.toLowerCase());
+  return Object.keys(STEADFAST).find((trait) => named(found.species, trait) && against.includes(STEADFAST[trait])) ?? null;
+}
+
+/** Whether magic can't put a sheet's creature to sleep: the Elf's Trance. */
+export function cannotBePutToSleep(sheet: Sheet | null): boolean {
+  const found = speciesOf(sheet);
+  return found !== null && named(found.species, 'Trance') !== null;
 }
 
 /** Whether a sheet's species has the Halfling's Luck. */

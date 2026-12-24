@@ -23,7 +23,10 @@ import {
   type DamageComponent,
 } from './actions';
 import { resourcesOf } from './resources';
+import { castProfileOf, CASTS, castsAsRitual, castTargets, NO_SAVE_AS_CAST, takesLonger } from './spellCasts';
+import { saveTargets, SPELL_NUMBERS } from './spellNumbers';
 import { spellTargetCount } from './spellConditions';
+import { zoneSpellOf } from './spellZones';
 import { BUFF_SPELLS, FAILED_SAVE_SPELLS, targetsAt } from './spellEffects';
 
 export interface Spell {
@@ -101,6 +104,8 @@ export interface SpellMechanics {
   area: AreaOfEffect | null;
   /** The dice added for each slot level above the spell's own. */
   perSlotLevel: DamageRoll | null;
+  /** The same for each damage, for a spell that adds to more than its first (spellNumbers.ts). */
+  perSlotLevels?: ReadonlyArray<DamageRoll | null>;
   /** A cantrip's dice at character levels 5, 11 and 17. */
   cantripUpgrade: [DamageRoll, DamageRoll, DamageRoll] | null;
 }
@@ -128,7 +133,7 @@ const SHAPES = 'Sphere|Cone|Cube|Line|Cylinder|Emanation';
 /** The area a text names, or null. */
 export function areaOf(text: string): AreaOfEffect | null {
   const found =
-    new RegExp(`(\\d+)-foot(?:-radius)?(?:, \\d+-foot-high)? (${SHAPES})`).exec(text) ??
+    new RegExp(`(\\d+)-foot(?:-radius)?(?:, \\d+-foot-?high)? (${SHAPES})`).exec(text) ??
     new RegExp(`(\\d+)-foot-long(?:, \\d+-foot-wide)? (${SHAPES})`).exec(text);
   if (!found) return null;
   const shape = found[2].toLowerCase() as AreaOfEffect['shape'];
@@ -149,6 +154,7 @@ export function spellMechanics(spell: Spell): SpellMechanics {
   const save = new RegExp(`(${Object.keys(ABILITY_NAMES).join('|')}) saving throw`, 'i').exec(text);
   const higher = spell.higherLevels ?? '';
   const perSlot = /increases by (\d+d\d+) for each spell slot level above/.exec(higher);
+  const row = SPELL_NUMBERS[spell.id];
   const upgrades = [...higher.matchAll(/\((\d+d\d+)\)/g)].map((match) => parseDamageRoll(match[1]));
 
   return {
@@ -156,10 +162,11 @@ export function spellMechanics(spell: Spell): SpellMechanics {
     rangeFeet: rangeOf(spell.range, text),
     attack: attack ? (attack[1].toLowerCase() as 'melee' | 'ranged') : null,
     save: save ? ABILITY_NAMES[save[1].toLowerCase()] : null,
-    damage: damageOf(text),
-    halfOnSuccess: HALF_ON_SUCCESS.some((pattern) => pattern.test(text)),
-    area: areaOf(text),
+    damage: row?.damage ? [...row.damage] : damageOf(text),
+    halfOnSuccess: row?.half !== false && HALF_ON_SUCCESS.some((pattern) => pattern.test(text)),
+    area: row && 'area' in row ? (row.area ?? null) : areaOf(text),
     perSlotLevel: perSlot ? parseDamageRoll(perSlot[1]) : null,
+    ...(row?.perSlot ? { perSlotLevels: row.perSlot } : {}),
     cantripUpgrade:
       spell.level === 0 && upgrades.length === 3 && upgrades.every(Boolean)
         ? (upgrades as [DamageRoll, DamageRoll, DamageRoll])
@@ -216,28 +223,61 @@ export function spellDamage(spell: Spell, mechanics: SpellMechanics, slotLevel: 
     return [{ ...first, roll: { ...first.roll, ...upgraded } }, ...rest];
   }
   const above = Math.max(0, Math.min(9, slotLevel) - spell.level);
+  if (mechanics.perSlotLevels) {
+    return mechanics.damage.map((component, index) => {
+      const more = mechanics.perSlotLevels![index];
+      return more ? { ...component, roll: { ...component.roll, count: component.roll.count + above * more.count } } : component;
+    });
+  }
   if (!mechanics.perSlotLevel || above === 0 || mechanics.perSlotLevel.sides !== first.roll.sides) return mechanics.damage;
   return [{ ...first, roll: { ...first.roll, count: first.roll.count + above * mechanics.perSlotLevel.count } }, ...rest];
 }
 
 /**
- * A spell as an action the engine can run, for a caster. Null for a spell
- * that takes longer than a turn to cast. A spell with neither an attack roll
- * nor a saving throw comes back with its text alone.
+ * A spell as an action the engine can run, for a caster. One with neither an
+ * attack roll, a saving throw, healing, darts nor an area it leaves comes
+ * back as a `cast` (spellCasts.ts), as does one that takes longer than a turn
+ * to cast.
  */
 export function actionFromSpell(spell: Spell, caster: Caster, slotLevel: number = spell.level): CombatAction | null {
   const mechanics = spellMechanics(spell);
-  if (!mechanics.cost) return null;
-  const damage = spellDamage(spell, mechanics, slotLevel, caster.level);
+  const longer = takesLonger(spell.castingTime);
+  if (!mechanics.cost && !longer) return null;
+  const numbers = SPELL_NUMBERS[spell.id];
+  const own = caster.abilityModifier ?? 0;
+  const damage = spellDamage(spell, mechanics, slotLevel, caster.level).map((component, index) => {
+    if (index > 0 || !(numbers?.modifier || numbers?.explodes)) return component;
+    return { ...component, roll: { ...component.roll, ...(numbers.modifier ? { bonus: own } : { explodes: Math.max(0, own) }) } };
+  });
   const action: CombatAction = {
     name: spell.name,
-    cost: mechanics.cost,
+    cost: mechanics.cost ?? 'action',
     source: 'spell',
     spell: { id: spell.id, level: spell.level },
     text: spell.description.join('\n\n'),
   };
   if (mechanics.rangeFeet !== null) action.rangeFeet = mechanics.rangeFeet;
   if (mechanics.area) action.area = mechanics.area;
+  const asCast = (): CombatAction => {
+    const profile = castProfileOf(spell);
+    delete action.area;
+    action.cast = {
+      kind: profile.kind,
+      maxTargets: castTargets(spell, profile, slotLevel),
+      ...(profile.self ? { self: true } : {}),
+      ...(profile.others ? { others: true } : {}),
+      ...(profile.choice ? { choice: profile.choice } : {}),
+      ...(longer ? { longer: spell.castingTime.replace(/ or Ritual$/, '') } : {}),
+      ...(castsAsRitual(spell) ? { ritual: true } : {}),
+    };
+    if (action.rangeFeet === undefined) action.rangeFeet = 5;
+    if (spell.id === 'spare-the-dying') action.rangeFeet = 15 * ((caster.level ?? 1) >= 17 ? 8 : (caster.level ?? 1) >= 11 ? 4 : (caster.level ?? 1) >= 5 ? 2 : 1);
+    return action;
+  };
+  // A spell the server casts by its own row, and one with a save or an attack the caster does not call for as it casts.
+  // (one that only draws its area is placed on the map, with no save: Prismatic Wall).
+  if (!longer && NO_SAVE_AS_CAST.has(spell.id) && zoneSpellOf(spell)?.visual) return action;
+  if (longer || CASTS[spell.id] || NO_SAVE_AS_CAST.has(spell.id)) return asCast();
   const healing = spellHealing(spell, slotLevel, caster.abilityModifier ?? 0);
   if (healing) {
     action.heal = healing;
@@ -261,19 +301,30 @@ export function actionFromSpell(spell: Spell, caster: Caster, slotLevel: number 
     action.darts = { count: 3 + Math.max(0, Math.min(9, slotLevel) - spell.level), damage: damage[0] };
     return action;
   }
+  if (numbers?.choice) action.choice = numbers.choice;
+  if (numbers?.missHalf) action.missHalf = true;
+  // Scorching Ray: three rays, one more for each slot level above the spell's, each at a creature of its own.
+  if (spell.id === 'scorching-ray') action.beams = 3 + Math.max(0, Math.min(9, slotLevel) - spell.level);
   if (mechanics.attack === 'melee') {
     action.attack = { kind: 'melee', bonus: caster.spellAttackBonus, reachFeet: Math.max(5, mechanics.rangeFeet ?? 5), damage };
   } else if (mechanics.attack === 'ranged' && mechanics.rangeFeet !== null) {
     action.attack = { kind: 'ranged', bonus: caster.spellAttackBonus, rangeFeet: { normal: mechanics.rangeFeet, long: null }, damage };
   } else if (mechanics.save) {
-    action.save = { ability: mechanics.save, dc: caster.spellSaveDC, damage, halfOnSuccess: mechanics.halfOnSuccess };
+    action.save = { ability: mechanics.save, dc: caster.spellSaveDC, damage, halfOnSuccess: mechanics.halfOnSuccess, ...(numbers?.sure ? { sure: true as const } : {}) };
     // Bane and Slow choose so many creatures; what a failed save leaves is in spellEffects.ts.
     const chooses = FAILED_SAVE_SPELLS[spell.id] ? targetsAt(spell, FAILED_SAVE_SPELLS[spell.id], slotLevel) : undefined;
     if (chooses !== undefined) action.maxTargets = chooses;
   }
   // Hold Person and its kind: one creature more for each slot level above the spell's.
+  // Searing Smite, Ensnaring Strike: cast as a hit lands, not from the menu, so their save is not asked there.
+  if (/immediately after/.test(spell.castingTime)) delete action.save;
   const targets = spellTargetCount(spell, slotLevel);
   if (targets !== null && action.save) action.maxTargets = targets;
+  // A save with no area is aimed at one creature, or as many as the spell says.
+  const aimedAt = action.save && !action.area && !zoneSpellOf(spell) && action.maxTargets === undefined && !FAILED_SAVE_SPELLS[spell.id] ? saveTargets(spell, slotLevel) : null;
+  if (aimedAt !== null) action.maxTargets = aimedAt;
+  // Nothing to roll as it is cast: its text, its slot and how long it lasts. A Reaction is asked when its trigger comes.
+  if (!action.attack && !action.save && !zoneSpellOf(spell) && mechanics.cost !== 'reaction' && !/immediately after/.test(spell.castingTime)) return asCast();
   return action;
 }
 
@@ -386,6 +437,8 @@ export function spellActionsFromSheet(data: SheetSpellcasting | null | undefined
     const spell = findSpell(name);
     if (!spell || seen.has(spell.id)) continue;
     seen.add(spell.id);
+    // The smites and Ensnaring Strike are asked after the hit they follow (weaponSpells.ts).
+    if (/immediately after hitting/.test(spell.castingTime)) continue;
     const caster = casterFor(data, spell);
     // Mystic Arcanum is cast without a slot only: its one way is listed below.
     if (!caster || grantOf(data, spell)?.noSlots) continue;

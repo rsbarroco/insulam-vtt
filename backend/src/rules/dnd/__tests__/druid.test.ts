@@ -3,6 +3,7 @@
  * Fury, Wild Resurgence, Wild Companion, Natural Recovery and Nature's Ward.
  */
 
+import { followUpActions } from '../spellFollowUps';
 import type { CombatAction } from '../actions';
 import {
   elementalFury,
@@ -97,7 +98,9 @@ describe('Elemental Fury', () => {
     const changed = withPotentSpellcasting(sheet, spellActionsFromSheet(sheet));
     const bonus = (name: string) => changed.find((action) => action.name === name)!.attack!.damage[0].roll.bonus;
     expect(bonus('Starry Wisp')).toBe(3);
-    expect(bonus('Produce Flame')).toBe(3);
+    // Produce Flame is evoked first: its flame, hurled on a later action, has the modifier (spellFollowUps.ts).
+    const flame = followUpActions([{ id: 'r', spellId: 'produce-flame', level: 0, bonus: 6 }], [], 7, (action) => withPotentSpellcasting(sheet, [action])[0]);
+    expect(flame[0].attack!.damage[0].roll.bonus).toBe(3);
     expect(bonus('Fire Bolt')).toBeUndefined();
     expect(changed.find((action) => action.name === 'Starry Wisp')!.rangeFeet).toBe(60);
   });

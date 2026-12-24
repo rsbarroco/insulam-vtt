@@ -10,7 +10,8 @@
 //   • Hamstring Blow: the target's Speed is 15 feet lower until the start of
 //     the Barbarian's next turn (only the most recent one counts).
 //
-// The level 13 effects (Staggering Blow, Sundering Blow) are the table's.
+// Improved Brutal Strike: the 2d10 are here; its level 13 effects (Staggering
+// Blow, Sundering Blow) are the table's.
 // ============================================
 
 import type { DamageComponent } from './actions';

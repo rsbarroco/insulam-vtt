@@ -13,6 +13,7 @@
 // ============================================
 
 import { findSrdWeapon, type WeaponMastery } from '../../utils/srdWeapons';
+import type { CastKind } from './spellCasts';
 import type { Ability } from './conditions';
 import { DAMAGE_TYPES, type DamageRoll, type DamageType, type Defences } from './damage';
 
@@ -50,6 +51,8 @@ export interface SaveProfile {
   damage: DamageComponent[];
   /** A creature that succeeds takes half the damage rather than none. */
   halfOnSuccess: boolean;
+  /** The damage is dealt whatever the save: Heat Metal's, whose save is against dropping what burns. */
+  sure?: true;
 }
 
 export interface CombatAction {
@@ -102,6 +105,14 @@ export interface CombatAction {
   onlyCreatureType?: 'undead';
   /** The most creatures it can choose, when it chooses them: Abjure Foes takes as many as the Charisma modifier. */
   maxTargets?: number;
+  /** What its caster chooses as a spell with an attack or a save is cast: the damage type, the command, the curse (spellNumbers.ts). */
+  choice?: { label: string; options: readonly string[]; damageType?: true };
+  /** An action a spell its caster keeps going gives on later turns (spellFollowUps.ts): the running spell, whether it takes no action, and whether it ends the spell. */
+  followUp?: { running: string; spellId: string; level: number; free?: true; ends?: true };
+  /** Made with the spellcasting ability, not Strength or Dexterity: True Strike, Shillelagh. */
+  castingAbility?: boolean;
+  /** A miss deals half its damage: Acid Arrow. */
+  missHalf?: true;
   /** Conditions a failed save leaves for 1 minute, or until the creature takes damage: Abjure Foes frightens. */
   untilDamaged?: string[];
   /** Darts that strike with no roll, divided among the creatures chosen: Magic Missile's count at the slot cast with, and what each deals. */
@@ -112,6 +123,20 @@ export interface CombatAction {
    * what the caster chooses as it casts, and Heroism's Temporary Hit Points (the spellcasting modifier).
    */
   buff?: { maxTargets: number; self?: boolean; choice?: 'skill' | 'damageType'; amount?: number };
+  /**
+   * A spell cast with `combat.cast` (spellCasts.ts): what it does, how many creatures it chooses at the slot it is
+   * cast with (none for one that is aimed at nobody), what is chosen as it is cast, a casting time longer than a
+   * turn, and whether it can be cast as a Ritual.
+   */
+  cast?: {
+    kind: CastKind;
+    maxTargets: number;
+    self?: true;
+    others?: true;
+    choice?: { label: string; options: readonly string[] };
+    longer?: string;
+    ritual?: true;
+  };
 }
 
 /**

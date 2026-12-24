@@ -48,6 +48,10 @@ export const CombatAttackSchema = z
     overchannel: z.literal(true).optional(),
     /** Pact of the Blade: the damage type the Warlock's pact weapon deals instead of its own. */
     pactDamage: z.enum(['necrotic', 'psychic', 'radiant']).optional(),
+    /** Another ray of the Scorching Ray this creature just cast: no slot, no action. */
+    ray: z.literal(true).optional(),
+    /** What a spell lets its caster choose as it is cast: Chromatic Orb's damage type. */
+    choice: z.string().min(1).max(60).optional(),
   })
   .strict()
   .refine((attack) => attack.attackerId !== attack.targetId, { message: 'A creature cannot attack itself' });
@@ -84,6 +88,8 @@ export const CombatSaveSchema = z
     darts: z.array(z.number().int().min(1).max(11)).min(1).max(11).optional(),
     /** The condition a spell that lets its caster choose one gives (Blindness/Deafness: Blinded or Deafened). */
     condition: z.enum(['Blinded', 'Deafened']).optional(),
+    /** What a spell lets its caster choose as it is cast: Command's word, Bestow Curse's curse, Eyebite's effect. */
+    choice: z.string().min(1).max(60).optional(),
     /** A spell that leaves an area (spellZones.ts): the creatures Spirit Guardians spares, and its Necrotic damage for an evil caster. */
     zone: z
       .object({
@@ -294,6 +300,24 @@ export const CombatHealSchema = z
     'Send the creature healed, the shares of Preserve Life, or the creatures the spell chooses'
   )
   .refine((data) => data.shares === undefined || data.slotLevel === undefined, 'Preserve Life takes no spell slot');
+
+/**
+ * `combat.cast`: a spell cast by its place in `combat.actions`, on creatures (`targetIds`) or a square (`point`), with
+ * the `choice` made as it is cast; or, with `end`, one of the caster's running spells ended.
+ */
+export const CombatCastSchema = z
+  .object({
+    casterId: tokenId,
+    action: z.number().int().min(0).max(299).optional(),
+    slotLevel: z.number().int().min(1).max(9).optional(),
+    targetIds: z.array(tokenId).max(20).optional(),
+    point: z.object({ x: z.number().int().min(0).max(10000), y: z.number().int().min(0).max(10000) }).strict().optional(),
+    choice: z.string().min(1).max(60).optional(),
+    ritual: z.boolean().optional(),
+    end: z.string().min(1).max(64).optional(),
+  })
+  .strict()
+  .refine((data) => (data.action === undefined) !== (data.end === undefined), 'Send the spell to cast, or the one to end');
 
 /** `combat.undo`: no payload; the last resolved combat action is undone. */
 export const CombatUndoSchema = z.object({}).strict();

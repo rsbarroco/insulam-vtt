@@ -107,6 +107,8 @@ export interface DamageRoll {
   count: number;
   sides: number;
   bonus?: number;
+  /** How many dice at most its highest rolls add (Sorcerous Burst). */
+  explodes?: number;
 }
 
 export interface RolledDamage {
@@ -122,6 +124,13 @@ export interface RolledDamage {
 export function rollDamage(damage: DamageRoll, critical = false, roll: RollDie = rollDie): RolledDamage {
   const count = Math.max(0, damage.count) * (critical ? 2 : 1);
   const dice = Array.from({ length: count }, () => roll(damage.sides));
+  // Sorcerous Burst: each die on its highest number adds another, which can too, so many times at most.
+  let more = damage.explodes ?? 0;
+  for (let index = 0; more > 0 && index < dice.length; index++) {
+    if (dice[index] !== damage.sides) continue;
+    dice.push(roll(damage.sides));
+    more -= 1;
+  }
   const bonus = damage.bonus ?? 0;
   return { dice, bonus, total: Math.max(0, dice.reduce((sum, die) => sum + die, 0) + bonus) };
 }

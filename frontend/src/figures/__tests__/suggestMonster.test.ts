@@ -221,6 +221,17 @@ describe('standInFor', () => {
     expect(standInFor(renamed, false)).toBeNull();
   });
 
+  it('gives the creatures of spells a figure of their kind', () => {
+    const like = (name: string, as: string) =>
+      expect([name, suggestMonster({ name })!.figure]).toEqual([
+        name,
+        suggestMonster({ name: as })!.figure,
+      ]);
+    like('Draconic Spirit', 'Young Silver Dragon');
+    like('Otherworldly Steed', 'Warhorse');
+    like('Owl (familiar)', 'Owl');
+  });
+
   it('knows the figure that stands for a round marker', () => {
     expect(isRoundMarker(ROUND_MARKER)).toBe(true);
     expect(isRoundMarker(null)).toBe(false);

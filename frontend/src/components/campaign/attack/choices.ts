@@ -52,6 +52,10 @@ export interface Choices {
   picks: Record<number, number>;
   /** Offer the dead among the targets too. */
   withDead: boolean;
+  /** A spell for one creature cast on its caster rather than the creature the menu is on. */
+  onSelf: boolean;
+  /** Cast as a Ritual: no slot, ten minutes more. */
+  ritual: boolean;
 }
 
 export const FRESH: Choices = {
@@ -77,11 +81,15 @@ export const FRESH: Choices = {
   wall: null,
   picks: {},
   withDead: false,
+  onSelf: false,
+  ritual: false,
 };
 
 /** The slot a spell is cast with: the one chosen, or the lowest the caster has; undefined when it takes none. */
 export function slotOf(action: CombatActionSummary, choices: Choices): number | undefined {
-  return takesSlot(action) ? (choices.slot ?? action.spell!.slotLevels[0]) : undefined;
+  return takesSlot(action) && !choices.ritual
+    ? (choices.slot ?? action.spell!.slotLevels[0])
+    : undefined;
 }
 
 const levelsAbove = (action: CombatActionSummary, slot: number | undefined) =>
@@ -93,6 +101,14 @@ export function extraTargets(action: CombatActionSummary, slot: number | undefin
     return action.buff.self
       ? 0
       : action.buff.maxTargets - 1 + action.buff.perSlotLevel * levelsAbove(action, slot);
+  }
+  // Eldritch Blast's beams, Scorching Ray's rays and Magic Missile's darts can each strike another creature.
+  if (action.darts) return dartsOf(action, slot) - 1;
+  if (action.beams) return beamsOf(action, slot) - 1;
+  if (action.cast) {
+    const { self, point, maxTargets, perSlotLevel } = action.cast;
+    // At a square, everyone it takes is another creature: Dimension Door's companion.
+    return self ? 0 : maxTargets - (point ? 0 : 1) + perSlotLevel * levelsAbove(action, slot);
   }
   return (
     (action.save?.maxTargets ?? 1) -
@@ -109,9 +125,24 @@ export const sculptCap = (action: CombatActionSummary, slot: number | undefined)
 export const dartsOf = (action: CombatActionSummary, slot: number | undefined) =>
   (action.darts?.count ?? 0) + levelsAbove(action, slot);
 
+/** Eldritch Blast's beams, or Scorching Ray's rays: one more ray for each slot level above the spell's. */
+export const beamsOf = (action: CombatActionSummary, slot: number | undefined) =>
+  action.beams ? action.beams + levelsAbove(action, slot) : 1;
+
+/** So many beams, rays or darts shared out among creatures: one each in turn, the first having what is over. */
+export const sharedOut = (count: number, creatures: number): number[] =>
+  Array.from({ length: Math.min(count, creatures) }, (_, index) =>
+    Math.ceil((count - index) / creatures)
+  );
+
+/** What a spell offers to choose as it is cast: a damage type, a command, a curse, a form. */
+export const offeredBy = (action: CombatActionSummary) => action.choice ?? action.cast?.choice;
+
 /** What the caster chooses as it casts, before it chooses anything else. */
 export const buffChoiceOf = (action: CombatActionSummary, choices: Choices) =>
-  choices.buffChoice ?? (action.buff?.choice === 'skill' ? 'perception' : 'fire');
+  choices.buffChoice ??
+  offeredBy(action)?.options[0] ??
+  (action.buff?.choice === 'skill' ? 'perception' : 'fire');
 
 /** Whether this attack is, or is being made, a Sacred Weapon: a Melee weapon attack of the sheet's. */
 export const sacredFor = (action: CombatActionSummary, choices: Choices, listed: Listed) =>

@@ -32,6 +32,8 @@ export interface SpellConditions {
   conditions: string[];
   /** One of these instead, chosen by the caster as the spell is cast (Blindness/Deafness). */
   choose?: string[];
+  /** The conditions each of the spell's choices gives (Eyebite), by the choice made. */
+  chosen?: Readonly<Record<string, string[]>>;
   ends: 'repeat' | 'spell' | 'turn' | 'none';
   /** For `turn`: when it ends, of the caster's next turn. */
   until?: 'start' | 'end';
@@ -71,7 +73,7 @@ const ROWS: Readonly<Record<string, SpellConditions>> = {
     then: 'Unconscious',
     onDamage: 'end',
     exhaustionImmune: true,
-    table: 'creatures that do not sleep (such as elves) succeed automatically, and shaking one awake is an action',
+    table: 'shaking a sleeper awake is an action, and a stat block that does not sleep but has no Immunity to Exhaustion',
   },
   'charm-person': {
     conditions: ['Charmed'],
@@ -107,21 +109,23 @@ const ROWS: Readonly<Record<string, SpellConditions>> = {
     table: 'dropping what it holds, the Dash away, and the save it makes when it ends its turn out of line of sight',
   },
   compulsion: { conditions: ['Charmed'], ends: 'spell', table: 'the forced movement and the save after it' },
-  'irresistible-dance': { conditions: ['Charmed'], ends: 'spell', table: 'the dance, its Disadvantages and Advantages, and the save it takes an action for' },
-  banishment: { conditions: ['Incapacitated'], ends: 'spell', targetsPerSlot: 1, table: 'the trip to the demiplane (the token stays on the map)' },
-  entangle: { conditions: ['Restrained'], ends: 'spell', table: 'the Strength (Athletics) check to break free' },
-  web: { conditions: ['Restrained'], ends: 'spell', table: 'the Strength (Athletics) check to break free (the save on entering or starting a turn in the webs is a zone, spellZones.ts)' },
-  'black-tentacles': { conditions: ['Restrained'], ends: 'spell', table: 'the Strength (Athletics) check (the save on entering or ending a turn in the area is a zone, spellZones.ts)' },
-  'flesh-to-stone': { conditions: ['Restrained'], ends: 'spell', table: 'the three saves that free it or turn it to stone (Petrified)' },
-  'storm-of-vengeance': { conditions: ['Deafened'], ends: 'spell', table: 'the effects of the later turns' },
-  weird: { conditions: ['Frightened'], ends: 'spell', table: 'the save at the end of each of its turns and its 5d10 Psychic damage' },
+  eyebite: {
+    conditions: [],
+    chosen: { Asleep: ['Unconscious'], Panicked: ['Frightened'], Sickened: ['Poisoned'] },
+    ends: 'spell',
+    table: 'waking a sleeper (damage or an action), the Dash away of a Panicked one, and that a creature that saved cannot be targeted again',
+  },
+  entangle: { conditions: ['Restrained'], ends: 'spell' },
+  web: { conditions: ['Restrained'], ends: 'spell' },
+  'black-tentacles': { conditions: ['Restrained'], ends: 'spell' },
+  'storm-of-vengeance': { conditions: ['Deafened'], ends: 'spell' },
+  weird: { conditions: ['Frightened'], ends: 'repeat' },
   'color-spray': { conditions: ['Blinded'], ends: 'turn', until: 'end' },
   sunbeam: { conditions: ['Blinded'], ends: 'turn', until: 'start' },
   'ray-of-sickness': { conditions: ['Poisoned'], ends: 'turn', until: 'end', onHit: true },
-  grease: { conditions: ['Prone'], ends: 'none', table: 'standing up (the save on entering or ending a turn in the grease is a zone, spellZones.ts)' },
-  'sleet-storm': { conditions: ['Prone'], ends: 'none', table: 'nothing more (the save on entering or starting a turn there, with the lost Concentration, is a zone, spellZones.ts)' },
+  grease: { conditions: ['Prone'], ends: 'none' },
+  'sleet-storm': { conditions: ['Prone'], ends: 'none' },
   earthquake: { conditions: ['Prone'], ends: 'none', table: 'the broken Concentration, the fissures and the collapsing structures' },
-  contagion: { conditions: ['Poisoned'], ends: 'none', table: 'the chosen ability’s Disadvantage and the three saves that end it or make it last 7 days' },
 };
 
 /**
@@ -131,20 +135,23 @@ const ROWS: Readonly<Record<string, SpellConditions>> = {
 export const TABLE_SPELLS: Readonly<Record<string, string>> = {
   'antipathy-sympathy': 'cast over an hour, on an area',
   'arcane-hand': 'its Grasping Hand is a Bonus Action of the hand, not the cast',
-  command: 'the command (Grovel leaves the target Prone) is chosen and followed by the table',
+  banishment: 'the Incapacitated condition goes with the demiplane it is in (castEffects.ts)',
+  command: 'Grovel leaves the target Prone as its next turn starts (websocket/handlers/spellAftermath.ts)',
   'conjure-elemental': 'the summoned spirit’s effect, not the cast',
   'conjure-fey': 'the summoned spirit’s effect, not the cast',
+  contagion: 'kept with its three saves on the creature (castEffects.ts)',
   'contact-other-plane': 'the caster’s own save',
   'dispel-evil-and-good': 'it ends the Charmed, Frightened or Possessed condition rather than giving one',
-  'divine-word': 'the effect depends on the target’s Hit Points, read from a table',
-  'ensnaring-strike': 'a rider of a weapon hit, saved against apart',
-  eyebite: 'the effect is chosen, and the caster targets again on later turns',
+  'divine-word': 'the effect depends on the target’s Hit Points (castEffects.ts, divineWordOn)',
+  'ensnaring-strike': 'cast right after a hit (weaponSpells.ts)',
   'find-steed': 'the steed’s own effect',
+  'flesh-to-stone': 'kept with its three saves on the creature (castEffects.ts)',
   'freezing-sphere': 'only creatures swimming in water it freezes',
   geas: 'cast over a minute, with no fight to resolve',
   'giant-insect': 'the insect’s own attack',
   'holy-aura': 'a save made by an attacker that hits a creature in the aura',
   imprisonment: 'cast over a minute, with a choice of prisons',
+  'irresistible-dance': 'kept on the creature with its Disadvantages (castEffects.ts)',
   'mind-spike': 'it names the Invisible condition without giving it',
   'modify-memory': 'cast in a minute-long conversation',
   'power-word-stun': 'no save at first: the target’s Hit Points decide',

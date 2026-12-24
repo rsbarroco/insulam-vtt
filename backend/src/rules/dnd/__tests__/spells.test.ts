@@ -149,12 +149,12 @@ describe('casting', () => {
     });
   });
 
-  it('keeps only the text of a spell it cannot run, and refuses one too slow for a turn', () => {
+  it('keeps only the text of a spell it cannot run, and says when one is too slow for a turn', () => {
     const light = actionFromSpell(spell('Light'), caster);
     expect(light?.attack).toBeUndefined();
     expect(light?.save).toBeUndefined();
     expect(light?.text).toContain('sheds Bright Light');
-    expect(actionFromSpell(spell('Identify'), caster)).toBeNull();
+    expect(actionFromSpell(spell('Identify'), caster)?.cast).toEqual({ kind: 'text', maxTargets: 0, longer: '1 minute', ritual: true });
   });
 });
 
@@ -174,8 +174,8 @@ describe('the spells on a sheet', () => {
     },
   };
 
-  it('lists the cantrips and prepared spells the catalogue knows and a turn can hold', () => {
-    expect(spellActionsFromSheet(sheet).map((action) => action.name)).toEqual(['Fire Bolt', 'Fireball']);
+  it('lists the cantrips and prepared spells the catalogue knows', () => {
+    expect(spellActionsFromSheet(sheet).map((action) => action.name)).toEqual(['Fire Bolt', 'Fireball', 'Identify']);
   });
 
   it('casts them with the sheet’s numbers and level', () => {

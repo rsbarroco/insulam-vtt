@@ -1,0 +1,2095 @@
+{
+  "acid-arrow": {
+    "does": [
+      "attack",
+      "damage",
+      "rider"
+    ]
+  },
+  "acid-splash": {
+    "does": [
+      "save",
+      "damage"
+    ]
+  },
+  "aid": {
+    "does": [
+      "effect"
+    ],
+    "table": "the 8 hours it lasts (it ends with a Long Rest)"
+  },
+  "alarm": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "alter-self": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the form chosen: a Swim Speed, another appearance, or claws, which the player adds to the sheet’s attacks while it lasts"
+  },
+  "animal-friendship": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "animal-messenger": {
+    "does": [
+      "save"
+    ],
+    "table": "the message and the journey (the save is rolled)"
+  },
+  "animal-shapes": {
+    "does": [
+      "form"
+    ],
+    "table": "a new form for one creature on a later turn"
+  },
+  "animate-dead": {
+    "does": [
+      "creatures"
+    ],
+    "table": "whether there are bones or a corpse, and commands beyond what the caster’s player does with the tokens"
+  },
+  "animate-objects": {
+    "does": [
+      "creatures"
+    ],
+    "table": "which objects are there to animate"
+  },
+  "antilife-shell": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "antimagic-field": {
+    "does": [
+      "cast only"
+    ],
+    "table": "which spells, items and creatures its aura suppresses"
+  },
+  "antipathy-sympathy": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the save each creature of the kind makes as it comes near, over ten days"
+  },
+  "arcane-eye": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what the eye sees: the DM moves a token for it, or tells"
+  },
+  "arcane-hand": {
+    "does": [
+      "attack",
+      "damage",
+      "later turns"
+    ],
+    "table": "the hand as an object with Hit Points, its Forceful and Grasping Hand, and Interposing Hand’s cover"
+  },
+  "arcane-lock": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "arcane-sword": {
+    "does": [
+      "attack",
+      "damage",
+      "later turns"
+    ],
+    "table": "moving the sword"
+  },
+  "arcanists-magic-aura": {
+    "does": [
+      "cast only"
+    ],
+    "table": "false readings to other divinations"
+  },
+  "astral-projection": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a journey: the DM moves the tokens, or changes the map"
+  },
+  "augury": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "aura-of-life": {
+    "does": [
+      "effect"
+    ],
+    "table": "the Hit Point maximum that can’t be reduced, the Hit Point a creature at 0 regains as its turn starts in the aura, and who walks in or out of it after the cast"
+  },
+  "awaken": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the creature it wakes: the DM changes its stat block"
+  },
+  "bane": {
+    "does": [
+      "effect",
+      "save"
+    ]
+  },
+  "banishment": {
+    "does": [
+      "effect",
+      "save"
+    ],
+    "table": "the token stays on the map (nothing can be aimed at it), and where a creature of another plane goes when the minute is up"
+  },
+  "barkskin": {
+    "does": [
+      "effect"
+    ],
+    "table": "the hour it lasts (it ends with a Long Rest)"
+  },
+  "beacon-of-hope": {
+    "does": [
+      "effect"
+    ]
+  },
+  "befuddlement": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "the creature that can’t cast spells or understand, and its save every 30 days"
+  },
+  "bestow-curse": {
+    "does": [
+      "effect",
+      "save"
+    ],
+    "table": "a longer curse from a higher slot is kept by the clock; another curse of the DM’s making"
+  },
+  "black-tentacles": {
+    "does": [
+      "save",
+      "damage",
+      "condition",
+      "area"
+    ]
+  },
+  "blade-barrier": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "bless": {
+    "does": [
+      "effect"
+    ]
+  },
+  "blight": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "a Plant creature’s automatic failure, and a plant that is no creature"
+  },
+  "blindness-deafness": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "blink": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the d6 at the end of each turn, and the plane the caster is on: the DM hides the token"
+  },
+  "blur": {
+    "does": [
+      "effect"
+    ]
+  },
+  "burning-hands": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "what it sets alight"
+  },
+  "call-lightning": {
+    "does": [
+      "save",
+      "damage",
+      "later turns"
+    ],
+    "table": "the storm cloud, the outdoor storm’s extra die, and that a bolt falls under the cloud"
+  },
+  "calm-emotions": {
+    "does": [
+      "save"
+    ],
+    "table": "the emotions calmed: the Charmed and Frightened conditions it suppresses, or the indifference"
+  },
+  "chain-lightning": {
+    "does": [
+      "save",
+      "damage"
+    ]
+  },
+  "charm-monster": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "charm-person": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "chill-touch": {
+    "does": [
+      "attack",
+      "damage",
+      "rider"
+    ],
+    "table": "nothing the server sees beyond its own healing: a potion written on the sheet by hand"
+  },
+  "chromatic-orb": {
+    "does": [
+      "attack",
+      "damage"
+    ],
+    "table": "the leap to another creature when two d8s match: cast it again without a slot at the DM’s word"
+  },
+  "circle-of-death": {
+    "does": [
+      "save",
+      "damage"
+    ]
+  },
+  "clairvoyance": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "clone": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a body for after death"
+  },
+  "cloudkill": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "color-spray": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "command": {
+    "does": [
+      "save",
+      "rider"
+    ],
+    "table": "the movement of Approach and Flee, what is dropped, and a command of another word"
+  },
+  "commune": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "commune-with-nature": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "comprehend-languages": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "compulsion": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "cone-of-cold": {
+    "does": [
+      "save",
+      "damage"
+    ]
+  },
+  "confusion": {
+    "does": [
+      "effect",
+      "save"
+    ],
+    "table": "doing what the d10 says"
+  },
+  "conjure-animals": {
+    "does": [
+      "later turns"
+    ],
+    "table": "moving the pack, the Advantage on Strength saves beside it, and which creatures it comes near"
+  },
+  "conjure-celestial": {
+    "does": [
+      "later turns"
+    ],
+    "table": "Healing Light (4d12 + the spellcasting modifier, healed by hand), moving the Cylinder, and which creatures it comes over"
+  },
+  "conjure-elemental": {
+    "does": [
+      "later turns"
+    ],
+    "table": "the spirit’s place, which creatures come near it, and the save a Restrained creature repeats"
+  },
+  "conjure-fey": {
+    "does": [
+      "attack",
+      "damage",
+      "rider",
+      "later turns"
+    ],
+    "table": "the spirit’s place and its teleport"
+  },
+  "conjure-minor-elementals": {
+    "does": [
+      "effect"
+    ],
+    "table": "its Difficult Terrain, and a damage type chosen anew with each attack"
+  },
+  "conjure-woodland-beings": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "contact-other-plane": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "contagion": {
+    "does": [
+      "effect",
+      "save",
+      "damage"
+    ],
+    "table": "the save against an effect that would cure the Poisoned condition"
+  },
+  "contingency": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the spell held and the trigger: cast that spell when it comes"
+  },
+  "continual-flame": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "control-water": {
+    "does": [
+      "cast only"
+    ],
+    "table": "its shapes of water, the whirlpool and its damage"
+  },
+  "control-weather": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "counterspell": {
+    "does": [
+      "reaction"
+    ],
+    "table": "against a spell the server does not resolve, or another Counterspell"
+  },
+  "create-food-and-water": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "create-or-destroy-water": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "create-undead": {
+    "does": [
+      "creatures"
+    ],
+    "table": "whether there are corpses, and renewing its control"
+  },
+  "creation": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "cure-wounds": {
+    "does": [
+      "healing"
+    ]
+  },
+  "dancing-lights": {
+    "does": [
+      "cast only"
+    ],
+    "table": "its light is drawn with the Lights tool or on the token"
+  },
+  "darkness": {
+    "does": [
+      "area"
+    ]
+  },
+  "darkvision": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the range of sight, set on the token"
+  },
+  "daylight": {
+    "does": [
+      "cast only"
+    ],
+    "table": "its light is drawn with the Lights tool or on the token"
+  },
+  "death-ward": {
+    "does": [
+      "effect"
+    ]
+  },
+  "delayed-blast-fireball": {
+    "does": [
+      "later turns"
+    ],
+    "table": "the bead picked up and thrown"
+  },
+  "demiplane": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "detect-evil-and-good": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "detect-magic": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "detect-poison-and-disease": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "detect-thoughts": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the thoughts read and the save against probing"
+  },
+  "dimension-door": {
+    "does": [
+      "teleport"
+    ],
+    "table": "a square out of the caster’s sight, named by distance: the DM moves the token"
+  },
+  "disguise-self": {
+    "does": [
+      "cast only"
+    ],
+    "table": "an illusion, which creatures believe or examine as the table plays it"
+  },
+  "disintegrate": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "the dust, and objects and creations of force"
+  },
+  "dispel-evil-and-good": {
+    "does": [
+      "effect"
+    ],
+    "table": "Break Enchantment and Dismissal"
+  },
+  "dispel-magic": {
+    "does": [
+      "dispelling"
+    ],
+    "table": "a spell on an object or a place, and one the server does not keep"
+  },
+  "dissonant-whispers": {
+    "does": [
+      "save",
+      "damage",
+      "rider"
+    ],
+    "table": "the movement away, with the creature’s Reaction"
+  },
+  "divination": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "divine-favor": {
+    "does": [
+      "effect"
+    ]
+  },
+  "divine-smite": {
+    "does": [
+      "after a hit",
+      "damage"
+    ]
+  },
+  "divine-word": {
+    "does": [
+      "save",
+      "rider"
+    ],
+    "table": "taking away the token of a creature sent back to its plane"
+  },
+  "dominate-beast": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "dominate-monster": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "dominate-person": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "dragons-breath": {
+    "does": [
+      "later turns",
+      "effect"
+    ]
+  },
+  "dream": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "druidcraft": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a small effect with no number to work out"
+  },
+  "earthquake": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "eldritch-blast": {
+    "does": [
+      "attack",
+      "damage"
+    ],
+    "table": "an object as its target"
+  },
+  "elementalism": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a small effect with no number to work out"
+  },
+  "enhance-ability": {
+    "does": [
+      "effect"
+    ],
+    "table": "a different ability for each creature: one for all of them here"
+  },
+  "enlarge-reduce": {
+    "does": [
+      "effect"
+    ],
+    "table": "a space the grown creature fits in"
+  },
+  "ensnaring-strike": {
+    "does": [
+      "after a hit",
+      "damage",
+      "effect"
+    ],
+    "table": "the Strength (Athletics) check to break the vines"
+  },
+  "entangle": {
+    "does": [
+      "save",
+      "condition",
+      "area"
+    ]
+  },
+  "enthrall": {
+    "does": [
+      "save"
+    ],
+    "table": "the −10 to Perception checks and Passive Perception"
+  },
+  "etherealness": {
+    "does": [
+      "effect"
+    ],
+    "table": "moving through objects, and the damage for returning inside one"
+  },
+  "expeditious-retreat": {
+    "does": [
+      "effect"
+    ],
+    "table": "the Dash of the cast itself is a Bonus Action the caster takes from the turn bar"
+  },
+  "eyebite": {
+    "does": [
+      "save",
+      "condition",
+      "later turns"
+    ]
+  },
+  "fabricate": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "faerie-fire": {
+    "does": [
+      "effect",
+      "save"
+    ],
+    "table": "its light, and that the creatures can’t benefit from Invisible"
+  },
+  "faithful-hound": {
+    "does": [
+      "later turns"
+    ],
+    "table": "the hound’s place, its bark and what it sees"
+  },
+  "false-life": {
+    "does": [
+      "effect"
+    ]
+  },
+  "fear": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "feather-fall": {
+    "does": [
+      "reaction"
+    ],
+    "table": "more than one creature falling"
+  },
+  "find-familiar": {
+    "does": [
+      "creatures"
+    ],
+    "table": "its senses, a touch spell cast through it, and dismissing it to its pocket"
+  },
+  "find-steed": {
+    "does": [
+      "creatures"
+    ],
+    "table": "riding, and sharing spells with it"
+  },
+  "find-the-path": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "find-traps": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "finger-of-death": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "the Zombie a Humanoid it kills rises as: place it from the Creature Library"
+  },
+  "fire-bolt": {
+    "does": [
+      "attack",
+      "damage"
+    ]
+  },
+  "fire-shield": {
+    "does": [
+      "effect"
+    ]
+  },
+  "fire-storm": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "the shape of its ten cubes, and objects set alight"
+  },
+  "fireball": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "what it sets alight"
+  },
+  "flame-blade": {
+    "does": [
+      "later turns"
+    ],
+    "table": "its light, and evoking it again"
+  },
+  "flame-strike": {
+    "does": [
+      "save",
+      "damage"
+    ]
+  },
+  "flaming-sphere": {
+    "does": [
+      "later turns"
+    ],
+    "table": "the sphere’s place on the map, its light and what it sets alight"
+  },
+  "flesh-to-stone": {
+    "does": [
+      "effect",
+      "save"
+    ],
+    "table": "Petrified for good after a full minute’s concentration, a Construct’s automatic success, and the Speed of 0 before the third save"
+  },
+  "floating-disk": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a small effect with no number to work out"
+  },
+  "fly": {
+    "does": [
+      "effect"
+    ],
+    "table": "the fall when it ends in the air"
+  },
+  "fog-cloud": {
+    "does": [
+      "area"
+    ]
+  },
+  "forbiddance": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "forcecage": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the cage: draw it with the Walls tool; the save to leave it by teleporting"
+  },
+  "foresight": {
+    "does": [
+      "effect"
+    ]
+  },
+  "freedom-of-movement": {
+    "does": [
+      "effect"
+    ],
+    "table": "the 5 feet of movement that end a grapple or nonmagical restraints"
+  },
+  "freezing-sphere": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "the globe kept to be thrown later, and the water it freezes"
+  },
+  "gaseous-form": {
+    "does": [
+      "effect"
+    ],
+    "table": "narrow openings, and what a cloud cannot do"
+  },
+  "gate": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "geas": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the command, the save and the 5d10 damage a day"
+  },
+  "gentle-repose": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "giant-insect": {
+    "does": [
+      "creatures"
+    ]
+  },
+  "glibness": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the 15 in place of a Charisma check’s d20"
+  },
+  "globe-of-invulnerability": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "glyph-of-warding": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "goodberry": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the ten berries, each a Bonus Action for 1 Hit Point: heal by hand"
+  },
+  "grease": {
+    "does": [
+      "save",
+      "condition",
+      "area"
+    ]
+  },
+  "greater-invisibility": {
+    "does": [
+      "effect"
+    ]
+  },
+  "greater-restoration": {
+    "does": [
+      "cure"
+    ],
+    "table": "which reduction or curse to end, when the creature’s sheet does not show it"
+  },
+  "guardian-of-faith": {
+    "does": [
+      "later turns"
+    ],
+    "table": "the guardian’s place, which creatures come near it, and that it vanishes after 60 damage"
+  },
+  "guards-and-wards": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "guidance": {
+    "does": [
+      "effect"
+    ]
+  },
+  "guiding-bolt": {
+    "does": [
+      "attack",
+      "damage",
+      "rider"
+    ]
+  },
+  "gust-of-wind": {
+    "does": [
+      "save",
+      "push"
+    ],
+    "table": "the wind on later turns: the save of a creature that ends its turn there, the dearer movement, and turning it"
+  },
+  "hallow": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "hallucinatory-terrain": {
+    "does": [
+      "cast only"
+    ],
+    "table": "an illusion, which creatures believe or examine as the table plays it"
+  },
+  "harm": {
+    "does": [
+      "save",
+      "damage",
+      "rider"
+    ]
+  },
+  "haste": {
+    "does": [
+      "effect"
+    ],
+    "table": "its extra action"
+  },
+  "heal": {
+    "does": [
+      "healing"
+    ]
+  },
+  "healing-word": {
+    "does": [
+      "healing"
+    ]
+  },
+  "heat-metal": {
+    "does": [
+      "save",
+      "damage",
+      "rider",
+      "later turns"
+    ],
+    "table": "whether it is worn or held, and dropping it"
+  },
+  "hellish-rebuke": {
+    "does": [
+      "reaction",
+      "damage"
+    ]
+  },
+  "heroes-feast": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the feast’s 2d10 more Hit Points, its Resistance to Poison and its immunities: on the sheet"
+  },
+  "heroism": {
+    "does": [
+      "effect"
+    ],
+    "table": "the Immunity to Frightened"
+  },
+  "hex": {
+    "does": [
+      "effect"
+    ]
+  },
+  "hideous-laughter": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "hold-monster": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "hold-person": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "holy-aura": {
+    "does": [
+      "effect"
+    ],
+    "table": "its light, and the save of a Fiend or an Undead that hits a creature in it"
+  },
+  "hunters-mark": {
+    "does": [
+      "effect"
+    ],
+    "table": "the Advantage on checks to find the marked creature"
+  },
+  "hypnotic-pattern": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "ice-knife": {
+    "does": [
+      "attack",
+      "damage",
+      "rider"
+    ]
+  },
+  "ice-storm": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "the Difficult Terrain until the caster’s next turn ends"
+  },
+  "identify": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "illusory-script": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "imprisonment": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the save, the prison and how it ends"
+  },
+  "incendiary-cloud": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "inflict-wounds": {
+    "does": [
+      "save",
+      "damage"
+    ]
+  },
+  "insect-plague": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "instant-summons": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "invisibility": {
+    "does": [
+      "effect"
+    ]
+  },
+  "irresistible-dance": {
+    "does": [
+      "effect",
+      "save"
+    ],
+    "table": "its movement, and the save its creature takes an action for"
+  },
+  "jump": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the jump of up to 30 feet for 10 feet of movement"
+  },
+  "knock": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "legend-lore": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "lesser-restoration": {
+    "does": [
+      "cure"
+    ]
+  },
+  "levitate": {
+    "does": [
+      "effect",
+      "save"
+    ],
+    "table": "the height, set on the token"
+  },
+  "light": {
+    "does": [
+      "cast only"
+    ],
+    "table": "its light is drawn with the Lights tool or on the token"
+  },
+  "lightning-bolt": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "what it sets alight"
+  },
+  "locate-animals-or-plants": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "locate-creature": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "locate-object": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "longstrider": {
+    "does": [
+      "effect"
+    ]
+  },
+  "mage-armor": {
+    "does": [
+      "effect"
+    ],
+    "table": "donning armor, which ends it"
+  },
+  "mage-hand": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a small effect with no number to work out"
+  },
+  "magic-circle": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "magic-jar": {
+    "does": [
+      "cast only"
+    ],
+    "table": "whose body the caster is in"
+  },
+  "magic-missile": {
+    "does": [
+      "damage"
+    ]
+  },
+  "magic-mouth": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "magic-weapon": {
+    "does": [
+      "effect"
+    ],
+    "table": "whether the weapon is nonmagical, and moving the spell to another weapon"
+  },
+  "magnificent-mansion": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "major-image": {
+    "does": [
+      "cast only"
+    ],
+    "table": "an illusion, which creatures believe or examine as the table plays it"
+  },
+  "mass-cure-wounds": {
+    "does": [
+      "healing"
+    ]
+  },
+  "mass-heal": {
+    "does": [
+      "healing"
+    ]
+  },
+  "mass-healing-word": {
+    "does": [
+      "healing"
+    ]
+  },
+  "mass-suggestion": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "maze": {
+    "does": [
+      "effect"
+    ],
+    "table": "the DC 20 Intelligence (Investigation) check to escape"
+  },
+  "meld-into-stone": {
+    "does": [
+      "cast only"
+    ],
+    "table": "where the caster is while in the stone, and the damage when it is destroyed"
+  },
+  "mending": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "message": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "meteor-swarm": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "its four points: one area here, and each creature hit once; tick those in the others too"
+  },
+  "mind-blank": {
+    "does": [
+      "effect"
+    ],
+    "table": "divinations and the reading of thoughts"
+  },
+  "mind-spike": {
+    "does": [
+      "save",
+      "damage"
+    ],
+    "table": "knowing where the target is, and that it can’t hide from the caster"
+  },
+  "minor-illusion": {
+    "does": [
+      "cast only"
+    ],
+    "table": "an illusion, which creatures believe or examine as the table plays it"
+  },
+  "mirage-arcane": {
+    "does": [
+      "cast only"
+    ],
+    "table": "an illusion, which creatures believe or examine as the table plays it"
+  },
+  "mirror-image": {
+    "does": [
+      "effect"
+    ],
+    "table": "an attacker with Blindsight"
+  },
+  "mislead": {
+    "does": [
+      "effect"
+    ],
+    "table": "the double, which the caster moves and sees through"
+  },
+  "misty-step": {
+    "does": [
+      "teleport"
+    ]
+  },
+  "modify-memory": {
+    "does": [
+      "save"
+    ],
+    "table": "the memory changed"
+  },
+  "moonbeam": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "move-earth": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "nondetection": {
+    "does": [
+      "cast only"
+    ],
+    "table": "hiding from divinations"
+  },
+  "pass-without-trace": {
+    "does": [
+      "effect"
+    ],
+    "table": "who walks out of the 30 feet, and tracks"
+  },
+  "passwall": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "phantasmal-force": {
+    "does": [
+      "save",
+      "later turns"
+    ],
+    "table": "the illusion, whether it is dangerous and near enough for its 2d8, and the Investigation check that ends it"
+  },
+  "phantasmal-killer": {
+    "does": [
+      "effect",
+      "save",
+      "damage"
+    ]
+  },
+  "phantom-steed": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a journey: the DM moves the tokens, or changes the map"
+  },
+  "planar-ally": {
+    "does": [
+      "cast only"
+    ],
+    "table": "who answers, and its price"
+  },
+  "planar-binding": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the save of a creature held for an hour, and its service"
+  },
+  "plane-shift": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a journey: the DM moves the tokens, or changes the map"
+  },
+  "plant-growth": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the overgrown area, where a foot of movement costs four, and the enriched land"
+  },
+  "poison-spray": {
+    "does": [
+      "attack",
+      "damage"
+    ]
+  },
+  "polymorph": {
+    "does": [
+      "form"
+    ],
+    "table": "gear that falls away, and an unwilling creature’s knowledge of the form"
+  },
+  "power-word-heal": {
+    "does": [
+      "healing"
+    ]
+  },
+  "power-word-kill": {
+    "does": [
+      "hit points decide"
+    ]
+  },
+  "power-word-stun": {
+    "does": [
+      "hit points decide"
+    ],
+    "table": "the Speed of 0 of a creature with more than 150 Hit Points"
+  },
+  "prayer-of-healing": {
+    "does": [
+      "healing"
+    ],
+    "table": "the ten minutes of the cast and the once a Long Rest for each creature"
+  },
+  "prestidigitation": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a small effect with no number to work out"
+  },
+  "prismatic-spray": {
+    "does": [
+      "save",
+      "damage",
+      "rider"
+    ]
+  },
+  "prismatic-wall": {
+    "does": [
+      "area"
+    ]
+  },
+  "private-sanctum": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "produce-flame": {
+    "does": [
+      "later turns"
+    ],
+    "table": "its light"
+  },
+  "programmed-illusion": {
+    "does": [
+      "cast only"
+    ],
+    "table": "an illusion, which creatures believe or examine as the table plays it"
+  },
+  "project-image": {
+    "does": [
+      "cast only"
+    ],
+    "table": "an illusion, which creatures believe or examine as the table plays it"
+  },
+  "protection-from-energy": {
+    "does": [
+      "effect"
+    ]
+  },
+  "protection-from-evil-and-good": {
+    "does": [
+      "effect"
+    ],
+    "table": "possession, and the Advantage on a new save against an effect already on the creature"
+  },
+  "protection-from-poison": {
+    "does": [
+      "effect"
+    ],
+    "table": "the Advantage on saves against the Poisoned condition"
+  },
+  "purify-food-and-drink": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "raise-dead": {
+    "does": [
+      "revival"
+    ],
+    "table": "the −4 to D20 Tests, the time since death and missing parts"
+  },
+  "ray-of-enfeeblement": {
+    "does": [
+      "effect",
+      "save"
+    ]
+  },
+  "ray-of-frost": {
+    "does": [
+      "attack",
+      "damage",
+      "rider"
+    ]
+  },
+  "ray-of-sickness": {
+    "does": [
+      "attack",
+      "damage",
+      "condition"
+    ]
+  },
+  "regenerate": {
+    "does": [
+      "healing"
+    ],
+    "table": "severed parts"
+  },
+  "reincarnate": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the new body, its species and the sheet that changes with it"
+  },
+  "remove-curse": {
+    "does": [
+      "cure"
+    ],
+    "table": "an item’s curse, which it breaks only the attunement to"
+  },
+  "resilient-sphere": {
+    "does": [
+      "effect",
+      "save"
+    ],
+    "table": "the sphere rolling, and objects"
+  },
+  "resistance": {
+    "does": [
+      "effect"
+    ]
+  },
+  "resurrection": {
+    "does": [
+      "revival"
+    ],
+    "table": "the −4 to D20 Tests, the time since death and the caster’s own strain"
+  },
+  "reverse-gravity": {
+    "does": [
+      "save"
+    ],
+    "table": "the fall upward, its damage and holding on"
+  },
+  "revivify": {
+    "does": [
+      "revival"
+    ],
+    "table": "the minute since death"
+  },
+  "rope-trick": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "sacred-flame": {
+    "does": [
+      "save",
+      "damage"
+    ]
+  },
+  "sanctuary": {
+    "does": [
+      "effect"
+    ]
+  },
+  "scorching-ray": {
+    "does": [
+      "attack",
+      "damage"
+    ]
+  },
+  "scrying": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "searing-smite": {
+    "does": [
+      "after a hit",
+      "damage",
+      "effect"
+    ]
+  },
+  "secret-chest": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "see-invisibility": {
+    "does": [
+      "effect"
+    ],
+    "table": "seeing into the Ethereal Plane"
+  },
+  "seeming": {
+    "does": [
+      "cast only"
+    ],
+    "table": "an illusion, which creatures believe or examine as the table plays it"
+  },
+  "sending": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "sequester": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a target out of sight and time until its trigger"
+  },
+  "shapechange": {
+    "does": [
+      "form"
+    ],
+    "table": "a new form on a later turn: cast it again without a slot at the DM’s word"
+  },
+  "shatter": {
+    "does": [
+      "save",
+      "damage"
+    ]
+  },
+  "shield": {
+    "does": [
+      "reaction"
+    ]
+  },
+  "shield-of-faith": {
+    "does": [
+      "effect"
+    ]
+  },
+  "shillelagh": {
+    "does": [
+      "effect"
+    ],
+    "table": "letting go of the weapon, which ends it"
+  },
+  "shining-smite": {
+    "does": [
+      "after a hit",
+      "damage",
+      "effect"
+    ],
+    "table": "its light"
+  },
+  "shocking-grasp": {
+    "does": [
+      "attack",
+      "damage",
+      "rider"
+    ]
+  },
+  "silence": {
+    "does": [
+      "area"
+    ]
+  },
+  "silent-image": {
+    "does": [
+      "cast only"
+    ],
+    "table": "an illusion, which creatures believe or examine as the table plays it"
+  },
+  "simulacrum": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the copy: the DM places a token with half the Hit Points"
+  },
+  "sleep": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "sleet-storm": {
+    "does": [
+      "save",
+      "condition",
+      "area"
+    ]
+  },
+  "slow": {
+    "does": [
+      "effect",
+      "save"
+    ],
+    "table": "the limits on actions, reactions and attacks, and the one in four of a spell with Somatic components"
+  },
+  "sorcerous-burst": {
+    "does": [
+      "attack",
+      "damage"
+    ]
+  },
+  "spare-the-dying": {
+    "does": [
+      "effect"
+    ]
+  },
+  "speak-with-animals": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "speak-with-dead": {
+    "does": [
+      "cast only"
+    ],
+    "table": "what it tells the caster is the DM’s to answer"
+  },
+  "speak-with-plants": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "spider-climb": {
+    "does": [
+      "effect"
+    ],
+    "table": "which surfaces it climbs"
+  },
+  "spike-growth": {
+    "does": [
+      "area"
+    ]
+  },
+  "spirit-guardians": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "spiritual-weapon": {
+    "does": [
+      "attack",
+      "damage",
+      "later turns"
+    ],
+    "table": "the weapon’s place, 20 feet of movement a turn"
+  },
+  "starry-wisp": {
+    "does": [
+      "attack",
+      "damage",
+      "rider"
+    ],
+    "table": "its light"
+  },
+  "stinking-cloud": {
+    "does": [
+      "save",
+      "area"
+    ]
+  },
+  "stone-shape": {
+    "does": [
+      "cast only"
+    ],
+    "table": "it makes or changes objects or terrain; the DM redraws the map where it matters"
+  },
+  "stoneskin": {
+    "does": [
+      "effect"
+    ]
+  },
+  "storm-of-vengeance": {
+    "does": [
+      "save",
+      "damage",
+      "condition"
+    ],
+    "table": "the lightning, hail, wind and rain of its later turns"
+  },
+  "suggestion": {
+    "does": [
+      "save",
+      "condition"
+    ]
+  },
+  "summon-dragon": {
+    "does": [
+      "creatures"
+    ]
+  },
+  "sunbeam": {
+    "does": [
+      "save",
+      "damage",
+      "condition",
+      "later turns"
+    ],
+    "table": "its light"
+  },
+  "sunburst": {
+    "does": [
+      "save",
+      "damage",
+      "condition"
+    ],
+    "table": "dispelling Darkness in its area"
+  },
+  "symbol": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "telekinesis": {
+    "does": [
+      "save",
+      "rider",
+      "later turns"
+    ],
+    "table": "where the creature is moved within 30 feet, falling, and objects"
+  },
+  "telepathic-bond": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "teleport": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a journey: the DM moves the tokens, or changes the map"
+  },
+  "teleportation-circle": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a journey: the DM moves the tokens, or changes the map"
+  },
+  "thaumaturgy": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a small effect with no number to work out"
+  },
+  "thunderwave": {
+    "does": [
+      "save",
+      "damage",
+      "push"
+    ],
+    "table": "objects pushed and the boom"
+  },
+  "time-stop": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the 1d4 + 1 turns in a row: roll, and run them by hand"
+  },
+  "tiny-hut": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a ward on a place, which acts when someone comes to it"
+  },
+  "tongues": {
+    "does": [
+      "cast only"
+    ],
+    "table": "talk, which the table plays"
+  },
+  "transport-via-plants": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a journey: the DM moves the tokens, or changes the map"
+  },
+  "tree-stride": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a journey: the DM moves the tokens, or changes the map"
+  },
+  "true-polymorph": {
+    "does": [
+      "form"
+    ],
+    "table": "an object into a creature or a creature into an object, and the change made permanent"
+  },
+  "true-resurrection": {
+    "does": [
+      "revival"
+    ],
+    "table": "the time since death and a new body"
+  },
+  "true-seeing": {
+    "does": [
+      "effect"
+    ],
+    "table": "illusions, shape-shifters and the Ethereal Plane"
+  },
+  "true-strike": {
+    "does": [
+      "attack",
+      "damage"
+    ]
+  },
+  "tsunami": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the wall of water, its save and damage each round and the creatures it carries"
+  },
+  "unseen-servant": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a small effect with no number to work out"
+  },
+  "vampiric-touch": {
+    "does": [
+      "attack",
+      "damage",
+      "rider",
+      "later turns"
+    ]
+  },
+  "vicious-mockery": {
+    "does": [
+      "save",
+      "damage",
+      "rider"
+    ]
+  },
+  "vitriolic-sphere": {
+    "does": [
+      "save",
+      "damage",
+      "rider"
+    ]
+  },
+  "wall-of-fire": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "wall-of-force": {
+    "does": [
+      "area"
+    ]
+  },
+  "wall-of-ice": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "wall-of-stone": {
+    "does": [
+      "save",
+      "area"
+    ]
+  },
+  "wall-of-thorns": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ]
+  },
+  "warding-bond": {
+    "does": [
+      "effect"
+    ],
+    "table": "the bond ending when the two are more than 60 feet apart"
+  },
+  "water-breathing": {
+    "does": [
+      "cast only"
+    ],
+    "table": "breathing underwater"
+  },
+  "water-walk": {
+    "does": [
+      "cast only"
+    ],
+    "table": "walking on liquids"
+  },
+  "web": {
+    "does": [
+      "save",
+      "condition",
+      "area"
+    ]
+  },
+  "weird": {
+    "does": [
+      "save",
+      "damage",
+      "condition"
+    ]
+  },
+  "wind-walk": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a journey: the DM moves the tokens, or changes the map"
+  },
+  "wind-wall": {
+    "does": [
+      "save",
+      "damage",
+      "area"
+    ],
+    "table": "its strong wind on later turns"
+  },
+  "wish": {
+    "does": [
+      "cast only"
+    ],
+    "table": "the spell it copies is cast from its own row without a slot; any other wish is the DM’s"
+  },
+  "word-of-recall": {
+    "does": [
+      "cast only"
+    ],
+    "table": "a journey: the DM moves the tokens, or changes the map"
+  },
+  "zone-of-truth": {
+    "does": [
+      "save"
+    ],
+    "table": "the truth told"
+  }
+}

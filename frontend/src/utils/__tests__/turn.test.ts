@@ -89,6 +89,10 @@ describe('weapon marks', () => {
     // The Shield spell is on its caster until its next turn starts.
     const shielded = [{ kind: 'shield' as const, attackerId: 'mage', targetId: 'mage', turnEndsLeft: 1 }];
     expect(markLabels(shielded, 'mage')).toEqual(['Shield (+5 AC)']);
+    // What a spell's hit leaves for a turn is on whom it struck.
+    const lit = [{ kind: 'rider' as const, attackerId: 'cleric', targetId: 'ogre', action: 'Guiding Bolt', turnEndsLeft: 1 }];
+    expect(markLabels(lit, 'ogre')).toEqual(['Guiding Bolt']);
+    expect(markLabels(lit, 'cleric')).toEqual([]);
   });
 
   it('names the spells on a creature that change its numbers', () => {

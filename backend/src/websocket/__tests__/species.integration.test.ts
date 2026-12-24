@@ -85,6 +85,7 @@ const ogreBlock = {
       name: 'Javelin',
       description: 'Ranged Attack Roll: +6, range 30/120 ft. Hit: 11 (2d6 + 4) Piercing damage.',
     },
+    { name: 'Croon', description: 'Wisdom Saving Throw: DC 13, one creature within 30 feet. Failure: The target has the Charmed condition.' },
     { name: 'Roar', description: 'The ogre roars.' },
     {
       name: 'Stomp',
@@ -300,5 +301,32 @@ describe('species traits', () => {
     rolls = [15, 4, 5];
     expect((await hit(OGRE)).summary).not.toContain('endures');
     expect((await heroSheetNow()).hp.current).toBe(0);
+  });
+});
+
+describe('Advantage on saves', () => {
+  const croon = async () => {
+    const listed = (await ask(dm, 'combat.actions', { tokenId: OGRE })).actions!;
+    return ask(dm, 'combat.save', { sourceId: OGRE, targetIds: [HERO], action: listed.find((action) => action.name === 'Croon')!.index });
+  };
+
+  it('Fey Ancestry: two d20s against being Charmed, the higher kept', async () => {
+    await as('Elf (Drow)');
+    rolls = [2, 17];
+    const answer = await croon();
+    expect(answer.targets![0].saved).toBe(true);
+    expect(answer.summary).toContain('Fey Ancestry');
+  });
+
+  it('Gnomish Cunning: the same on any Wisdom save', async () => {
+    await as('Gnome (Rock Gnome)');
+    rolls = [2, 17];
+    expect((await croon()).targets![0].saved).toBe(true);
+  });
+
+  it('and not for a Dwarf, whose Advantage is against poison', async () => {
+    await as('Dwarf');
+    rolls = [2, 17];
+    expect((await croon()).targets![0].saved).toBe(false);
   });
 });

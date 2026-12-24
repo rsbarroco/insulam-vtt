@@ -151,7 +151,7 @@ export function resolveSave(request: SaveRequest, roll: RollDie = rollDie): Save
     // Evasion: a Dexterity save for half damage gives none on a success and half on a failure.
     const evades = (target.protected === true || (target.evasion === true && profile.ability === 'dex' && canAct(state))) && profile.halfOnSuccess === true;
     const dealt = damage.reduce((sum, entry) => {
-      const amount = outcome.success
+      const amount = outcome.success && !profile.sure
         ? profile.halfOnSuccess && !evades
           ? halfDamage(entry.rolled.total)
           : 0
