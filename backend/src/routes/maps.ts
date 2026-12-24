@@ -2823,7 +2823,9 @@ router.get('/:id/scene', campaignMember, async (req: AuthenticatedRequest, res: 
  * with `rules: true`.
  *
  * `rules` says whether the scenery counts in the rules (utils/sceneRules.ts);
- * left out, it stays as stored. What belongs with an edit can come with it, so
+ * `wallMaterial` what its walls are made of and `backdrop` what lies round the
+ * board in the tactical view (utils/mapScene.ts), null for neither. Each left
+ * out stays as stored. What belongs with an edit can come with it, so
  * that one step and its undo are one request: `walls: { add?: WallSegment[],
  * remove?: string[] }`, by id, and `heights`, the whole list. The answer then
  * also has the map's `walls`.
@@ -2851,7 +2853,9 @@ router.put('/:id/scene', campaignDM, async (req: AuthenticatedRequest, res: Resp
       // Checked under the lock, against the size the map has now.
       const size = { cols: fresh.width, rows: fresh.height };
       const was = readScene(fresh.scene);
-      const checked = checkScene({ ...req.body, rules: req.body?.rules ?? was?.rules }, size);
+      // What the request does not name stays as stored.
+      const { rules = was?.rules, wallMaterial = was?.wallMaterial, backdrop = was?.backdrop } = req.body ?? {};
+      const checked = checkScene({ ...req.body, rules, wallMaterial, backdrop }, size);
       if (!checked.ok) return { status: 400, error: 'Validation Error', message: checked.message };
 
       let stored = readTileHeights(fresh.tileHeights);

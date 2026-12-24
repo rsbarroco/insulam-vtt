@@ -12,7 +12,7 @@
 // falls on the known side and nothing beyond it shows through.
 // ============================================
 
-import type { SceneProp } from '@/utils/mapScene';
+import { propSquares, type SceneProp } from '@/utils/mapScene';
 import { drawStandingToken, figureBox, tokenFoot, tokenRadius, type IsoToken } from './drawFigures';
 import type { PlacedProp, PropPicture } from './drawProps';
 import { makeCanvas } from './groundArt';
@@ -37,6 +37,10 @@ type Ctx = CanvasRenderingContext2D;
 const RIM = 2;
 /** Scenery is kept drawn at this many steps of darkness. */
 const SHADES = 6;
+/** A square darker than this is drawn as plain darkness. */
+const BLACK = 0.92;
+/** Nor is scenery: a black shape beside lit ground would only puzzle. */
+const DARKEST_SCENERY = 0.8;
 /** Figures are never darker than this, so a creature that is seen can be made out. */
 const DARKEST_FIGURE = 0.5;
 
@@ -90,7 +94,7 @@ function evenVeil(sight: SceneSight, cell: Cell): string | null {
 const shaded = new WeakMap<PropPicture, Map<number, PropPicture>>();
 
 /** A picture of scenery as it looks in a given darkness. */
-function shadedPicture(picture: PropPicture, shade: number): PropPicture {
+export function shadedPicture(picture: PropPicture, shade: number): PropPicture {
   const step = Math.round(Math.min(1, shade) * SHADES);
   if (step === 0) return picture;
   let kept = shaded.get(picture);
@@ -142,6 +146,10 @@ export interface SightPainter {
   known(cell: Cell): boolean;
   /** Whether anything in a block of squares is known; rows counted from the bottom. */
   knowsAny(x0: number, y0: number, x1: number, y1: number): boolean;
+  /** Whether a square is lit in part, so that what lies flat on it is best darkened with the ground. */
+  mixed(cell: Cell): boolean;
+  /** Whether a square is as good as black, so that no line may tell of its height. */
+  black(cell: Cell): boolean;
   /** Darken everything at ground level. Called once it is all drawn. */
   ground(): void;
   /** Darken a raised tile that has just been drawn. */
@@ -193,22 +201,49 @@ export function paintSight(
     ctx.closePath();
   };
   /** Trace the parts of a tile's two near faces that show over the tiles before it. */
-  const faces = (cell: Cell, height: number, d: Diamond) => {
-    for (const [step, a, b] of [
-      [front.left, d.left, d.bottom],
-      [front.right, d.bottom, d.right],
+  const faces = (cell: Cell, height: number, d: Diamond, only?: 'left' | 'right') => {
+    for (const [side, a, b] of [
+      ['left', d.left, d.bottom],
+      ['right', d.bottom, d.right],
     ] as const) {
+      if (only && only !== side) continue;
+      const step = front[side];
       const next = { x: cell.x + step.x, y: cell.y + step.y };
       const drop = (height - (inside(next) ? heightAt(heights, next.x, next.y) : -RIM)) * stepH;
-      if (drop > 0) quad([a, b, { x: b.x, y: b.y + drop }, { x: a.x, y: a.y + drop }]);
+      // A little wider than the face, whose soft edges would show as lines.
+      const pad = 0.7 / camera.zoom;
+      const [l, r] = [a.x - pad, b.x + pad];
+      if (drop > 0)
+        quad([
+          { x: l, y: a.y - pad },
+          { x: r, y: b.y - pad },
+          { x: r, y: b.y + drop + pad },
+          { x: l, y: a.y + drop + pad },
+        ]);
     }
   };
-  const sides = (cell: Cell, height: number, d: Diamond, shade: number) => {
-    if (shade <= 0.01) return;
-    ctx.beginPath();
-    faces(cell, height, d);
-    ctx.fillStyle = dark(shade);
-    ctx.fill();
+  /** How dark a square is along the edge it has towards a neighbour. */
+  const edgeShade = (cell: Cell, step: Cell): number => {
+    const { data } = sight.veil;
+    const row = (sight.rows - 1 - cell.y) * per;
+    let total = 0;
+    for (let i = 0; i < per; i++) {
+      const x = step.x === 0 ? i : step.x > 0 ? per - 1 : 0;
+      const y = step.y === 0 ? i : step.y > 0 ? 0 : per - 1;
+      total += data[((row + y) * sight.cols * per + cell.x * per + x) * 4 + 3];
+    }
+    return total / per / 255;
+  };
+  /** Darken the two near faces of a tile, each as its edge of the top is. */
+  const sides = (cell: Cell, height: number, d: Diamond) => {
+    for (const side of ['left', 'right'] as const) {
+      const shade = edgeShade(cell, front[side]);
+      if (shade <= 0.01) continue;
+      ctx.beginPath();
+      faces(cell, height, d, side);
+      ctx.fillStyle = dark(shade);
+      ctx.fill();
+    }
   };
 
   /** The darkness a piece stands in: the mean over the squares of it that are known. */
@@ -238,29 +273,58 @@ export function paintSight(
     return shadeUnder({ ...placed.prop, x: x - 1, y: y - 1 }, width + 2, height + 2);
   };
 
+  /**
+   * How dark a piece looks that stands beside lighter ground: what blocks the
+   * light has none on its own squares, but the side of it that is seen has.
+   */
+  const besideLight = ({ prop }: PlacedProp, own: number): number => {
+    let lightest = own;
+    for (const square of propSquares(prop, sight.cols)) {
+      const x = square % sight.cols;
+      const y = Math.floor(square / sight.cols);
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const next = { x: x + dx, y: y + dy };
+        if (inside(next) && at(next) === SEEN) lightest = Math.min(lightest, shadeAt(next));
+      }
+    }
+    return lightest + (own - lightest) * 0.6;
+  };
+
   return {
     known: (cell) => at(cell) !== UNKNOWN,
+    mixed: (cell) => evenVeil(sight, cell) === null,
+    black: (cell) => shadeAt(cell) > BLACK,
     knowsAny(x0, y0, x1, y1) {
       for (let y = y0; y < y1; y++)
         for (let x = x0; x < x1; x++) if (at({ x, y }) !== UNKNOWN) return true;
       return false;
     },
     ground() {
+      const past = 1.5 / (view.gridSize * camera.zoom);
+      const hiddenAt = (cell: Cell) => at(cell) === UNKNOWN || shadeAt(cell) > 0.97;
       ctx.save();
       ctx.transform(ex.x, ex.y, ed.x, ed.y, corner.x, corner.y);
       if (veil) {
         ctx.imageSmoothingEnabled = per > 1;
-        ctx.drawImage(veil, 0, 0, view.cols, view.rows);
+        ctx.drawImage(veil, -past, -past, view.cols + past * 2, view.rows + past * 2);
         ctx.imageSmoothingEnabled = true;
       }
       ctx.beginPath();
       let hidden = false;
       for (let y = 0; y < view.rows; y++) {
         for (let x = 0; x < view.cols; x++) {
-          if (at({ x, y }) !== UNKNOWN) continue;
+          if (!hiddenAt({ x, y })) continue;
           const from = x;
-          while (x + 1 < view.cols && at({ x: x + 1, y }) === UNKNOWN) x++;
-          ctx.rect(from, view.rows - 1 - y, x + 1 - from, 1);
+          while (x + 1 < view.cols && hiddenAt({ x: x + 1, y })) x++;
+          // Past the edge of the board, so that no line shows along it.
+          const [l, r] = [from === 0 ? past : 0, x + 1 === view.cols ? past : 0];
+          const [up, low] = [y === view.rows - 1 ? past : 0, y === 0 ? past : 0];
+          ctx.rect(from - l, view.rows - 1 - y - up, x + 1 - from + l + r, 1 + up + low);
           hidden = true;
         }
       }
@@ -275,7 +339,7 @@ export function paintSight(
       for (const cell of rimCells(view.cols, view.rows)) {
         if (heightAt(heights, cell.x, cell.y) !== 0) continue;
         if (at(cell) === UNKNOWN) unknown.push(cell);
-        else sides(cell, 0, cellDiamond(cell, 0, view), shadeAt(cell));
+        else sides(cell, 0, cellDiamond(cell, 0, view));
       }
       if (unknown.length === 0) return;
       ctx.beginPath();
@@ -286,7 +350,18 @@ export function paintSight(
       ctx.stroke();
     },
     tile(cell, height, d) {
-      sides(cell, height, d, shadeAt(cell));
+      if (shadeAt(cell) > BLACK) {
+        // Only its shape, which hides what is behind it.
+        ctx.beginPath();
+        quad([d.top, d.right, d.bottom, d.left]);
+        faces(cell, height, d);
+        ctx.fillStyle = ctx.strokeStyle = dark(1);
+        ctx.lineWidth = 1 / camera.zoom;
+        ctx.fill();
+        ctx.stroke();
+        return;
+      }
+      sides(cell, height, d);
       const even = evenVeil(sight, cell);
       if (even !== null) {
         if (even === '') return;
@@ -298,10 +373,11 @@ export function paintSight(
       }
       if (!veil) return;
       const o = projectPoint(cell.x, cell.y + 1, height, view);
+      const pad = 2.5 / (view.gridSize * camera.zoom);
       ctx.save();
       ctx.transform(ex.x, ex.y, ed.x, ed.y, o.x, o.y);
       ctx.imageSmoothingEnabled = per > 1;
-      ctx.drawImage(veil, cell.x * per, (view.rows - 1 - cell.y) * per, per, per, 0, 0, 1, 1);
+      ctx.drawImage(veil, cell.x * per, (view.rows - 1 - cell.y) * per, per, per, -pad, -pad, 1 + pad * 2, 1 + pad * 2);
       ctx.imageSmoothingEnabled = true;
       ctx.restore();
     },
@@ -314,9 +390,10 @@ export function paintSight(
       return true;
     },
     scenery(placed, picture) {
-      const { shade, best } = under(placed);
+      const { shade: own, best } = under(placed);
+      const shade = Math.min(own, besideLight(placed, own));
       const lit = sight.night && best === SEEN && FLAMES[placed.prop.kind];
-      return shadedPicture(picture, lit ? shade * 0.35 : shade);
+      return shadedPicture(picture, lit ? shade * 0.35 : Math.min(shade, DARKEST_SCENERY));
     },
     flame(placed) {
       const flame = FLAMES[placed.prop.kind];

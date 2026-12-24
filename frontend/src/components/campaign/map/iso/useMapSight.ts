@@ -44,7 +44,7 @@ import { useWallLightRequest } from '../useWallLightRequest';
 import { createVisionCache } from '../vision';
 import type { ZoneTerrain } from '../zoneTerrain';
 import type { IsoToken } from './drawFigures';
-import { pickDoor, shownWalls } from './drawMapWalls';
+import { pickDoor, shownWalls, type WallPieces } from './drawMapWalls';
 import type { BuiltScene } from './drawTerrain';
 import type { HeightGrid } from './heightGrid';
 import type { IsoView, Point } from './projection';
@@ -63,6 +63,7 @@ import {
   showsAll,
   solidInSight,
 } from './sceneSight';
+import { indoorSquares, wallMaterials, type WallLooks } from './wallLook';
 import { exploredCellsFromRaster, rasterSight } from './sightRaster';
 
 const NOTHING: ReadonlySet<number> = new Set();
@@ -491,11 +492,22 @@ export function useMapSight(options: {
 
   // ── Walls and doors ────────────────────────────────────────────────────
   const canSee = rule?.canSee;
+  const hasPicture = Boolean(map?.imageUrl);
+  const wallLooks = useMemo<WallLooks>(() => {
+    const board = { cols, rows, gridSize };
+    const isKnown = known ? (x: number, y: number) => known[y * cols + x] === 1 : null;
+    const scene = shownBuilt?.scene ?? null;
+    return {
+      materials: wallMaterials(drawnWalls, scene, seenHeights, board, hasPicture, isKnown),
+      indoors: indoorSquares(drawnWalls, board, seenHeights, isKnown),
+    };
+  }, [drawnWalls, shownBuilt, seenHeights, known, hasPicture, cols, rows, gridSize]);
   const wallsShown = useMemo(() => {
     const seen = shownWalls(drawnWalls, {
       isDM: wholeView,
       lightingEnabled: lit,
       canSee: canSee ?? (() => true),
+      discreet: (wall) => wallLooks.materials.get(wall.id) === 'low',
     });
     // Under a roof only the doors of a room show: its walls are the house's.
     const scene = shownBuilt?.scene;
@@ -512,7 +524,7 @@ export function useMapSight(options: {
           wall.type === 'door-locked' ? { ...wall, type: 'door-closed' as const } : wall
         )
       : shown;
-  }, [drawnWalls, wholeView, lit, canSee, previewing, shownBuilt, openKey, gridSize]);
+  }, [drawnWalls, wholeView, lit, canSee, previewing, shownBuilt, openKey, gridSize, wallLooks]);
   const doors = useMemo(() => {
     const viewer = {
       role: userRole,
@@ -529,8 +541,13 @@ export function useMapSight(options: {
   }, [wallsShown, userRole, lit, canSee, clear, cols, rows, gridSize]);
 
   /** The door this viewer may work at an iso pixel, as it is stored. */
-  const doorUnder = (at: Point, view: IsoView, slop: number): WallSegment | null => {
-    const door = pickDoor(at, doors, view, seenHeights, cut, slop);
+  const doorUnder = (
+    at: Point,
+    view: IsoView,
+    pieces: WallPieces | null,
+    slop: number
+  ): WallSegment | null => {
+    const door = pieces && pickDoor(at, doors, view, pieces, slop);
     return door && (storedWalls.find((wall) => wall.id === door.id) ?? null);
   };
   /** Open a closed door or close an open one. The server answers with the door as it then is. */
@@ -577,6 +594,8 @@ export function useMapSight(options: {
     passing,
     terrainInSight,
     walls: wallsShown,
+    /** What they are made of, and which squares they close in. */
+    wallLooks,
     doorUnder,
     toggleDoor,
     previewing,

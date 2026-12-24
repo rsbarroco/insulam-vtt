@@ -404,7 +404,7 @@ describe('walls and doors, against the top-down wall layer', () => {
     const beside = wall('beside', 3, 2, 4, 2, 'door-closed');
     const away = wall('away', 8, 5, 9, 5, 'door-closed');
     const pieces = [...wallPieces([beside, away], view(), null, sight).values()].flat();
-    expect(pieces.map((piece) => piece.wall.id)).toEqual(['beside']);
+    expect(pieces.map((piece) => ('wall' in piece ? piece.wall.id : null))).toEqual(['beside']);
   });
 
   it('finds a door on its panel and at its foot, and only among those given', () => {
@@ -413,7 +413,7 @@ describe('walls and doors, against the top-down wall layer', () => {
       const v = view(rotation);
       const foot = projectPoint(6, ROWS - 3.5, 0, v);
       const pick = (dy: number, doors: WallSegment[]) =>
-        pickDoor({ x: foot.x, y: foot.y + dy }, doors, v, null, null, 4)?.id ?? null;
+        pickDoor({ x: foot.x, y: foot.y + dy }, doors, v, wallPieces([door], v, null, null), 4)?.id ?? null;
       expect(pick(0, [door])).toBe('door');
       expect(pick(-G * 0.6, [door])).toBe('door');
       expect(pick(-G * 1.5, [door])).toBeNull();

@@ -3,7 +3,7 @@ import { handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { signInPath } from '@/utils/returnTo';
-import type { SceneProp } from '@/utils/mapScene';
+import type { Backdrop, SceneProp, WallMaterial } from '@/utils/mapScene';
 import type { SceneStamp } from '@/utils/sceneStamp';
 import type { WallSegment } from '@/types/walls';
 import type { Adventure, AdventureEdit, AdventureTable, SceneEdit } from '@/types/adventure';
@@ -1198,6 +1198,9 @@ class ApiClient {
      */
     more: {
       rules?: boolean;
+      /** What the map's walls are made of and what lies round the board; null for neither. */
+      wallMaterial?: WallMaterial | null;
+      backdrop?: Backdrop | null;
       walls?: { add: WallSegment[]; remove: string[] };
       heights?: number[];
     } = {}

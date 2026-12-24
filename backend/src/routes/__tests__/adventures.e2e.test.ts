@@ -346,8 +346,12 @@ describe('files', () => {
     // A creature of the DM's own travels with its stat block.
     const ghoul = tokens.find((t) => t.name === 'Ghoul')!;
     ghoul.statBlock = { ...ghoul.statBlock, hpMax: 40, ac: 15 };
-    // And a scene whose scenery counts in the rules still does.
-    const scene = { ...((await mapOf(adventure.scenes[0].mapId)).scene as object), rules: true };
+    // And a scene keeps its look, and whether its scenery counts in the rules.
+    const look = { rules: true, wallMaterial: 'brick', backdrop: 'sea' };
+    const scene = { ...((await mapOf(adventure.scenes[0].mapId)).scene as object), ...look };
+    const chapel = await mapOf(adventure.scenes[2].mapId);
+    const [first, ...others] = chapel.wallSegments as object[];
+    await prisma.map.update({ where: { id: chapel.id }, data: { wallSegments: [{ ...first, material: 'rock' }, ...others] as never } });
     await prisma.map.update({ where: { id: adventure.scenes[0].mapId }, data: { tokens: tokens as never, scene: scene as never } });
 
     const out = await as.dm.get(url(`/${adventure.id}/export`));
@@ -361,7 +365,7 @@ describe('files', () => {
     const back = await send(out.text, other);
     expect([back.status, back.body.message]).toEqual([201, undefined]);
     const copy = back.body.adventure as View;
-    expect((await mapOf(copy.scenes[0].mapId)).scene).toMatchObject({ rules: true });
+    expect((await mapOf(copy.scenes[0].mapId)).scene).toMatchObject(look);
     expect(copy.scenes.map((s) => s.name)).toEqual(adventure.scenes.map((s) => s.name));
     expect(copy.characters.every((c) => !c.taken)).toBe(true);
     for (const [i, scene] of copy.scenes.entries()) {

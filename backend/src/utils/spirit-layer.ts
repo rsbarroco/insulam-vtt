@@ -642,7 +642,8 @@ function playersWall(wall: WallSegment): WallSegment {
 
 /** Whether two walls match in every field a member is sent. */
 function sameWall(a: WallSegment, b: WallSegment): boolean {
-  return a.id === b.id && a.x1 === b.x1 && a.y1 === b.y1 && a.x2 === b.x2 && a.y2 === b.y2 && a.type === b.type;
+  return a.id === b.id && a.x1 === b.x1 && a.y1 === b.y1 && a.x2 === b.x2 && a.y2 === b.y2 && a.type === b.type &&
+    a.material === b.material;
 }
 
 /**

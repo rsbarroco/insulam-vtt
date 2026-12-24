@@ -13,12 +13,14 @@
 
 import {
   checkScene,
+  isWallMaterial,
   propFits,
   propSize,
   propSquares,
   type MapScene,
   type PropTurn,
   type SceneProp,
+  type WallMaterial,
 } from './mapScene';
 import { wallsOfRoom } from './sceneRules';
 
@@ -32,6 +34,8 @@ export interface StampWall {
   x2: number;
   y2: number;
   type: StampWallType;
+  /** What it is made of, when that is said of the wall itself (mapScene.ts). */
+  material?: WallMaterial;
 }
 
 /** A wall as a map holds it: in map pixels, y counted down from the north edge. */
@@ -82,6 +86,7 @@ export function wallToSquares(
     x2: near(wall.x2 / g - from.x),
     y2: near(rows - wall.y2 / g - from.y),
     type: wall.type,
+    ...(wall.material ? { material: wall.material } : {}),
   };
 }
 
@@ -100,6 +105,7 @@ export function wallToMap(
     x2: Math.round((wall.x2 + from.x) * g),
     y2: Math.round((rows - wall.y2 - from.y) * g),
     type: wall.type,
+    ...(wall.material ? { material: wall.material } : {}),
   };
 }
 
@@ -162,7 +168,14 @@ export function cutStamp(
       y: prop.y - rect.y,
     })),
     ...(levels.some((height) => height !== 0) ? { heights: levels } : {}),
-    walls: inside.walls.map((wall) => wallToSquares(wall, { rows: scene.rows, gridSize }, rect)),
+    // On another map they stay what they are on this one.
+    walls: inside.walls.map((wall) =>
+      wallToSquares(
+        { ...wall, material: wall.material ?? scene.wallMaterial },
+        { rows: scene.rows, gridSize },
+        rect
+      )
+    ),
   };
 }
 
@@ -295,13 +308,22 @@ export function checkStamp(value: unknown): Checked {
   const checked: StampWall[] = [];
   for (const wall of walls as unknown[]) {
     if (typeof wall !== 'object' || wall === null) return refuse('A wall must be an object');
-    const { x1, y1, x2, y2, type } = wall as Record<string, unknown>;
+    const { x1, y1, x2, y2, type, material } = wall as Record<string, unknown>;
     const within = (n: unknown, most: number): n is number =>
       typeof n === 'number' && n >= -0.05 && n <= most + 0.05;
     if (!within(x1, cols) || !within(x2, cols) || !within(y1, rows) || !within(y2, rows))
       return refuse('A wall reaches outside its stamp');
     if (!WALL_TYPES.includes(type as StampWallType)) return refuse('A wall is of an unknown type');
-    checked.push({ x1, y1, x2, y2, type: type as StampWallType });
+    if (material !== undefined && !isWallMaterial(material))
+      return refuse('A wall is of an unknown material');
+    checked.push({
+      x1,
+      y1,
+      x2,
+      y2,
+      type: type as StampWallType,
+      ...(material ? { material } : {}),
+    });
   }
   return {
     ok: true,

@@ -19,11 +19,13 @@ import {
   propSize,
   readScene,
   SCENE_LIMITS,
+  type Backdrop,
   type Ground,
   type MapScene,
   type PropKindId,
   type PropTurn,
   type SceneProp,
+  type WallMaterial,
 } from '@/utils/mapScene';
 import type { WallSegment } from '@/types/walls';
 import {
@@ -75,6 +77,7 @@ import {
   nearestCorner,
   putInWall,
   wallNear,
+  withMaterial,
   type WallChange,
   type WallMode,
 } from './sceneWalls';
@@ -162,6 +165,8 @@ export function useSceneEditor(options: SceneEditorOptions) {
   const [past, setPast] = useState<Step[]>([]);
   const [future, setFuture] = useState<Step[]>([]);
   const [wallMode, setWallMode] = useState<WallMode>('room');
+  /** What new and painted walls are made of; null, as the map says. */
+  const [material, setMaterial] = useState<WallMaterial | null>(null);
   const [theme, setTheme] = useState<ScatterTheme>('trees');
   const [density, setDensity] = useState<Density>('medium');
   const [roofs, setRoofs] = useState(false);
@@ -232,6 +237,8 @@ export function useSceneEditor(options: SceneEditorOptions) {
       try {
         const answer = await api.setMapScene(campaignId, target, scene.ground, scene.props, {
           rules: Boolean(scene.rules),
+          wallMaterial: scene.wallMaterial ?? null,
+          backdrop: scene.backdrop ?? null,
           ...(walls ? { walls: { add: walls.add, remove: walls.remove.map(({ id }) => id) } } : {}),
           ...(levels ? { heights: [...levels] } : {}),
         });
@@ -388,6 +395,17 @@ export function useSceneEditor(options: SceneEditorOptions) {
     },
     [currentWalls, wallBoard, showDrawing]
   );
+  /** Give the wall under the pointer the chosen material, in the drag under way. */
+  const paintAt = useCallback(
+    (at: Point) => {
+      const already = drawingRef.current;
+      const walls = already ? editWalls(currentWalls(), already) : currentWalls();
+      const wall = wallNear(at, walls, wallBoard);
+      const painted = wall && withMaterial(wall, material ?? undefined, randomId);
+      if (painted) showDrawing(joinWalls(already, painted));
+    },
+    [currentWalls, wallBoard, showDrawing, material]
+  );
   const scattered = useCallback(
     (scene: MapScene, cells: Cell[], done: Set<number>) => {
       const fresh = cells.filter(({ x, y }) => {
@@ -430,6 +448,9 @@ export function useSceneEditor(options: SceneEditorOptions) {
         else if (wallMode === 'erase') {
           dragRef.current = { kind: 'erase' };
           eraseAt(at);
+        } else if (wallMode === 'paint') {
+          dragRef.current = { kind: 'erase' };
+          paintAt(at);
         } else {
           const type =
             wallMode === 'window'
@@ -437,7 +458,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
               : wallMode === 'locked'
                 ? 'door-locked'
                 : 'door-closed';
-          const walls = putInWall(at, type, currentWalls(), wallBoard, randomId);
+          const walls = putInWall(at, type, currentWalls(), wallBoard, randomId, material ?? undefined);
           if (walls) commit(scene, { scene, walls });
         }
         return true;
@@ -497,6 +518,8 @@ export function useSceneEditor(options: SceneEditorOptions) {
       wallBoard,
       pointAt,
       eraseAt,
+      paintAt,
+      material,
       currentWalls,
       commit,
       hand,
@@ -517,12 +540,12 @@ export function useSceneEditor(options: SceneEditorOptions) {
           nearestCorner(at, wallBoard),
           wallMode === 'line' ? 'line' : 'room'
         );
-        showDrawing(addLines(lines, currentWalls(), wallBoard, randomId));
+        showDrawing(addLines(lines, currentWalls(), wallBoard, randomId, material ?? undefined));
         return;
       }
       if (drag?.kind === 'erase') {
         const at = pointAt(cell, iso);
-        if (at) eraseAt(at);
+        if (at) (wallMode === 'paint' ? paintAt : eraseAt)(at);
         return;
       }
       if (drag?.kind === 'area') {
@@ -608,6 +631,8 @@ export function useSceneEditor(options: SceneEditorOptions) {
       wallBoard,
       pointAt,
       eraseAt,
+      paintAt,
+      material,
       currentWalls,
       showDrawing,
       scattered,
@@ -714,6 +739,21 @@ export function useSceneEditor(options: SceneEditorOptions) {
       if (chosenId) change((scene) => withRoom(scene, chosenId, on, board()));
     },
     [chosenId, change, board]
+  );
+  /** What the map's walls are made of, or what lies round the board; null for neither. */
+  const setLook = useCallback(
+    (patch: { wallMaterial?: WallMaterial | null; backdrop?: Backdrop | null }) =>
+      change((scene) => {
+        const { wallMaterial, backdrop, ...rest } = { ...scene, ...patch };
+        return {
+          scene: {
+            ...rest,
+            ...(wallMaterial ? { wallMaterial } : {}),
+            ...(backdrop ? { backdrop } : {}),
+          },
+        };
+      }),
+    [change]
   );
   /** Whether the scene counts in the rules on this map. */
   const setRules = useCallback(
@@ -833,6 +873,12 @@ export function useSceneEditor(options: SceneEditorOptions) {
     campaignId: options.campaignId,
     wallMode,
     setWallMode,
+    material,
+    setMaterial,
+    /** The look of the whole map: its walls and what lies round it. */
+    wallMaterial: shown?.wallMaterial ?? null,
+    backdrop: shown?.backdrop ?? null,
+    setLook,
     theme,
     setTheme,
     density,

@@ -17,6 +17,7 @@
 import type { Facing, FigureRecipe } from '@/figures/types';
 import { FIGURE_BOX, figureBoxOf } from '@/figures/drawFigure';
 import { HP_HUES, hpTier, hueColour, TEMP_HP_FILL } from '@/utils/tokenColours';
+import type { MapScene } from '@/utils/mapScene';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
 import { heightAt, type HeightGrid } from './heightGrid';
 import { footprintHeight, nearestFootprintCell } from './footprint';
@@ -41,6 +42,7 @@ import {
   type FigureSide,
 } from './figureRaster';
 import { posePicture } from './picturePose';
+import { drawPlinth, drawRipples, drawTokenShadow, standsInWater } from './tokenBase';
 import type { TokenMotion } from './sceneMotion';
 import type { WalkPose } from './figureWalk';
 import { placeLabels, type LabelPlacement, type Rect } from './labelPlacement';
@@ -100,6 +102,7 @@ export interface IsoToken {
 interface Ground {
   readonly view: IsoView;
   readonly heights: HeightGrid | null;
+  readonly built?: { readonly scene: MapScene } | null;
 }
 
 /** How much of a cell's width a round marker takes. */
@@ -305,10 +308,18 @@ export function drawStandingToken(
   ctx.save();
   ctx.globalAlpha = token.alpha;
 
-  groundEllipse(ctx, foot, base);
-  ctx.fillStyle = COLOURS.shadow;
-  ctx.fill();
-  if (token.figure) {
+  const made = token.figure?.kind === 'made';
+  const standing = {
+    at: token.walk?.at ?? token.cell,
+    size: token.size,
+    height: token.walk?.height ?? footprintHeight(token.cell, token.size, ground.heights),
+  };
+  // A made swimmer brings water of its own.
+  const wet = !made && standsInWater(standing, ground);
+  if (wet) drawRipples(ctx, foot, base);
+  else drawTokenShadow(ctx, standing, ground, made ? base : base * 1.12, COLOURS.shadow);
+  if (made) {
+    groundEllipse(ctx, foot, base);
     // Whose side it is on, as the round marker's fill says.
     ctx.lineWidth = Math.max(1.5 / zoom, base * 0.07);
     ctx.strokeStyle = token.colour;
@@ -324,6 +335,8 @@ export function drawStandingToken(
     ctx.stroke();
   }
 
+  if (token.figure && !made && !isLying(token) && !wet)
+    drawPlinth(ctx, foot, base * 0.92, token.colour, COLOURS.edge);
   if (token.figure) drawFigureAt(ctx, { ...token, figure: token.figure }, foot, view, zoom);
   else drawRoundMarker(ctx, token, foot, view);
   ctx.restore();
@@ -420,8 +433,15 @@ function drawRoundMarker(
   const line = Math.max(1.5, radius * 0.08);
   const { side, mirrored } = figureSide(token.walk?.facing ?? token.facing ?? FIRST_FACING, view);
 
-  // The stand: a low foot the marker is slotted into.
-  groundEllipse(ctx, foot, radius * 0.55);
+  // The stand: a low foot, and the stem the marker is slotted into.
+  const across = radius * 0.68;
+  drawPlinth(ctx, foot, across, token.colour, COLOURS.edge);
+  ctx.beginPath();
+  ctx.moveTo(foot.x - radius * 0.24, foot.y - radius * 0.4);
+  ctx.lineTo(foot.x + radius * 0.24, foot.y - radius * 0.4);
+  ctx.lineTo(foot.x + radius * 0.38, foot.y);
+  ctx.quadraticCurveTo(foot.x, foot.y + radius * 0.16, foot.x - radius * 0.38, foot.y);
+  ctx.closePath();
   ctx.fillStyle = token.colour;
   ctx.fill();
   ctx.lineWidth = line;

@@ -30,6 +30,29 @@ export const GROUNDS = [
 ] as const;
 export type Ground = (typeof GROUNDS)[number];
 
+/**
+ * What a drawn wall is made of in the tactical view. `low` is the discreet
+ * look: a low, see-through screen, as walls drawn over a picture have.
+ */
+export const WALL_MATERIALS = [
+  'plaster',
+  'stone',
+  'brick',
+  'planks',
+  'rock',
+  'palisade',
+  'low',
+] as const;
+export type WallMaterial = (typeof WALL_MATERIALS)[number];
+
+export function isWallMaterial(value: unknown): value is WallMaterial {
+  return WALL_MATERIALS.includes(value as WallMaterial);
+}
+
+/** What lies round the board in the tactical view; `none` leaves the page bare. */
+export const BACKDROPS = ['none', 'meadow', 'sand', 'snow', 'sea', 'stone'] as const;
+export type Backdrop = (typeof BACKDROPS)[number];
+
 export interface PropKind {
   readonly label: string;
   readonly group: 'Nature' | 'Buildings' | 'Street' | 'Indoors';
@@ -153,6 +176,10 @@ export interface MapScene {
    * the DM turns it on.
    */
   rules?: true;
+  /** What the map's walls are made of, but for those that say otherwise; absent, by the ground beside each. */
+  wallMaterial?: WallMaterial;
+  /** What lies round the board; absent, what the ground at its edge suggests. */
+  backdrop?: Backdrop;
 }
 
 export function isPropKind(value: unknown): value is PropKindId {
@@ -271,7 +298,7 @@ export function checkScene(
 ): Checked<MapScene> {
   if (typeof value !== 'object' || value === null)
     return refuse('A scene must have ground and props');
-  const { ground, props, rules } = value as Record<string, unknown>;
+  const { ground, props, rules, wallMaterial, backdrop } = value as Record<string, unknown>;
   const squares = board.cols * board.rows;
   if (!Array.isArray(ground) || ground.length !== squares)
     return refuse(`ground must have one number for each of the map's ${squares} squares`);
@@ -279,6 +306,11 @@ export function checkScene(
     return refuse(`Each square's ground must be a whole number from 0 to ${GROUNDS.length - 1}`);
   if (!Array.isArray(props)) return refuse('props must be a list');
   if (rules !== undefined && typeof rules !== 'boolean') return refuse('rules must be true or false');
+  // Null clears either, as leaving it out does.
+  if (wallMaterial != null && !isWallMaterial(wallMaterial))
+    return refuse(`wallMaterial must be one of ${WALL_MATERIALS.join(', ')}`);
+  if (backdrop != null && !BACKDROPS.includes(backdrop as Backdrop))
+    return refuse(`backdrop must be one of ${BACKDROPS.join(', ')}`);
   if (props.length > SCENE_LIMITS.maxProps)
     return refuse(`A map can hold ${SCENE_LIMITS.maxProps} pieces of scenery at most`);
   const checked: SceneProp[] = [];
@@ -298,6 +330,8 @@ export function checkScene(
       ground: ground as number[],
       props: checked,
       ...(rules ? { rules: true as const } : {}),
+      ...(wallMaterial ? { wallMaterial: wallMaterial as WallMaterial } : {}),
+      ...(backdrop ? { backdrop: backdrop as Backdrop } : {}),
     },
   };
 }
@@ -322,7 +356,12 @@ export function blankScene(cols: number, rows: number, ground: Ground = 'none'):
   };
 }
 
-/** Whether a scene has neither ground nor scenery. */
+/** Whether a scene has neither ground nor scenery, nor a look of its own for the walls or the surroundings. */
 export function isEmptyScene(scene: MapScene): boolean {
-  return scene.props.length === 0 && scene.ground.every((g) => g === 0);
+  return (
+    scene.props.length === 0 &&
+    !scene.wallMaterial &&
+    !scene.backdrop &&
+    scene.ground.every((g) => g === 0)
+  );
 }

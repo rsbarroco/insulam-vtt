@@ -18,6 +18,7 @@ import {
   type PropTurn,
   LIGHT_KINDS,
   type SceneProp,
+  type WallMaterial,
 } from './mapScene';
 import { roomWalls, type StampWall, type StampWallType } from './sceneStamp';
 
@@ -45,6 +46,7 @@ interface Plan {
   readonly walls?: readonly Line[];
   /** Walls along every face too tall to see over, so that rock hides what is behind it. */
   readonly rockWalls?: true;
+  readonly wallMaterial?: WallMaterial;
 }
 
 const GROUND_OF: Record<string, Ground> = {
@@ -324,6 +326,7 @@ const PLANS = {
       ['campfire', 18, 1],
     ],
     rockWalls: true,
+    wallMaterial: 'rock',
   },
   tavernInside: {
     name: 'Tavern inside',
@@ -394,6 +397,7 @@ const PLANS = {
       ['bed', 20, 4],
       ['banner', 6, 14],
     ],
+    wallMaterial: 'plaster',
     walls: [
       [1, 15, 21, 15],
       [1, 2, 1, 5],
@@ -491,6 +495,7 @@ const PLANS = {
       ['log', 5, 12],
     ],
     rockWalls: true,
+    wallMaterial: 'rock',
   },
   riverBridge: {
     name: 'Bridge over a river',
@@ -659,5 +664,10 @@ export function buildReadyScene(id: ReadySceneId): {
     }
   }
   if (plan.rockWalls) walls.push(...rockWalls(heights, cols, rows));
-  return { scene: { cols, rows, ground, props, rules: true }, heights, walls };
+  const { wallMaterial } = plan;
+  return {
+    scene: { cols, rows, ground, props, rules: true, ...(wallMaterial ? { wallMaterial } : {}) },
+    heights,
+    walls,
+  };
 }

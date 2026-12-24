@@ -465,6 +465,26 @@ export function drawApe(c: Clay): void {
         );
     pen.solid(path, tone, { shade: 8, inside: (b) => fur(b, path, tone, 7) });
   };
+  const tail = () => {
+    if (c.part('tail', 'none') === 'none') return;
+    const line: Path = front
+      ? [
+          [-52, -90],
+          [-128, -152],
+          [-166, -140],
+          [-168, -84],
+        ]
+      : [
+          [-20, -66],
+          [-4, -112],
+          [-26, -98],
+          [-30, -34],
+        ];
+    pen.solid(limbOf(line, [15, 14, 12, 9]), hide, { shade: 3 });
+    const [x, y] = line[3];
+    pen.solid(q(ellipse(x, y + 4, 9, 14)), coat.mark, { shade: 3 });
+  };
+  if (front) tail();
   leg(1);
   arms(1);
   leg(-1);
@@ -538,6 +558,7 @@ export function drawApe(c: Clay): void {
     pen.solid(comb(line, [38 * k, 30 * k], [0, 1], 0.8), coat.mark, { shade: 4 });
   }
   if (front) arms(-1);
+  else tail();
   const at = q([[front ? 14 : 8, (front ? -222 : -232) + Y]])[0];
   const u = (Number(c.part('headSize', '125')) / 100) * k;
   const horns = c.part('horns', 'none');

@@ -181,6 +181,9 @@ export function sceneKnown(stored: unknown, known: KnownSquares): MapScene | nul
     props,
     // Whether the scenery counts in the rules, which a player's hints go by.
     ...(from.rules ? { rules: true as const } : {}),
+    // The look the DM gave the map's walls and surroundings, which says nothing of any square.
+    ...(from.wallMaterial ? { wallMaterial: from.wallMaterial } : {}),
+    ...(from.backdrop ? { backdrop: from.backdrop } : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CoordinateSchema } from './maps';
+import { WALL_MATERIALS } from '../utils/mapScene';
 
 /** What an add answers when the id it names is already on the map. */
 export const DUPLICATE_WALL_ID_MESSAGE = 'A wall segment with that id is already on this map';
@@ -13,6 +14,8 @@ export const WallSegmentSchema = z.object({
   x2: CoordinateSchema,
   y2: CoordinateSchema,
   type: z.enum(['wall', 'door-closed', 'door-open', 'door-locked', 'window']),
+  /** What it is made of in the tactical view (utils/mapScene.ts). */
+  material: z.enum(WALL_MATERIALS).optional(),
 });
 
 /**

@@ -26,6 +26,10 @@ const h = vi.hoisted(() => ({
   map: null as unknown,
 }));
 
+vi.mock('../map/iso/backdrop', async (original) => ({
+  ...(await original<typeof import('../map/iso/backdrop')>()),
+  drawBackdrop: vi.fn(),
+}));
 vi.mock('../map/iso/drawIsoScene', async (original) => ({
   ...(await original<typeof import('../map/iso/drawIsoScene')>()),
   drawIsoScene: (_ctx: unknown, scene: unknown, camera: unknown) => {
@@ -243,7 +247,7 @@ it('takes up a living creature behind one lying dead in front of it', async () =
     await frame();
     const { zoom, pan } = camera();
     const point = { button: 0, clientX: at.x * zoom + pan.x, clientY: at.y * zoom + pan.y };
-    const board = screen.getByTestId('tactical-map').querySelector('canvas')!;
+    const board = screen.getByTestId('tactical-map').querySelector('canvas[data-token-board]')!;
     board.setPointerCapture = () => undefined;
     // With no canvas to draw a figure's outline on, its box stands for its body.
     const context = vi.mocked(HTMLCanvasElement.prototype.getContext);

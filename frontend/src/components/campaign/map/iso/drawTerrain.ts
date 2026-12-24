@@ -84,6 +84,9 @@ export interface BuiltScene {
 const RIM = 2;
 const GRID = 'rgba(46, 34, 56, 0.17)';
 
+/** Growth low enough to be a part of the ground it stands on. */
+const FLAT_KINDS: ReadonlySet<string> = new Set(['flowers', 'tallGrass']);
+
 const blocks = new PictureCache<HTMLCanvasElement>(
   (canvas) => canvas.width * canvas.height,
   36_000_000
@@ -468,13 +471,15 @@ export function paintBuiltScene(
   const line = 1 / camera.zoom;
   if (showGrid) {
     ctx.beginPath();
-    for (let x = 0; x <= view.cols; x++) {
+    // The lines round the board would show past the edge of what is hidden.
+    const rim = dim ? 1 : 0;
+    for (let x = rim; x <= view.cols - rim; x++) {
       const p = projectPoint(x, 0, 0, view);
       const q = projectPoint(x, view.rows, 0, view);
       ctx.moveTo(p.x, p.y);
       ctx.lineTo(q.x, q.y);
     }
-    for (let y = 0; y <= view.rows; y++) {
+    for (let y = rim; y <= view.rows - rim; y++) {
       const p = projectPoint(0, y, 0, view);
       const q = projectPoint(view.cols, y, 0, view);
       ctx.moveTo(p.x, p.y);
@@ -522,6 +527,26 @@ export function paintBuiltScene(
       if (seenCell(d)) growth(cell, d);
     }
   }
+  // What lies flat where light and dark meet takes the shade of the ground itself.
+  const flatly = new Set<PlacedProp>();
+  if (dim) {
+    for (const entry of placed) {
+      const { prop, look, foot, height } = entry;
+      if (!FLAT_KINDS.has(prop.kind) || height !== 0 || !dim.mixed(prop) || !dim.known(prop))
+        continue;
+      const picture = propPicture(look, pixels * (prop.scale ?? 1), frame);
+      if (!picture) continue;
+      const scale = ((prop.scale ?? 1) * view.gridSize) / picture.level;
+      flatly.add(entry);
+      ctx.drawImage(
+        picture.canvas,
+        foot.x - picture.footX * scale,
+        foot.y - picture.footY * scale,
+        picture.canvas.width * scale,
+        picture.canvas.height * scale
+      );
+    }
+  }
   dim?.ground();
 
   // ── When each piece of scenery is drawn ──────────────────────────────────
@@ -546,6 +571,7 @@ export function paintBuiltScene(
   };
   const ghosts = built.ghost ? placeProps([built.ghost], heights, view) : [];
   for (const entry of [...placed, ...ghosts]) {
+    if (flatly.has(entry)) continue;
     const look = atBeat(entry.look, built.beat, entry.prop);
     const picture = propPicture(look, pixels * (entry.prop.scale ?? 1), frame);
     if (!picture) continue;
@@ -594,6 +620,10 @@ export function paintBuiltScene(
   return {
     tile(cell, height, d) {
       if (height === 0 || (dim && !dim.known(cell))) return;
+      if (dim?.black(cell)) {
+        dim.tile(cell, height, d);
+        return;
+      }
       sides(cell, height, d);
       const ground = groundOf(cell);
       if (ground === 'none' && hasPicture) pictureTop(cell, height);
@@ -621,6 +651,12 @@ export function paintBuiltScene(
         ctx.restore();
       }
       footShade(cell, height, d);
+      if (dim) {
+        // The darkness covers the top alone: no line may reach past it.
+        ctx.save();
+        trace(ctx, [d.top, d.right, d.bottom, d.left]);
+        ctx.clip();
+      }
       if (showGrid) {
         trace(ctx, [d.top, d.right, d.bottom, d.left]);
         ctx.strokeStyle = GRID;
@@ -646,6 +682,7 @@ export function paintBuiltScene(
       if (lower(front.right, 1)) edge(d.bottom, d.right, clear('#fff6d8', 0.26), thin);
       if (lower(front.right, -1)) edge(d.left, d.top, clear('#2d2338', 0.4), thin);
       if (lower(front.left, -1)) edge(d.top, d.right, clear('#2d2338', 0.4), thin);
+      if (dim) ctx.restore();
       growth(cell, d);
       dim?.tile(cell, height, d);
     },

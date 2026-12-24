@@ -13,6 +13,7 @@ import { torso, type Arm, type ColourRole, type Frame, type Look } from '../part
 import { fur, scales } from '../parts/texture';
 import type { Build } from '../skeleton';
 import { Clay, comb, far, horn, INK, lightOf, lineOf, mix, shadeOf, spot, teeth } from './clay';
+import { flames, headStripes } from './headDetail';
 import { drawBeastHead, drawHorns, maneShape, type Coat } from './heads';
 import { drawSerpent } from './crawl';
 import { drawQuadruped } from './quadruped';
@@ -206,7 +207,7 @@ export function drawFolk(c: Clay): void {
   const head = () => {
     if (beast === 'none') return;
     const [hx, hy] = place(...f.motion.upper(sk.hx, sk.hy));
-    const u = sk.u * k * 1.22;
+    const u = (sk.u * k * 1.22 * Number(c.part('headSize', '100'))) / 100;
     const prongs = c.part('prongs', 'none');
     const mane = c.part('mane', 'none');
     if (mane === 'lion') {
@@ -244,8 +245,10 @@ export function drawFolk(c: Clay): void {
         coat.mark,
         { shade: 3 }
       );
+    if (mane === 'flame') flames(pen, spot(hx, hy, u), front, c.colour('metal', '#ee8436'));
     drawHorns(pen, front, prongs, coat.horn, hx, hy, u, false);
     drawBeastHead(pen, front, beast, coat, hx, hy, u);
+    if (c.part('pattern', 'plain') === 'stripes') headStripes(pen, spot(hx, hy, u), front, coat.mark);
     drawHorns(pen, front, prongs, coat.horn, hx, hy, u, true);
   };
 
@@ -557,6 +560,21 @@ function drawFlesh(f: Frame, flesh: string, get: Get, coat: Coat): void {
           );
         if (garb === 'scaled') scales(b, chest, skin, 13);
         if (garb === 'furred') fur(b, chest, skin, 5);
+        if (get('pattern', 'plain') === 'stripes')
+          for (const [i, y] of [0.12, 0.36, 0.6, 0.84].entries())
+            for (const side of [-1, 1]) {
+              const top = sk.shoulderY + (sk.crotchY - sk.shoulderY) * y;
+              b.stroke(
+                [
+                  [cx + side * sk.chest * 0.62, top],
+                  [cx + side * sk.chest * 0.38, top + 5],
+                  [cx + side * sk.chest * (i % 2 ? 0.12 : 0.2), top - 1],
+                ],
+                6,
+                shadeOf(skin, 0.68),
+                0.85
+              );
+            }
         if (front && garb !== 'scaled') {
           b.stroke(
             [
@@ -1097,8 +1115,25 @@ function drawMonsterFace(f: Frame, get: Get, coat: Coat): void {
 }
 
 function snakeHair(f: Frame, coat: Coat): void {
-  const { pen, hp, sk } = f;
+  const { pen, hp, sk, front } = f;
   pen.on('hat');
+  if (!front)
+    pen.solid(
+      hp([
+        [0, -43],
+        [23, -36],
+        [36, -18],
+        [35, 4],
+        [24, 18],
+        [2, 22],
+        [-22, 18],
+        [-36, 4],
+        [-33, -22],
+        [-19, -38],
+      ]),
+      shadeOf(coat.mark, 0.25),
+      { shade: 5 * sk.u, inside: (b) => scales(b, hp(ellipse(0, -8, 40, 40)), coat.mark, 9) }
+    );
   for (const [i, line] of (
     [
       [
@@ -1137,6 +1172,29 @@ function snakeHair(f: Frame, coat: Coat): void {
         [-46, 18],
         [-58, 26],
       ],
+      // From behind the whole scalp is seen, and more of them hang from it.
+      ...(front
+        ? []
+        : ([
+            [
+              [-14, -22],
+              [-24, -6],
+              [-14, 12],
+              [-24, 30],
+            ],
+            [
+              [16, -22],
+              [26, -4],
+              [16, 14],
+              [24, 34],
+            ],
+            [
+              [0, -28],
+              [8, -8],
+              [-4, 12],
+              [4, 36],
+            ],
+          ] as Path[])),
     ] as Path[]
   ).entries()) {
     pen.solid(

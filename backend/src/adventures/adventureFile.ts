@@ -111,9 +111,9 @@ function mapToFile(map: StoredMap, creatureNames: ReadonlyMap<string, string>): 
     globalIllumination: map.globalIllumination,
     explorationEnabled: map.explorationEnabled,
     // What a piece closed is worked out again as it is read, so the file's marks are the ones painted by hand.
-    scene: scene ? { ground: scene.ground, props: scene.props.map(({ holds: _holds, ...prop }) => prop), ...(scene.rules ? { rules: true } : {}) } : null,
+    scene: scene ? { ground: scene.ground, props: scene.props.map(({ holds: _holds, ...prop }) => prop), ...(scene.rules ? { rules: true } : {}), ...(scene.wallMaterial ? { wallMaterial: scene.wallMaterial } : {}), ...(scene.backdrop ? { backdrop: scene.backdrop } : {}) } : null,
     ...(heights ? marksToFile(heights, scene) : {}),
-    walls: list<WallSegment>(map.wallSegments).map(({ x1, y1, x2, y2, type }) => ({ x1, y1, x2, y2, type })),
+    walls: list<WallSegment>(map.wallSegments).map(({ x1, y1, x2, y2, type, material }) => ({ x1, y1, x2, y2, type, ...(material ? { material } : {}) })),
     lights: list<LightSource>(map.lights).map(({ x, y, brightRadius, dimRadius, color, enabled }) => ({ x, y, brightRadius, dimRadius, color, enabled })),
     ...(revealed.length > 0 ? { revealed } : {}),
     tokens: list<Token>(map.tokens)

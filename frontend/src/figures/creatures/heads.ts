@@ -9,6 +9,7 @@
 
 import { ellipse, jitter, tube, type Path, type Pen, type Pt } from '../pen';
 import { scales } from '../parts/texture';
+import { baboonFace, nape } from './headDetail';
 import {
   comb,
   eye,
@@ -64,6 +65,7 @@ export interface HeadSpec {
   mask?: boolean;
   extra?:
     | 'ape'
+    | 'baboon'
     | 'elephant'
     | 'rhino'
     | 'frill'
@@ -272,6 +274,36 @@ export const HEADS: Readonly<Record<string, HeadSpec>> = {
     pale: true,
   },
   ape: { skull: [34, 34], ears: ['none', 1], eye: [5, 4.6, 3, 0], scowl: 5, extra: 'ape' },
+  baboon: { skull: [31, 30], ears: ['none', 1], eye: [5, 4.6, 3, -4], scowl: 6, extra: 'baboon' },
+  /** A hound of the pits: heavy in the jaw, its teeth always bared. */
+  pithound: {
+    skull: [33, 29],
+    muzzle: [31, 42, 29, 36],
+    ears: ['leaf', 0.8],
+    nose: 'pad',
+    eye: [7, 5.6, 3, -6],
+    pupil: 'slit',
+    scowl: 8,
+    gape: 11,
+    teeth: 'rows',
+    pale: true,
+    jowl: 4,
+    brow: true,
+  },
+  /** A great fiend: a short broad snarl under horns and a heavy brow. */
+  fiend: {
+    skull: [32, 31],
+    muzzle: [19, 46, 37, 44],
+    ears: ['tuft', 0.8],
+    nose: 'nostril',
+    eye: [7.6, 5.4, 2, -5],
+    pupil: 'slit',
+    scowl: 9,
+    gape: 12,
+    teeth: 'rows',
+    jowl: 5,
+    brow: true,
+  },
   lizard: {
     skull: [30, 24],
     muzzle: [28, 36, 20, 24],
@@ -656,8 +688,13 @@ function drawEar(
         lineOf(base),
         0.6
       );
-  else if (open && inner.length)
-    pen.flat(place(inner), mix(shadeOf(coat.hide, 0.35), '#b8606a', 0.35), 0.9);
+  else if (inner.length)
+    // The hollow of it, or the darker fur down its back.
+    pen.flat(
+      place(inner),
+      open ? mix(shadeOf(coat.hide, 0.35), '#b8606a', 0.35) : shadeOf(coat.hide, 0.24),
+      open ? 0.9 : 0.6
+    );
 }
 
 /** Head, seen from the front looking to the lower right or from behind looking to the upper right. */
@@ -1019,6 +1056,8 @@ function frontHead(pen: Pen, spec: HeadSpec, coat: Coat, at: Spot): void {
     }
   } else if (spec.beak) {
     beak(pen, spec, coat, at, skull);
+  } else if (spec.extra === 'baboon') {
+    baboonFace(pen, spec, coat, at, skull);
   } else if (spec.extra === 'ape') {
     apeFace(pen, spec, coat, at, skull);
   } else {
@@ -1053,7 +1092,7 @@ function frontHead(pen: Pen, spec: HeadSpec, coat: Coat, at: Spot): void {
       pen.flat(ellipse(cx, cy, sw * 0.55 * u, h * 0.5 * u), coat.eyes, 0.3);
       pen.flat(ellipse(cx, cy, sw * 0.3 * u, h * 0.28 * u), coat.eyes);
     }
-  } else if (spec.extra !== 'ape') {
+  } else if (spec.extra !== 'ape' && spec.extra !== 'baboon') {
     eye(pen, at, farX, ey - 2.4, w * 0.74, h * 0.95, { ...face, inner: -1 });
     eye(pen, at, ex, ey, w, h, face);
   }
@@ -1123,12 +1162,15 @@ function backHead(pen: Pen, spec: HeadSpec, coat: Coat, at: Spot): void {
   }
   if (spec.beak) {
     const [length, depth, hook] = spec.beak;
+    // Pointing away and to the right, past the cheek.
     pen.solid(
       ps([
-        [rx * 0.6, -depth * 0.6],
-        [rx * 0.7 + length * 0.7, -depth * 0.55],
-        [rx * 0.7 + length * 0.86, hook * 0.5, 1],
-        [rx * 0.6, depth * 0.4],
+        [rx * 0.6, -depth * 0.62 - 4],
+        [rx + length * 0.45, -depth * 0.5 - 4],
+        [rx + length * 0.8, depth * 0.1],
+        [rx + length * 0.78, depth * 0.1 + hook * 0.7, 1],
+        [rx + length * 0.4, depth * 0.4],
+        [rx * 0.6, depth * 0.5],
       ]),
       coat.horn,
       { shade: 3 * u }
@@ -1137,7 +1179,9 @@ function backHead(pen: Pen, spec: HeadSpec, coat: Coat, at: Spot): void {
   const parts = [ps(ellipse(0, -3, rx, ry))];
   if (spec.muzzle) {
     const [length, root, tip, down] = spec.muzzle;
-    parts.push(muzzlePath(at, [length * 0.72, root * 0.86, tip * 0.86, down * 0.42 - 14], 9, -1));
+    // Even a short one shows past the cheek.
+    const reach = Math.max(length * 0.72, rx + 9 - tip * 0.43);
+    parts.push(muzzlePath(at, [reach, root * 0.86, tip * 0.86, down * 0.42 - 14], 9, -1));
   }
   if (spec.ruff)
     parts.push(
@@ -1173,7 +1217,16 @@ function backHead(pen: Pen, spec: HeadSpec, coat: Coat, at: Spot): void {
         [-22, -10],
       ])
     );
+  if (spec.extra === 'baboon') {
+    pen.solid(
+      tube(ps([[8, -2], [30, 0], [46, 8]]), [32 * u, 27 * u, 22 * u]),
+      coat.belly,
+      { shade: 4 * u }
+    );
+    parts.push(ps([[-18, -26], [-34, -8, 1], [-28, 0], [-37, 14, 1], [-26, 17], [-28, 31, 1], [-8, 27], [2, 36, 1], [12, 26], [22, 24, 1], [22, 0]]));
+  }
   pen.mass(parts, spec.extra === 'bald' ? coat.belly : coat.hide, { shade: 6 * u });
+  nape(pen, parts, at, spec, coat);
   hideMarks(pen, parts, at, spec, coat, [
     [-16, -16],
     [-20, -4],
@@ -1758,6 +1811,18 @@ export const HORNS: Readonly<Record<string, HornDraw>> = {
     ],
     12,
     4
+  ),
+  /** Heavy ones that sweep out and then up. */
+  great: pair(
+    [
+      [-15, -20],
+      [-36, -24],
+      [-56, -36],
+      [-64, -58],
+      [-54, -80],
+    ],
+    17,
+    6
   ),
   antler,
   unicorn: (pen, at, colour, front, near) => {

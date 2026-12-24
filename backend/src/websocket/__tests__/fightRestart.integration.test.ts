@@ -53,6 +53,7 @@ async function boot() {
   const state = load<typeof import('../initiativeState')>('../initiativeState');
   const store = load<typeof import('../fightStore')>('../fightStore');
   const restore = load<typeof import('../fightRestore')>('../fightRestore');
+  const { passingTurns } = load<typeof import('../turnHooks')>('../turnHooks');
   const d20 = load<typeof import('../../rules/dnd/d20')>('../../rules/dnd/d20');
   const harness = load<typeof import('../../__tests__/helpers/websocket-test-server')>('../../__tests__/helpers/websocket-test-server');
   jest.spyOn(d20, 'rollDie').mockImplementation((sides: number) => rolls.shift() ?? Math.ceil(sides / 2));
@@ -87,6 +88,8 @@ async function boot() {
     player,
     join,
     state,
+    /** Whether a turn is still passing, its hooks under way. */
+    passing: () => passingTurns.has(campaignId),
     get: () => state.getState(campaignId),
     /** SIGTERM: the shutdown's steps (utils/shutdown.ts). */
     stop: async () => {
@@ -115,9 +118,15 @@ const until = async (what: () => boolean) => {
 const ask = (socket: ClientSocket, event: string, payload: unknown) =>
   new Promise<Answer>((resolve) => socket.emit(event, payload, resolve));
 const next = async (data?: unknown) => {
+  const prompts = () => now.dm.heard.prompts.length + now.player.heard.prompts.length;
+  const asked = prompts();
   if (data) now.dm.emit('initiative.next', data);
   else now.dm.emit('initiative.next');
   await wait(350);
+  // On a busy machine it takes longer. One that waits on a prompt goes on once the test answers it.
+  await until(() => !now.passing() || prompts() > asked);
+  // An answer comes after all that was sent before it, so both have heard of the turn.
+  await Promise.all([now.dm, now.player].map((client) => ask(client, 'combat.actions', { tokenId: HERO })));
 };
 const actionIndex = async (socket: ClientSocket, tokenId: string, name: string) => {
   const found = (await ask(socket, 'combat.actions', { tokenId })).actions?.find((action) => action.name === name);
@@ -564,6 +573,7 @@ describe('the turn of a dead monster', () => {
     await next();
     expect(now.get()).toMatchObject({ currentTokenId: ALLY, round: 1, turn: { action: 'Attack', attacks: 1 } });
     await next({ backTo: BANDIT });
+    await until(() => now.dm.heard.errors.length > 0);
     expect(now.dm.heard.errors).toEqual(['That creature was not just skipped']);
   });
 

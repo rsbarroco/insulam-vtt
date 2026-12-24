@@ -32,7 +32,7 @@ import { drawIsoZoneNames, drawIsoZonesOn, type IsoZone } from './drawIsoZones';
 import { frontSteps, paintBuiltScene, type BuiltScene } from './drawTerrain';
 import { isKnown, type SceneSight } from './sceneSight';
 import { paintPlainBoard, paintSight } from './drawSight';
-import { paintWalls, type WallPieces } from './drawMapWalls';
+import { doorsToShow, paintWalls, type WallPieces } from './drawMapWalls';
 import type { MotionPainter } from './drawMotion';
 
 export type { IsoToken } from './drawFigures';
@@ -310,7 +310,24 @@ export function drawIsoScene(
 
   const dim = scene.sight ? paintSight(ctx, scene.sight, scene, camera, frontSteps) : null;
   const walls = scene.walls?.size
-    ? paintWalls(ctx, scene.walls, view, camera.zoom, scene.pointedDoorId)
+    ? paintWalls(
+        ctx,
+        scene.walls,
+        view,
+        camera.zoom,
+        scene.pointedDoorId,
+        {
+          things: [
+            ...(ghost ? [...scene.tokens, ghost] : scene.tokens).map(({ cell, size }) => ({ cell, size, body: true })),
+            ...doorsToShow(scene.walls),
+            ...[scene.hoverCell, scene.drop?.cell, ...(scene.reach?.path ?? [])].flatMap((cell) =>
+              cell ? [{ cell, size: { width: 1, height: 1 }, body: false }] : []
+            ),
+          ],
+          heights,
+        },
+        scene.built?.onUnfinished
+      )
     : null;
   ctx.lineWidth = 1 / camera.zoom;
   const outline = (diamond: Diamond) => {
@@ -403,6 +420,7 @@ export function drawIsoScene(
   }
 
   painter?.finish();
+  walls?.finish();
   scene.motion?.over(ctx);
   drawTokenLabels(ctx, scene.tokens, scene, {
     zoom: camera.zoom,

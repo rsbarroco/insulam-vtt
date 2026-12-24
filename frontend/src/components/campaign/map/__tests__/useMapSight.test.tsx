@@ -43,6 +43,7 @@ vi.mock('@/contexts/WebSocketContext', () => ({
 }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: h.user }) }));
 
+import { wallPieces } from '../iso/drawMapWalls';
 import { cellSight, SEEN, UNKNOWN } from '../iso/sceneSight';
 import { blankScene, type SceneProp } from '@/utils/mapScene';
 import { useMapSight } from '../iso/useMapSight';
@@ -207,9 +208,11 @@ describe('a spectator', () => {
     h.role = 'SPECTATOR';
     const { result } = show({});
     const view = { cols: COLS, rows: ROWS, gridSize: G, rotation: 0 as const };
+    const pieces = wallPieces(result.current.walls, view, null, null);
+    expect(pieces.size).toBeGreaterThan(0);
     for (let x = -300; x < 600; x += 10)
       for (let y = 0; y < 800; y += 10)
-        expect(result.current.doorUnder({ x, y }, view, 12)).toBeNull();
+        expect(result.current.doorUnder({ x, y }, view, pieces, 12)).toBeNull();
   });
 });
 
