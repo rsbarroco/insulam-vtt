@@ -10,12 +10,21 @@
 //
 // The question is open for one answer: the first one closes it, and every
 // member hears `combat.promptClosed` so a prompt still on screen goes away.
+//
+// A server that stops while a question is open: told to stop (SIGTERM), it
+// takes every open question as refused, lets the rolls go on to their end and
+// keeps the fight as they left it. Killed outright, it had written down which
+// questions were open and whether the roll each follows already stood
+// (`standing`), and says so when the fight is read back (fightRestore.ts).
 // ============================================
 
 import { randomUUID } from 'crypto';
 import type { Server } from 'socket.io';
+import { z } from 'zod';
 import type { AuthenticatedFields } from './auth';
 import { campaignSockets } from './utils';
+import { keepInFight, noteFight } from './fightStore';
+import { fightsStopping } from './fightWork';
 import { canControlToken } from '../services/permissions';
 
 /** How long a player has to answer, by default. */
@@ -32,9 +41,42 @@ interface Pending {
   controlledBy: string | null;
   options: readonly string[];
   finish: (choice: string | null) => void;
+  /** What its asker is shown, and until when. */
+  offer: { promptId: string; tokenId: string; tokenName: string; text: string; options: string[] };
+  until: number;
 }
 
 const pending = new Map<string, Pending>();
+
+/**
+ * Whether the roll a question follows is already in the Hit Points, with what
+ * it cost spent: not yet, all of it, or only part.
+ */
+export type Standing = 'no' | 'yes' | 'part';
+
+/** An open question as it is kept with the fight. */
+export interface OpenQuestion {
+  tokenName: string;
+  text: string;
+  standing: Standing;
+}
+
+/** The questions open in each campaign's fight, by prompt id: only for a server that is killed while they wait. */
+const openQuestions = new Map<string, Map<string, OpenQuestion>>();
+keepInFight(
+  'openQuestions',
+  openQuestions,
+  z.map(z.string(), z.object({ tokenName: z.string(), text: z.string(), standing: z.enum(['no', 'yes', 'part']) })),
+  { current: (_campaignId, open) => open.size > 0 }
+);
+
+/** The questions that were open when the server was killed, taken off the restored fight. */
+export function takeCutShortQuestions(campaignId: string): OpenQuestion[] {
+  const open = [...(openQuestions.get(campaignId)?.values() ?? [])];
+  openQuestions.delete(campaignId);
+  if (open.length > 0) noteFight(campaignId);
+  return open;
+}
 
 export interface PromptRequest {
   token: { id: string; name: string; controlledBy?: string | null };
@@ -42,6 +84,8 @@ export interface PromptRequest {
   text: string;
   /** The features it may use, by name; the answer is one of them or none. */
   options: readonly string[];
+  /** Whether the roll it follows already stands; 'no' when left out. */
+  standing?: Standing;
 }
 
 /**
@@ -50,7 +94,7 @@ export interface PromptRequest {
  * in time, or nobody who could is connected).
  */
 export async function askReaction(io: Server, campaignId: string, request: PromptRequest): Promise<string | null> {
-  if (request.options.length === 0) return null;
+  if (request.options.length === 0 || fightsStopping()) return null;
   const controlledBy = request.token.controlledBy ?? null;
   const members = await campaignSockets(io, campaignId);
   const askable = members.filter((member) => {
@@ -58,7 +102,7 @@ export async function askReaction(io: Server, campaignId: string, request: Promp
     // A token a player controls is that player's to answer for; any other, the DM's.
     return controlledBy ? fields.userId === controlledBy : fields.role === 'DM';
   });
-  if (askable.length === 0) return null;
+  if (askable.length === 0 || fightsStopping()) return null;
   const promptId = randomUUID();
   return new Promise<string | null>((resolve) => {
     const timer = setTimeout(() => close(null), timeoutMs);
@@ -66,20 +110,45 @@ export async function askReaction(io: Server, campaignId: string, request: Promp
       if (!pending.has(promptId)) return;
       pending.delete(promptId);
       clearTimeout(timer);
+      openQuestions.get(campaignId)?.delete(promptId);
+      noteFight(campaignId);
       io.to(campaignId).emit('combat.promptClosed', { promptId, choice });
       resolve(choice);
     };
-    pending.set(promptId, { campaignId, controlledBy, options: request.options, finish: close });
     const offer = {
       promptId,
       tokenId: request.token.id,
       tokenName: request.token.name,
       text: request.text,
       options: [...request.options],
-      expiresInMs: timeoutMs,
     };
-    for (const member of askable) member.emit('combat.prompt', offer);
+    pending.set(promptId, { campaignId, controlledBy, options: request.options, finish: close, offer, until: Date.now() + timeoutMs });
+    const open = openQuestions.get(campaignId) ?? new Map<string, OpenQuestion>();
+    open.set(promptId, { tokenName: offer.tokenName, text: offer.text, standing: request.standing ?? 'no' });
+    openQuestions.set(campaignId, open);
+    noteFight(campaignId);
+    for (const member of askable) member.emit('combat.prompt', { ...offer, expiresInMs: timeoutMs });
   });
+}
+
+/**
+ * A member that has just joined is sent the questions still open that are
+ * theirs to answer: one whose connection dropped comes back to them, and a
+ * page keeps none from before (after a restart, no one waits for its answer).
+ */
+export function sendOpenPrompts(member: Pick<AuthenticatedFields, 'campaignId' | 'role' | 'userId'> & { emit(event: string, data: unknown): unknown }): void {
+  for (const open of pending.values()) {
+    if (open.campaignId !== member.campaignId) continue;
+    if (open.controlledBy ? member.userId !== open.controlledBy : member.role !== 'DM') continue;
+    member.emit('combat.prompt', { ...open.offer, expiresInMs: Math.max(0, open.until - Date.now()) });
+  }
+}
+
+/** Close every open question as refused; the campaigns that had one. */
+export function refuseOpenPrompts(): string[] {
+  const open = [...pending.values()];
+  for (const prompt of open) prompt.finish(null);
+  return [...new Set(open.map((prompt) => prompt.campaignId))];
 }
 
 /** An answer to a prompt from a member: refused when the prompt is gone or the member may not answer for the token. */
@@ -100,5 +169,5 @@ export function answerPrompt(
 
 /** For tests: forget every open prompt. */
 export function clearPrompts(): void {
-  for (const open of [...pending.values()]) open.finish(null);
+  refuseOpenPrompts();
 }

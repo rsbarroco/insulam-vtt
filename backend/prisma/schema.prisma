@@ -243,9 +243,23 @@ model Campaign {
   personalNotes      PersonalNote[]
   diceMacros         DiceMacro[]
   documentLinks      CampaignDocument[]
+  fight              CampaignFight?
 
   @@index([ownerId])
   @@index([status])
+}
+
+/// The fight under way in a campaign, so that a restart of the server does not
+/// lose it: the order, whose turn it is, the marks, the spell areas and what
+/// each turn has used. Written by websocket/fightStore.ts after each change and
+/// read once after a start; a campaign with nobody in the initiative order has
+/// no row. Never sent to a client as it is.
+model CampaignFight {
+  campaignId String   @id
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  version    Int // The shape of `state` (FIGHT_VERSION)
+  state      Json
+  updatedAt  DateTime @updatedAt
 }
 
 model CampaignMembership {

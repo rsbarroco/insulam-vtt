@@ -19,11 +19,17 @@
 // Only what was snapshot is restored: a token moved since stays where it is,
 // and a sheet's other changes since the action are lost with it, which is
 // why it is the DM's and the last action's.
+//
+// Kept in memory only: a restart of the server forgets it, though the fight
+// goes on (fightStore.ts). Each snapshot holds whole character sheets, and
+// putting one back over what was changed while the server was away would lose
+// that without anyone having seen it.
 // ============================================
 
 import { prisma } from '../config/database';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { withMapsLocked } from '../utils/mapTokens';
+import { noteFight } from './fightStore';
 import { getState, setState, turnSerial, type CombatState, type WeaponMark } from './initiativeState';
 import { DAILY_USES } from '../rules/dnd/statBlockSpells';
 
@@ -80,6 +86,7 @@ export function commitUndo(
   const kept = history.get(campaignId) ?? [];
   const after = { combat: structuredClone(getState(campaignId)), serial: turnSerial(campaignId) };
   history.set(campaignId, [...kept, { ...snapshot, after, summary }].slice(-KEPT));
+  noteFight(campaignId);
 }
 
 /** The last kept action, taken off the list; null when there is none. */

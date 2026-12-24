@@ -15,6 +15,11 @@
  * let end the same way: stopped part-way, the database rolls back, but the
  * uploaded files it was copying are left half copied, with nothing logged.
  *
+ * A fight under way is settled first: the questions waiting for an answer are
+ * refused, the actions under way end while everyone is still connected, and
+ * once the sockets are closed what is left to save of it is
+ * (websocket/fightRestore.ts).
+ *
  * The personal files of an account just deleted are removed after the answer
  * has gone out; a shutdown lets that finish too, for up to FILE_WAIT_MS, since
  * the database is needed to decide which files may go.
@@ -42,6 +47,8 @@ export interface ShutdownTargets {
   restores?: { readonly count: number; finished(): Promise<void> };
   /** Files of deleted accounts being removed, which the shutdown lets finish before it closes the database. */
   files?: { readonly count: number; finished(): Promise<void> };
+  /** The fights under way: `settle` before the server closes, `save` before the database does. */
+  fights?: { settle(): Promise<void>; save(): Promise<void> };
 }
 
 export interface ShutdownOptions {
@@ -152,6 +159,8 @@ export function createShutdown(targets: ShutdownTargets, options: ShutdownOption
     };
 
     running = (async () => {
+      const { fights } = targets;
+      if (fights) await step('settle the fights under way', () => fights.settle());
       // Closing the server stops new requests, and so new backups, at once;
       // it finishes when the requests in progress have.
       const serverClosed = new Promise<void>((resolve) => void targets.io.close(() => resolve()));
@@ -171,6 +180,7 @@ export function createShutdown(targets: ShutdownTargets, options: ShutdownOption
         else say('warn', 'The backup did not finish in time and is lost; make it again once the backend is back');
       }
       await step('close the server', () => serverClosed);
+      if (fights) await step('save the fights under way', () => fights.save());
       if (targets.files && targets.files.count > 0) {
         let timer: NodeJS.Timeout | undefined;
         const finished = await Promise.race([

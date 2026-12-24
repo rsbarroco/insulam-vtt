@@ -34,3 +34,6 @@ export type TurnUpdate = z.infer<typeof TurnUpdateSchema>;
 
 /** `turn.end`: the combatant whose turn is ending. */
 export const TurnEndSchema = z.object({ tokenId: z.string().uuid('A combatant is named by its token id') }).strict();
+
+/** `initiative.next`: nothing, or the creature just passed over that has its turn after all. */
+export const InitiativeNextSchema = z.object({ backTo: z.string().uuid('A combatant is named by its token id').optional() }).strict();

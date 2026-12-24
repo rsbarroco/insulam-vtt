@@ -215,7 +215,7 @@ Press the **scales icon** in the header for the **Rules of play**: how the game 
 
 When you first load the campaign page, CozyVTT connects to the live session. Look for the **connection indicator** in the header — it turns green when you're successfully connected. If you see a loading spinner, just wait a moment.
 
-If you lose connection (WiFi hiccup, a server restart), CozyVTT keeps trying to reconnect by itself for as long as it takes: every few seconds at first, then every 30 seconds, and at once when you come back to the tab. The indicator shows **Connecting...** while it tries. When it shows **Disconnected** or **Connection Error** in red, the **Retry** button beside it tries straight away.
+If you lose connection (WiFi hiccup, a server restart), CozyVTT keeps trying to reconnect by itself for as long as it takes: every few seconds at first, then every 30 seconds, and at once when you come back to the tab. The indicator shows **Connecting...** while it tries. When it shows **Disconnected** or **Connection Error** in red, the **Retry** button beside it tries straight away. A fight goes on where it was, also after a server restart: the turn, your concentration and the spells on you are kept. If you were being asked something (Uncanny Dodge, say) when the server stopped, the chat says what became of it, and nothing is spent for a choice you did not make.
 
 ### If your DM hands you the game
 

@@ -4,8 +4,12 @@ import type { CampaignRole } from '@prisma/client';
 import { prisma } from '../config/database';
 import { AuthenticatedSocket, authenticateSocket, authenticateCampaign, socketSessionIsLive } from './auth';
 import { databaseBeingReplaced, RESTORING_MESSAGE } from '../services/restoreState';
-import { broadcastPresence, getOnlineUserIds, clearCampaignFromLiveSockets, applyRoleToLiveSockets } from './utils';
+import { bestEffort, broadcastPresence, getOnlineUserIds, clearCampaignFromLiveSockets, applyRoleToLiveSockets } from './utils';
 import logger from '../utils/logger';
+import { ensureFight, fightInMemory } from './fightStore';
+import { countRequests } from './fightWork';
+import { tellDM } from './fightRestore';
+import { sendOpenPrompts } from './reactionPrompts';
 import { stateRequestAllowed, withinCeiling, MAX_SOCKETS_PER_USER, TOO_MANY_SOCKETS } from './shared';
 import { registerTokenHandlers } from './handlers/tokens';
 import { registerDiceHandlers } from './handlers/dice';
@@ -15,7 +19,7 @@ import { registerVibeHandlers } from './handlers/vibe';
 import { registerMapHandlers } from './handlers/maps';
 import { registerAtmosphereHandlers } from './handlers/atmosphere';
 import { registerCharacterHandlers } from './handlers/characters';
-import { registerInitiativeHandlers } from './handlers/initiative';
+import { finishTurnStart, registerInitiativeHandlers } from './handlers/initiative';
 import { registerCombatHandlers } from './handlers/combat';
 import { registerWallHandlers } from './handlers/walls';
 import { registerFogHandlers } from './handlers/fog';
@@ -113,7 +117,14 @@ export function registerEventHandlers(io: Server): void {
           return;
         }
 
-        const result = await authenticateCampaign(socket, data.campaignId);
+        let result = await authenticateCampaign(socket, data.campaignId);
+        // The first to join after a restart has the fight read back, before
+        // anything can ask about it or change it. The membership is read
+        // again after that, since nothing may be awaited from it on (below).
+        if (result.success && !fightInMemory(data.campaignId)) {
+          await ensureFight(data.campaignId);
+          result = await authenticateCampaign(socket, data.campaignId);
+        }
 
         if (!result.success) {
           socket.emit('error', { message: result.error });
@@ -174,6 +185,10 @@ export function registerEventHandlers(io: Server): void {
           role: socket.role,
           timestamp: new Date().toISOString(),
         });
+
+        sendOpenPrompts(socket);
+        tellDM(socket);
+        if (socket.role === 'DM') void bestEffort('the turn a restart cut short', () => finishTurnStart(io, socket, data.campaignId));
 
         if (rejoined) {
           socket.emit('presence.state', { campaignId: data.campaignId, onlineUserIds: await getOnlineUserIds(data.campaignId) });
@@ -249,21 +264,24 @@ export function registerEventHandlers(io: Server): void {
     // ============================================
     // DOMAIN HANDLERS — one registrar per domain
     // ============================================
-    registerTokenHandlers(io, socket);
-    registerDiceHandlers(io, socket);
-    registerChatHandlers(io, socket);
-    registerSpiritHandlers(io, socket);
-    registerVibeHandlers(io, socket);
-    registerMapHandlers(io, socket);
-    registerAtmosphereHandlers(io, socket);
-    registerCharacterHandlers(io, socket);
-    registerInitiativeHandlers(io, socket);
-    registerCombatHandlers(io, socket);
-    registerWallHandlers(io, socket);
-    registerFogHandlers(io, socket);
-    registerExplorationHandlers(io, socket);
-    registerLightHandlers(io, socket);
-    registerPingHandlers(io, socket);
+    // Counted, so that a shutdown lets the ones under way end (fightWork.ts).
+    countRequests(socket, () => {
+      registerTokenHandlers(io, socket);
+      registerDiceHandlers(io, socket);
+      registerChatHandlers(io, socket);
+      registerSpiritHandlers(io, socket);
+      registerVibeHandlers(io, socket);
+      registerMapHandlers(io, socket);
+      registerAtmosphereHandlers(io, socket);
+      registerCharacterHandlers(io, socket);
+      registerInitiativeHandlers(io, socket);
+      registerCombatHandlers(io, socket);
+      registerWallHandlers(io, socket);
+      registerFogHandlers(io, socket);
+      registerExplorationHandlers(io, socket);
+      registerLightHandlers(io, socket);
+      registerPingHandlers(io, socket);
+    });
 
     // ============================================
     // DISCONNECT EVENT

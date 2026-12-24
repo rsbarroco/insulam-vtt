@@ -26,7 +26,8 @@ import {
   clearState as clearCombatState,
   sortCombatants,
   withoutCombatants,
-  advanceTurn,
+  passTurnOn,
+  stepBackTo,
   endedConditions,
   freshTurn,
   someoneActing,
@@ -42,8 +43,9 @@ import {
 } from '../initiativeState';
 import { bestEffort, campaignSockets, emitCharacterUpdated, getSocketInstance, stillInCampaign } from '../utils';
 import { broadcastMapData, stateRequestAllowed, withinCeiling } from '../shared';
-import { runTurnEnd, runTurnStart } from '../turnHooks';
-import { TurnEndSchema, TurnUpdateSchema } from '../../validators/turn';
+import { ensureFight, noteFight } from '../fightStore';
+import { passingTurns, runTurnEnd, runTurnStart, type HookProgress, type PassingTurn } from '../turnHooks';
+import { InitiativeNextSchema, TurnEndSchema, TurnUpdateSchema } from '../../validators/turn';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
 type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
@@ -174,6 +176,7 @@ export async function resendInitiativeState(io: Server, campaignId: string): Pro
  * be sent).
  */
 export async function resendInitiative(campaignId: string, options: { evenWhenEmpty?: boolean } = {}): Promise<void> {
+  await ensureFight(campaignId).catch((error: unknown) => logger.warn('The kept fight could not be read', { err: error, campaignId }));
   if (!options.evenWhenEmpty && getCombatState(campaignId).combatants.length === 0) return;
   let io: Server;
   try {
@@ -271,8 +274,93 @@ async function passTurnOnce(campaignId: string, pass: () => Promise<void>): Prom
     await pass();
   } finally {
     passing.delete(campaignId);
+    passingTurns.delete(campaignId);
+    noteFight(campaignId);
   }
   return true;
+}
+
+/** Note how far the passing turn is, so that a server that ends meanwhile can go on from there. */
+function notePassing(campaignId: string, entry: Omit<PassingTurn, 'done'>, from: number): HookProgress {
+  const at = (done: number) => {
+    passingTurns.set(campaignId, { ...entry, done });
+    noteFight(campaignId);
+  };
+  at(from);
+  return { from, done: at };
+}
+
+/**
+ * The monsters in the order that are dead, whose turns are passed over: by
+ * the D&D rules a monster dies at 0 Hit Points. Not a character, who rolls
+ * death saves on its turns, nor a token with no Hit Points kept.
+ */
+async function deadMonsters(campaignId: string): Promise<Set<string>> {
+  const { combatants } = getCombatState(campaignId);
+  const maps = await prisma.map.findMany({
+    where: { campaignId, campaign: { gameSystem: 'DND_5E' }, id: { in: [...new Set(combatants.map((c) => c.mapId))] } },
+    select: { tokens: true },
+  });
+  const dead = maps
+    .flatMap((map) => readTokens(map.tokens))
+    .filter((token) => (token.type ?? 'npc') === 'npc' && !token.characterId && token.hp && token.hp.max > 0 && token.hp.current <= 0);
+  return new Set(dead.map((token) => token.id));
+}
+
+/** The rest of a turn's start: the conditions whose time is up come off, then the start hooks from where they were. */
+async function startTurn(io: Server, socket: AuthenticatedSocket, campaignId: string, start: PassingTurn): Promise<void> {
+  const progress = notePassing(campaignId, start, start.done);
+  await takeOffEndedConditions(io, campaignId, getCombatState(campaignId), start.ended);
+  await runTurnStart(io, socket, campaignId, start.tokenId, progress);
+}
+
+/**
+ * End the acting combatant's turn and start the next one's: what the rules
+ * make happen as it ends (a repeated save), the turn passed on past the dead,
+ * and what happens as the next starts. `only` names whose turn is ended: it
+ * is left alone when another's has come meanwhile. False when a turn of the
+ * campaign is already passing.
+ */
+async function passTurn(io: Server, socket: AuthenticatedSocket, campaignId: string, only?: string): Promise<boolean> {
+  return passTurnOnce(campaignId, async () => {
+    const before = getCombatState(campaignId);
+    if (before.currentTokenId) {
+      const cut = passingTurns.get(campaignId);
+      const from = cut?.phase === 'end' && cut.tokenId === before.currentTokenId && cut.round === before.round ? cut.done : 0;
+      const ending = { phase: 'end' as const, tokenId: before.currentTokenId, round: before.round, ended: [] };
+      await runTurnEnd(io, socket, campaignId, before.currentTokenId, notePassing(campaignId, ending, from));
+    }
+    const dead = await deadMonsters(campaignId);
+    const state = getCombatState(campaignId);
+    if (!state.active || state.combatants.length === 0 || (only !== undefined && state.currentTokenId !== only)) return;
+    const marksBefore = state.marks;
+    const { resumed } = passTurnOn(state, dead);
+    setCombatState(campaignId, state);
+    const start: PassingTurn = {
+      phase: 'start',
+      tokenId: state.currentTokenId!,
+      round: state.round,
+      done: 0,
+      ended: endedConditions(marksBefore, getCombatState(campaignId).marks),
+    };
+    // A turn that goes on after a skipped creature's has started already.
+    if (resumed) await takeOffEndedConditions(io, campaignId, state, start.ended);
+    else await startTurn(io, socket, campaignId, start);
+    await resendInitiativeState(io, campaignId);
+    logger.debug('the turn passed', { round: state.round, current: state.currentTokenId, campaignId });
+  });
+}
+
+/** After a restart, once the DM is back: a turn whose start was cut short has the rest of it. */
+export async function finishTurnStart(io: Server, socket: AuthenticatedSocket, campaignId: string): Promise<void> {
+  const cut = passingTurns.get(campaignId);
+  if (cut?.phase !== 'start' || passing.has(campaignId)) return;
+  await passTurnOnce(campaignId, async () => {
+    const state = getCombatState(campaignId);
+    if (!state.active || state.currentTokenId !== cut.tokenId || state.round !== cut.round) return;
+    await startTurn(io, socket, campaignId, cut);
+    await resendInitiativeState(io, campaignId);
+  });
 }
 
 export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -719,9 +807,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const state = getCombatState(socket.campaignId);
       if (state.combatants.length === 0) { socket.emit('error', { message: 'Add combatants before starting combat' }); return; }
 
+      const dead = await deadMonsters(socket.campaignId);
       state.active = true;
       state.round = 1;
-      state.currentTokenId = state.combatants[0].tokenId;
+      state.currentTokenId = (state.combatants.find((c) => !dead.has(c.tokenId)) ?? state.combatants[0]).tokenId;
       state.turn = freshTurn();
       state.reactionsSpent = [];
       state.dodging = [];
@@ -737,31 +826,36 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
   });
 
   /**
-   * INITIATIVE.NEXT — DM advances to the next combatant. Refused (`error`: `The turn is still passing`) while an earlier Next or End Turn is still running the end and start of the turn, such as a zone's save waiting on a prompt.
+   * INITIATIVE.NEXT — DM advances to the next combatant, past the dead monsters of a D&D campaign (the DM's `initiative.state` names them in `skipped`). With `{ backTo: tokenId }` one just passed over has its turn after all, and the turn it interrupts goes on afterwards. Refused (`error`: `The turn is still passing`) while an earlier Next or End Turn is still running the end and start of the turn, such as a zone's save waiting on a prompt.
    */
-  socket.on('initiative.next', async () => {
+  socket.on('initiative.next', async (data?: unknown) => {
     try {
       if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
       if (!withinCeiling(socket, 'initiative.next')) return;
       if (socket.role !== 'DM') { socket.emit('error', { message: 'Only the DM can advance the turn' }); return; }
+      const parsed = InitiativeNextSchema.safeParse(data ?? {});
+      if (!parsed.success) { socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid request' }); return; }
+      const { backTo } = parsed.data;
 
       const current = getCombatState(socket.campaignId);
       if (!current.active || current.combatants.length === 0) { socket.emit('error', { message: 'Combat is not active' }); return; }
 
       const campaignId = socket.campaignId;
+      if (backTo === undefined) {
+        if (!(await passTurn(io, socket, campaignId))) socket.emit('error', { message: 'The turn is still passing' });
+        return;
+      }
+      let given = false;
       const passed = await passTurnOnce(campaignId, async () => {
-        // What the rules make happen as the turn ends (a repeated save) happens first.
-        if (current.currentTokenId) await runTurnEnd(io, socket, campaignId, current.currentTokenId);
         const state = getCombatState(campaignId);
-        const marksBefore = state.marks;
-        advanceTurn(state);
+        given = stepBackTo(state, backTo);
+        if (!given) return;
         setCombatState(campaignId, state);
-        await takeOffEndedConditions(io, campaignId, state, endedConditions(marksBefore, getCombatState(campaignId).marks));
-        if (state.currentTokenId) await runTurnStart(io, socket, campaignId, state.currentTokenId);
+        await startTurn(io, socket, campaignId, { phase: 'start', tokenId: backTo, round: state.round, done: 0, ended: [] });
         await broadcastInitiativeState(campaignId);
-        logger.debug('initiative.next', { round: state.round, current: state.currentTokenId, campaignId });
       });
       if (!passed) socket.emit('error', { message: 'The turn is still passing' });
+      else if (!given) socket.emit('error', { message: 'That creature was not just skipped' });
     } catch (error) {
       logger.error('initiative.next failed', { err: error });
       socket.emit('error', { message: 'Failed to advance initiative' });
@@ -876,18 +970,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (!someoneActing(getCombatState(socket.campaignId)) || getCombatState(socket.campaignId).currentTokenId !== tokenId) return;
       const campaignId = socket.campaignId;
       // An end sent while the turn is already passing (its hooks waiting on a prompt) passes nothing more.
-      await passTurnOnce(campaignId, async () => {
-        await runTurnEnd(io, socket, campaignId, tokenId);
-        const state = getCombatState(campaignId);
-        if (!someoneActing(state) || state.currentTokenId !== tokenId) return;
-        const marksBefore = state.marks;
-        advanceTurn(state);
-        setCombatState(campaignId, state);
-        await takeOffEndedConditions(io, campaignId, state, endedConditions(marksBefore, getCombatState(campaignId).marks));
-        if (state.currentTokenId) await runTurnStart(io, socket, campaignId, state.currentTokenId);
-        await broadcastInitiativeState(campaignId);
-        logger.debug('turn.end', { round: state.round, current: state.currentTokenId, campaignId });
-      });
+      await passTurn(io, socket, campaignId, tokenId);
     } catch (error) {
       logger.error('turn.end failed', { err: error });
       socket.emit('error', { message: 'Failed to end the turn' });

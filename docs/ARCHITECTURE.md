@@ -159,7 +159,7 @@ src/
 │   ├── auth.ts        Socket session + campaign-membership authentication
 │   ├── utils.ts       System-message / broadcast helpers
 │   ├── signInSweep.ts Ends connections whose sign-in has ended, on a timer
-│   ├── initiativeState.ts  Each campaign's combat order and round, kept in memory
+│   ├── initiativeState.ts  Each campaign's combat order and round, kept in memory and saved by fightStore.ts
 │   ├── opId.ts        The id a page attaches to a wall or light edit, echoed back so it
 │   │                  can tell its own edit from anyone else's
 │   └── handlers/      One module per domain — tokens, dice, chat, spirit,
@@ -433,6 +433,12 @@ erDiagram
         string[] characterIds
     }
 
+    CampaignFight {
+        string campaignId PK
+        int version
+        json state
+        datetime updatedAt
+    }
     CampaignInvitation {
         string id PK
         string campaignId FK
@@ -619,6 +625,7 @@ erDiagram
     Campaign ||--o{ CampaignMembership : "has"
     User ||--o{ CampaignInvitation : "is invited"
     Campaign ||--o{ CampaignInvitation : "has"
+    Campaign ||--o| CampaignFight : "has"
     User ||--o{ PasswordResetToken : "has"
     User ||--o{ Character : "owns"
     User ||--o{ CharacterTemplate : "published"

@@ -6,6 +6,7 @@ import { sessionConfig, sessionPool } from './config/session';
 import { enforceDatabaseCredential } from './config/databaseGuard';
 import { createApp } from './app';
 import { initializeWebSocket } from './websocket';
+import { fightsAtShutdown, keepFights } from './websocket/fightRestore';
 import logger from './utils/logger';
 import { prisma } from './config/database';
 import { UPLOAD_LIMITS } from './utils/fileUtils';
@@ -36,13 +37,18 @@ const PORT = process.env.PORT || 4000;
 // WEBSOCKET
 // ============================================
 
+// A fight under way is written to the database as it goes, and read back when
+// its table returns after a restart.
+keepFights();
+
 const io = initializeWebSocket(httpServer);
 
 // Docker's stop, a service manager's stop and Ctrl+C all end the backend
-// here, which lets a backup being written finish, then closes the sockets,
-// lets the removal of a deleted account's files finish, and closes the
-// database and the session store.
-onShutdownSignals(createShutdown({ io, prisma, sessionPool, backups: backupsInProgress, restores: restoresInProgress, files: personalFilesBeingRemoved }));
+// here, which lets the combat actions under way and a backup being written
+// finish, then closes the sockets, saves the fights, lets the removal of a
+// deleted account's files finish, and closes the database and the session
+// store.
+onShutdownSignals(createShutdown({ io, prisma, sessionPool, backups: backupsInProgress, restores: restoresInProgress, files: personalFilesBeingRemoved, fights: fightsAtShutdown }));
 
 // ============================================
 // START SERVER

@@ -50,6 +50,20 @@ describe('a shutdown', () => {
     expect(exit).toHaveBeenCalledWith(0);
   });
 
+  it('settles the fights under way before the server closes, and saves them before the database does', async () => {
+    const order: string[] = [];
+    const fights = {
+      settle: jest.fn(async () => { order.push('settle'); }),
+      save: jest.fn(async () => { order.push('save'); throw new Error('no database'); }),
+    };
+    const exit = jest.fn();
+    const said = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    await createShutdown({ ...targets(order), fights }, { exit })('SIGTERM');
+    said.mockRestore();
+    expect(order).toEqual(['settle', 'io', 'save', 'prisma', 'sessionPool']);
+    expect(exit).toHaveBeenCalledTimes(1);
+  });
+
   it('closes nothing twice when a second signal arrives', async () => {
     const t = targets();
     const exit = jest.fn();

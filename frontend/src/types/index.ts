@@ -1680,6 +1680,8 @@ export interface CombatState {
   marks: WeaponMark[];
   /** The areas spells left on the map (Spirit Guardians, Moonbeam, Web…), until they end. */
   zones: SpellZone[];
+  /** The DM's alone: the dead creatures (tokenIds) whose turns were just passed over, which can be given one. */
+  skipped?: string[];
 }
 
 /**

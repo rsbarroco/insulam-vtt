@@ -48,6 +48,7 @@ import {
 import { resolveBackupDir, ensureBackupDir } from '../utils/backupDir';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
 import { endEveryLiveSocket, getSocketInstance } from '../websocket/utils';
+import { fightWritesSettled } from '../websocket/fightStore';
 import { clearAllState as clearAllCombatState } from '../websocket/initiativeState';
 import { forgetSetupComplete } from '../middleware/setup';
 import { backupsInProgress } from '../services/backupsInProgress';
@@ -1369,6 +1370,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // best-effort, since a socket layer that is not up has none to end.
     startReplacingDatabase();
     await endEveryLiveSocket('The instance is being restored from a backup. Sign in again once it has finished.');
+    // A write of a fight already on its way lands before the load; none starts until the restore ends (fightRows.ts).
+    await fightWritesSettled();
     try {
       await execFileAsync('psql', buildRestoreArgs(dbUrl, restorePath), { env: pgConnection(dbUrl).env });
     } catch (execError: unknown) {
@@ -1392,7 +1395,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // restore ends; ending any that got in regardless is a cheap safety net,
     // since such a socket would keep the identity and campaign role it cached
     // from the replaced database. The in-memory combat state belonged to the
-    // old data.
+    // old data; a fight the backup holds is read back as its table returns.
     await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
     clearAllCombatState();
     // The restored database may be one that was never set up.
