@@ -36,6 +36,8 @@ import {
 // Campaign components
 import CampaignInfo from '@/components/campaign/CampaignInfo';
 import CampaignRoster from '@/components/campaign/CampaignRoster';
+import AdventurePanel from '@/components/campaign/adventure/AdventurePanel';
+import SampleAdventureOffer from '@/components/campaign/adventure/SampleAdventureOffer';
 import FirstCharacterOffer from '@/components/campaign/FirstCharacterOffer';
 // Lazy-loaded — MapCanvas is by far the largest component in the app; splitting
 // it into its own chunk keeps the CampaignPage shell fast to load and paints
@@ -57,7 +59,7 @@ import CampaignDocumentsModal from '@/components/documents/CampaignDocumentsModa
 import SessionSidebar from '@/components/campaign/SessionSidebar';
 import SessionToolbar, { type SessionToolKey } from '@/components/campaign/SessionToolbar';
 import ConnectionStatus from '@/components/ConnectionStatus';
-import { CampaignStatus } from '@/types';
+import { CampaignStatus, GameSystem } from '@/types';
 import type { Token } from '@/types';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
@@ -163,6 +165,7 @@ function CampaignPageContent() {
   const [isMapManagerOpen, setIsMapManagerOpen] = useState(false);
   const [isTokenManagerOpen, setIsTokenManagerOpen] = useState(false);
   const [isSpiritLayerOpen, setIsSpiritLayerOpen] = useState(false);
+  const [isAdventurePanelOpen, setIsAdventurePanelOpen] = useState(false);
   const [isAtmospherePanelOpen, setIsAtmospherePanelOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isDocumentsOpen, setIsDocumentsOpen] = useState(false);
@@ -218,6 +221,7 @@ function CampaignPageContent() {
   // for each slide-over stays here.
   const sessionPanelOpeners: Record<SessionToolKey, () => void> = {
     maps: () => setIsMapManagerOpen(true),
+    adventures: () => setIsAdventurePanelOpen(true),
     tokens: () => setIsTokenManagerOpen(true),
     creatures: () => setIsCreatureLibraryOpen(true),
     templates: () => setIsTokenTemplateLibraryOpen(true),
@@ -397,6 +401,7 @@ function CampaignPageContent() {
                   creatures: isCreatureLibraryOpen,
                   templates: isTokenTemplateLibraryOpen,
                   spirit: isSpiritLayerOpen,
+                  adventures: isAdventurePanelOpen,
                   atmosphere: isAtmospherePanelOpen,
                   settings: isSettingsOpen,
                 }}
@@ -511,6 +516,9 @@ function CampaignPageContent() {
       )}
 
       {userRole === 'PLAYER' && <FirstCharacterOffer campaign={campaign} />}
+      {userRole === 'DM' && campaign.gameSystem === GameSystem.DND_5E && (
+        <SampleAdventureOffer campaignId={campaign.id} onAdded={() => setIsAdventurePanelOpen(true)} />
+      )}
 
       {/* Main Content - Three Resizable Panels. Relative, so it clips what is
           absolutely placed inside it too, such as the hidden names of the
@@ -596,6 +604,8 @@ function CampaignPageContent() {
           onClose={() => setIsMapManagerOpen(false)}
         />
       )}
+
+      {userRole === 'DM' && <AdventurePanel isOpen={isAdventurePanelOpen} onClose={() => setIsAdventurePanelOpen(false)} />}
 
       {/* Token Manager slide-over panel (DM only) */}
       {userRole === 'DM' && (

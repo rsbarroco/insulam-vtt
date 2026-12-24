@@ -8,7 +8,7 @@
 // says what came back, or why not.
 // ============================================
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 
 interface ArcaneRecoveryPickerProps {
@@ -28,15 +28,27 @@ export default function ArcaneRecoveryPicker({
   onClose,
 }: ArcaneRecoveryPickerProps) {
   const [counts, setCounts] = useState<Record<number, number>>({});
+  // Where the menu was opened, moved so that all of it is on the screen (a phone's has no room beside).
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ left: anchorX, top: anchorY });
+  useLayoutEffect(() => {
+    const box = boxRef.current?.getBoundingClientRect();
+    if (!box) return;
+    setPlace({
+      left: Math.max(8, Math.min(anchorX, window.innerWidth - box.width - 8)),
+      top: Math.max(8, Math.min(anchorY, window.innerHeight - box.height - 8)),
+    });
+  }, [anchorX, anchorY]);
   const levels = LEVELS.flatMap((level) => Array.from({ length: counts[level] ?? 0 }, () => level));
   const combined = levels.reduce((sum, level) => sum + level, 0);
 
   return (
     <div
+      ref={boxRef}
       role="dialog"
       aria-label="Arcane Recovery"
-      className="fixed z-50 glass-panel p-3 space-y-2 w-64 bg-parchment/95 shadow-lg"
-      style={{ left: anchorX, top: anchorY }}
+      className="fixed z-50 p-3 space-y-2 w-64 rounded-cozy border border-moss-green/30 bg-parchment shadow-xl"
+      style={place}
     >
       <p className="text-sm text-ink">
         Arcane Recovery, or a Land Druid&apos;s Natural Recovery: the expended slots to recover as

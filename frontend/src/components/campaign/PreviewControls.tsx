@@ -17,6 +17,8 @@ interface PreviewControlsProps {
   choices: readonly PreviewOption[];
   memberships: readonly CampaignMembership[];
   tokens: readonly Token[];
+  /** On the tactical view, whose turn bar grows tall: up in the corner where there is room. */
+  clearOfTurnBar?: boolean;
 }
 
 export default function PreviewControls({
@@ -24,9 +26,10 @@ export default function PreviewControls({
   choices,
   memberships,
   tokens,
+  clearOfTurnBar = false,
 }: PreviewControlsProps) {
   return (
-    <div className="absolute bottom-20 right-2 z-30 flex items-center gap-1">
+    <div className={`absolute bottom-20 right-2 z-30 flex ${clearOfTurnBar ? 'min-[1400px]:bottom-auto min-[1400px]:top-2' : ''} items-center gap-1`}>
       {preview.on && (
         <select
           value={preview.selection ? encodePreviewSelection(preview.selection) : ''}

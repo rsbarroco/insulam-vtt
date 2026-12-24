@@ -5,6 +5,7 @@ import {
   grouped,
   matches,
   offered,
+  reachingFirst,
   rememberUse,
   unavailable,
   usesOf,
@@ -216,5 +217,23 @@ describe('what was used', () => {
     expect(usesOf('a')).toEqual({});
     localStorage.setItem('insulam.attackMenu.uses', '{"a": {"Bite": 3}}');
     expect(usesOf('a')).toEqual({});
+  });
+});
+
+describe('reachingFirst', () => {
+  const both = action({
+    name: 'Multiattack',
+    multiattack: [{ count: 2, choices: [sword.index, bow.index] }],
+  });
+  const choices = (distance: number | null) =>
+    reachingFirst([both, sword, bow], distance)[0].multiattack![0].choices;
+
+  it('puts the attack that reaches the target first', () => {
+    expect(choices(70)).toEqual([bow.index, sword.index]);
+  });
+
+  it('keeps the stat block’s order when both reach, or the distance is not known', () => {
+    expect(choices(5)).toEqual([sword.index, bow.index]);
+    expect(choices(null)).toEqual([sword.index, bow.index]);
   });
 });

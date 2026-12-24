@@ -31,6 +31,9 @@ import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import path from 'path';
 import { shortenFileName, MAX_ORIGINAL_NAME_LENGTH } from '../validators/assets';
+import { restoredAdventure } from '../adventures/archive';
+import { ADVENTURE_LIMITS } from '../validators/adventures';
+import { toJson } from '../utils/prisma-json';
 import { ASSET_LIMITS } from '../validators/assetLimits';
 import { cutText } from '../utils/cutText';
 import fs from 'fs';
@@ -841,6 +844,7 @@ export async function importCampaign(
           let mapCount = 0;
           let tokenCount = 0;
           let firstMapId: string | null = null;
+          const mapIds: Array<string | undefined> = [];
           for (let i = 0; i < manifestData.mapCount; i++) {
             const mapEntry = directory.files.find((f) => f.path === `maps/map-${i}.json`);
             if (!mapEntry) {
@@ -870,6 +874,7 @@ export async function importCampaign(
               data: { ...prepared.data, id: mapId, campaignId: newCampaignId, createdAt: new Date(importedAt + assets.length + i) },
             });
             firstMapId ??= mapId;
+            mapIds[i] = mapId;
             mapCount++;
             tokenCount += prepared.tokenCount;
           }
@@ -910,6 +915,23 @@ export async function importCampaign(
           if (stampsEntry) {
             const stamps = prepareStamps(await readJsonEntry(archivePath, stampsEntry, total), report);
             await tx.sceneStamp.createMany({ data: stamps.map((stamp) => ({ ...stamp, campaignId: newCampaignId })) });
+          }
+          // Adventures, their scenes pointed at the maps just made
+          const adventuresEntry = directory.files.find((f) => f.path === 'adventures/adventures.json');
+          if (adventuresEntry) {
+            const adventuresRaw = await readListEntry(archivePath, adventuresEntry, total, 'adventure', 'Adventures', report,
+              { max: ADVENTURE_LIMITS.perCampaign, one: 'adventure', many: 'adventures' });
+            for (const [i, raw] of (Array.isArray(adventuresRaw) ? adventuresRaw : []).entries()) {
+              const adventure = restoredAdventure(raw, mapIds);
+              if ('problem' in adventure) {
+                report.skip('adventure', `Adventure ${i + 1}`, adventure.problem);
+                continue;
+              }
+              const { scenes, characters, ...named } = adventure;
+              await tx.adventure.create({
+                data: { ...named, campaignId: newCampaignId, scenes: toJson(scenes), characters: toJson(characters), createdAt: new Date(importedAt + i) },
+              });
+            }
           }
 
           return { mapCount, tokenCount, creatureCount, tokenTemplateCount };

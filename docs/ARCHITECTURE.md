@@ -433,6 +433,16 @@ erDiagram
         string[] characterIds
     }
 
+    Adventure {
+        string id PK
+        string campaignId FK
+        string name
+        json scenes
+        json characters
+        json party
+        string currentSceneId
+        boolean textShown
+    }
     CampaignFight {
         string campaignId PK
         int version
@@ -632,6 +642,7 @@ erDiagram
     Campaign ||--o{ CampaignMembership : "has"
     User ||--o{ CampaignInvitation : "is invited"
     Campaign ||--o{ CampaignInvitation : "has"
+    Campaign ||--o{ Adventure : "has"
     Campaign ||--o| CampaignFight : "has"
     User ||--o{ PasswordResetToken : "has"
     User ||--o{ Character : "owns"
@@ -673,6 +684,7 @@ erDiagram
 - **A Call of Cthulhu sheet's Keeper's Notes are its campaign DM's alone.** They are the sheet's top-level `notes`, kept inside `Character.data`, so the schema, exports and imports are unchanged. `utils/keeperNotes.ts` holds the rule: every route and event that sends a sheet passes it through `characterForReader`, which leaves the field out for anyone but the DM of the character's campaign; a save by anyone else keeps the stored notes (`sheetKeepingKeeperNotes`); and a character that enters another campaign has them cleared, since they were the last campaign's Keeper's.
 - **`vibeSettings` and `Session.savedState` are JSON columns** — used to persist complex nested state that changes frequently.
 - **`CreatureTemplate` uses two scopes** — SRD creatures have `campaignId = null` (global, read-only) while custom creatures have a campaign FK. The `source` field distinguishes them (`'srd'` vs `'custom'`).
+- **An `Adventure`'s scenes are JSON that only its DM is sent.** Players get what `tableView` (`services/adventures.ts`) builds: the text being read, the current scene's open objectives and the ready characters still free. A scene names its map by id with no foreign key, and `withMapsLocked` covers the maps a change of scene touches.
 - **`DiceMacro` is private to whoever saved it**, on the same terms as `PersonalNote` and enforced the same way. Its `expression` is validated when written by rolling it and discarding the result, so a stored macro is always one the roller accepts — ordered by `createdAt` rather than `updatedAt` because these are buttons, and editing one must not move it.
 - **`PersonalNote` is private to its author** — every query is scoped by both `campaignId` and the signed-in `userId`, and a note belonging to someone else answers 404 rather than 403 so the response cannot confirm that it exists. Nobody reads these but the person who wrote them, the DM included. Removing a member keeps both kinds of row; `GET /api/campaigns/left`, `/left/:campaignId`, `/left/:campaignId/notes` and `/left/:campaignId/notes/:noteId` let the author read their own afterwards, only while they are not a member, and deleting the campaign deletes them. The lists carry titles only. A note's text comes from `/notes/:noteId` one note at a time, or from `/left/:campaignId/notes` for all of a campaign's notes in one answer, which the Download button uses: it is written out ten notes at a time, since a campaign can hold 200 notes of 100,000 characters, and limited to 60 requests an hour per user.
 - **`CreatureFavorite` is a per-campaign, per-user join table** — with a unique constraint on `(campaignId, userId, creatureId)` to prevent duplicate favorites. Cascade deletes ensure cleanup when creatures, users, or campaigns are removed.

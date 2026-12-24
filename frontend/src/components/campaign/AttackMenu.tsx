@@ -32,6 +32,7 @@ import {
 import {
   areaOf,
   offered,
+  reachingFirst,
   rememberUse,
   unavailable,
   usesOf,
@@ -106,7 +107,10 @@ export default function AttackMenu({
   const combat = useGameStore((s) => s.combat);
   const headingRef = useRef<HTMLParagraphElement>(null);
 
-  const actions = offered(listed?.actions ?? [], point !== undefined);
+  const actions = reachingFirst(
+    offered(listed?.actions ?? [], point !== undefined),
+    point ? null : distanceFeet
+  );
   const open = actions.find((action) => action.index === openIndex) ?? null;
 
   const backToList = () => {

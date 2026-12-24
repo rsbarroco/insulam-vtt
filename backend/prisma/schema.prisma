@@ -245,6 +245,7 @@ model Campaign {
   documentLinks      CampaignDocument[]
   fight              CampaignFight?
   sceneStamps        SceneStamp[]
+  adventures         Adventure[]
 
   @@index([ownerId])
   @@index([status])
@@ -261,6 +262,32 @@ model SceneStamp {
   createdAt  DateTime @default(now())
 
   @@index([campaignId, createdAt])
+}
+
+/// An adventure: an ordered set of scenes the DM runs one by one
+/// (services/adventures.ts). A scene is a prepared map of the campaign, with
+/// the monsters already on it, and what the DM reads, ticks off and calls for
+/// there. At most one adventure of a campaign is on the table.
+model Adventure {
+  id             String   @id @default(uuid())
+  campaignId     String
+  campaign       Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  name           String
+  description    String   @default("") @db.Text
+  /// The scenes in order (validators/adventures.ts). DM only.
+  scenes         Json     @default("[]")
+  /// Ready characters the players can take, each with who took it.
+  characters     Json     @default("[]")
+  /// By character id, whether it travels with the party. Without a mark, a player's character does and the DM's does not.
+  party          Json     @default("{}")
+  /// The scene on the table, or null while the adventure is not being played.
+  currentSceneId String?
+  /// Whether the players are shown the current scene's text to read aloud.
+  textShown      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([campaignId])
 }
 
 /// The fight under way in a campaign, so that a restart of the server does not

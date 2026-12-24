@@ -1121,7 +1121,7 @@ export interface CampaignImportPreview {
 
 /** Something a campaign import left out, and why. */
 export interface CampaignImportSkipped {
-  kind: 'map' | 'token' | 'creature' | 'tokenTemplate' | 'asset';
+  kind: 'map' | 'token' | 'creature' | 'tokenTemplate' | 'adventure' | 'asset';
   name: string;
   reason: string;
 }
@@ -1989,6 +1989,10 @@ export interface CombatCheckEvent {
   bonusAction?: true;
   dc?: number;
   mode?: AttackMode;
+  /** In place of a check: a saving throw with this ability, against `dc`. */
+  save?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
+  /** The DM calls for the roll, and the token's player is asked to make it. */
+  ask?: true;
 }
 export type CombatCheckAck =
   | { ok: true; summary: string; total: number; success: boolean | null; reasons: string[]; hidden: boolean }

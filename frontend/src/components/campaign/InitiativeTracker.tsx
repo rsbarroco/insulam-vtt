@@ -559,6 +559,12 @@ export default function InitiativeTracker() {
     socket.emitInitiativeRoll({ tokenId, mapId: onMap, characterName: token ? tokenPublicName(token) : undefined });
   }, [socket, mapOf, tokens]);
 
+  /** Combatants with no roll yet that no other member plays: an encounter's worth of presses, made one. */
+  const mineToRoll = combatState.combatants.filter(({ tokenId, initiative }) => {
+    const player = tokens.find((token) => token.id === tokenId)?.controlledBy;
+    return initiative === null && (!player || player === user?.id);
+  });
+
   const handleStart = useCallback(() => {
     if (!socket) return;
     socket.emitInitiativeStart();
@@ -755,6 +761,18 @@ export default function InitiativeTracker() {
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add Combatant
+                  </button>
+                )}
+
+                {mineToRoll.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => mineToRoll.forEach(({ tokenId }) => handleRollForToken(tokenId))}
+                    title="Those a player controls are left for the player"
+                    className="w-full flex items-center justify-center gap-2 py-1.5 px-3 text-xs font-medium text-brand-ink border border-moss-green/30 rounded-lg hover:bg-moss-green/5 transition-colors"
+                  >
+                    <Dices className="w-3.5 h-3.5" aria-hidden="true" />
+                    Roll initiative for {mineToRoll.length} creatures
                   </button>
                 )}
 

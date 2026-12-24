@@ -80,10 +80,24 @@ const DM_ONLY = [
   'GET /api/campaigns/:campaignId/maps/:id/fog',
   'POST /api/campaigns/:campaignId/maps/:id/fog/operation',
   'PUT /api/campaigns/:campaignId/maps/:id/lighting',
+  'DELETE /api/campaigns/:campaignId/adventures/:id',
+  'DELETE /api/campaigns/:campaignId/adventures/:id/scenes/:sceneId',
+  'GET /api/campaigns/:campaignId/adventures',
+  'GET /api/campaigns/:campaignId/adventures/:id/export',
+  'POST /api/campaigns/:campaignId/adventures',
+  'POST /api/campaigns/:campaignId/adventures/:id/scenes',
+  'POST /api/campaigns/:campaignId/adventures/:id/scenes/:sceneId/fight',
+  'POST /api/campaigns/:campaignId/adventures/:id/scenes/:sceneId/go',
+  'POST /api/campaigns/:campaignId/adventures/import',
+  'POST /api/campaigns/:campaignId/adventures/sample',
+  'PUT /api/campaigns/:campaignId/adventures/:id',
+  'PUT /api/campaigns/:campaignId/adventures/:id/scenes/:sceneId',
 ];
 
 /** Routes any member of the campaign may use, spectators included. */
 const ANY_MEMBER = [
+  'GET /api/campaigns/:campaignId/adventures/table',
+  'POST /api/campaigns/:campaignId/adventures/:id/characters/:index/take',
   'GET /api/campaigns/:campaignId',
   'GET /api/campaigns/:campaignId/characters',
   'GET /api/campaigns/:campaignId/messages',

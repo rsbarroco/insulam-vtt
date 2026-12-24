@@ -84,6 +84,8 @@ const CHAT_ANSWER_TIMEOUT_MS = 10_000;
 const ROLL_ANSWER_TIMEOUT_MS = 10_000;
 /** A roll that may stop to ask a player for a reaction (30 seconds at most) waits that much longer. */
 const REACTION_ROLL_TIMEOUT_MS = 45_000;
+/** A roll the DM calls for waits for the player twice: to make it, and to answer a failure. */
+const CALLED_ROLL_TIMEOUT_MS = 75_000;
 
 /**
  * A listener as the registry holds it, once its payload type has been erased.
@@ -777,7 +779,7 @@ class SocketClient {
 
   /** Have the server roll an ability check for a token, against a DC when one is given. */
   resolveCheck(check: CombatCheckEvent): Promise<CombatCheckAck> {
-    return this.askFor<CombatCheckAck>('combat.check', check, REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');
+    return this.askFor<CombatCheckAck>('combat.check', check, check.ask ? CALLED_ROLL_TIMEOUT_MS : REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');
   }
 
   /** A D&D 5e character rests: `short` spends one Hit Point Die and heals, `long` (the DM's) gives everything back. */

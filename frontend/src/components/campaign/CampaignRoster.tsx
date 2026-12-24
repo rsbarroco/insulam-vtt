@@ -18,7 +18,7 @@ import { downState } from '@/utils/downState';
 import DownBadge from './DownBadge';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
-import { Users, ArrowUpCircle, Crown, Gamepad2, Eye, Edit, X, Minus, Plus, Dices, MapPin, Coffee, BedDouble, PersonStanding } from 'lucide-react';
+import { Users, ArrowUpCircle, Crown, Gamepad2, Eye, Edit, X, Minus, MoreVertical, Plus, Dices, MapPin, Coffee, BedDouble, PersonStanding } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import CharacterSheetViewerModal from '../character/CharacterSheetViewerModal';
@@ -863,6 +863,17 @@ function MemberCard({ member, getRoleIcon, getSystemBadgeColor, getSystemShortNa
               >
                 <PersonStanding className="w-3.5 h-3.5" aria-hidden="true" />
                 Figure
+              </button>
+              {/* The same menu a right click opens: rests, rolls, the token. */}
+              <button
+                type="button"
+                onClick={(e) => onCharacterRightClick(e, character.id, character.userId)}
+                aria-label={`More for ${character.name}`}
+                aria-haspopup="menu"
+                title="Rest, roll and more"
+                className="flex items-center justify-center rounded-sm px-2 py-1 text-brand-ink hover:bg-moss-green/15 transition-colors"
+              >
+                <MoreVertical className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
               </div>
             )}

@@ -58,6 +58,7 @@ vi.mock('@/components/campaign/CampaignInfo', nothing);
 vi.mock('@/components/campaign/FirstCharacterOffer', nothing);
 vi.mock('@/components/campaign/CampaignRoster', () => ({ default: () => <p>the party</p> }));
 vi.mock('@/components/campaign/MapManager', nothing);
+vi.mock('@/components/campaign/FirstCharacterOffer', nothing);
 vi.mock('@/components/campaign/TokenManager', nothing);
 vi.mock('@/components/campaign/SpiritLayerControls', nothing);
 vi.mock('@/components/campaign/AtmospherePanel', nothing);

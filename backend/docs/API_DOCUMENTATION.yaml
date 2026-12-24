@@ -278,6 +278,8 @@ tags:
     description: Chat message history
   - name: Documents
     description: PDF, text and Markdown files uploaded as assets, shared with a campaign by its DM and read inline
+  - name: Adventures
+    description: Scenes the DM runs one by one over prepared maps
   - name: Dice Macros
     description: A player's own saved dice rolls for one campaign, private to whoever saved them
   - name: Rules
@@ -4273,6 +4275,631 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           description: The campaign is not set to D&D 5e
+  /api/campaigns/{campaignId}/adventures:
+    get:
+      tags:
+        - Adventures
+      summary: List the campaign's adventures
+      description: >
+        Every adventure with its scenes, notes and secret objectives, and what
+        stands on each scene's map. DM only.
+      operationId: listAdventures
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: The adventures, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adventures:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdventureView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - Adventures
+      summary: Create an empty adventure
+      description: >
+        DM only. A campaign holds up to 50.
+      operationId: createAdventure
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '201':
+          description: The adventure as its DM sees it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adventure:
+                    $ref: '#/components/schemas/AdventureView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          description: Not something an adventure can be; `message` says why
+  /api/campaigns/{campaignId}/adventures/table:
+    get:
+      tags:
+        - Adventures
+      summary: What the table is shown
+      description: >
+        The text being read aloud, the open objectives of the scene the table is
+        in, and the ready characters nobody has taken. Any member. Nothing else
+        of an adventure is ever sent to a player.
+      operationId: getAdventureTable
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: What is on the players' screens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  table:
+                    $ref: '#/components/schemas/AdventureTable'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/campaigns/{campaignId}/adventures/sample:
+    post:
+      tags:
+        - Adventures
+      summary: Add the sample adventure
+      description: >
+        Adds the adventure that comes with the app, with its four maps and ready
+        characters. DM only, in a D&D 5e campaign.
+      operationId: addSampleAdventure
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '201':
+          description: The adventure as its DM sees it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adventure:
+                    $ref: '#/components/schemas/AdventureView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          description: Not something an adventure can be; `message` says why
+  /api/campaigns/{campaignId}/adventures/import:
+    post:
+      tags:
+        - Adventures
+      summary: Import an adventure from a file
+      description: >
+        Creates the adventure and its maps from a file an export made. The file
+        is checked strictly (an unknown field, a creature the reference document
+        does not have or a square off its map refuses all of it) and may be up
+        to 4 MB. DM only.
+      operationId: importAdventure
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: The adventure as its DM sees it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adventure:
+                    $ref: '#/components/schemas/AdventureView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          description: Not something an adventure can be; `message` says why
+        '413':
+          description: The file is over 4 MB
+        '429':
+          description: Too many uploads
+  /api/campaigns/{campaignId}/adventures/{id}:
+    put:
+      tags:
+        - Adventures
+      summary: Change an adventure
+      description: >
+        Its name, description, the order of its scenes (every scene's id), who
+        travels with the party by character id, whether the current scene's text
+        is shown, or an empty `characters` list to stop offering them. DM only.
+      operationId: updateAdventure
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                order:
+                  type: array
+                  items:
+                    type: string
+                party:
+                  type: object
+                  additionalProperties:
+                    type: boolean
+                    nullable: true
+                textShown:
+                  type: boolean
+                characters:
+                  type: array
+                  maxItems: 0
+                  items: {}
+      responses:
+        '200':
+          description: The adventure as its DM sees it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adventure:
+                    $ref: '#/components/schemas/AdventureView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          description: Not something an adventure can be; `message` says why
+        '404':
+          description: No such adventure, scene or map in this campaign
+        '409':
+          description: The order does not name every scene once; read it again
+    delete:
+      tags:
+        - Adventures
+      summary: Delete an adventure
+      description: >
+        Its maps stay in the campaign. DM only.
+      operationId: deleteAdventure
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such adventure, scene or map in this campaign
+  /api/campaigns/{campaignId}/adventures/{id}/export:
+    get:
+      tags:
+        - Adventures
+      summary: Export an adventure to a file
+      description: >
+        The scenes and their maps with ground, heights, scenery, walls, lights
+        and monsters, as JSON. No player's token, picture, map image or anything
+        that happened in play is in it. DM only.
+      operationId: exportAdventure
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The file
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          description: Not something an adventure can be; `message` says why
+        '404':
+          description: No such adventure, scene or map in this campaign
+  /api/campaigns/{campaignId}/adventures/{id}/scenes:
+    post:
+      tags:
+        - Adventures
+      summary: Add a scene
+      description: >
+        At the end, on one of the campaign's maps, or on a copy of it with
+        `copyMap`. DM only. The answer also carries `sceneId`.
+      operationId: addAdventureScene
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - mapId
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                mapId:
+                  type: string
+                  format: uuid
+                copyMap:
+                  type: boolean
+                readAloud:
+                  type: string
+                  maxLength: 5000
+                notes:
+                  type: string
+                  maxLength: 10000
+                entry:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '#/components/schemas/AdventureSquare'
+                objectives:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '#/components/schemas/AdventureObjective'
+                challenges:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '#/components/schemas/AdventureChallenge'
+      responses:
+        '201':
+          description: The adventure as its DM sees it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adventure:
+                    $ref: '#/components/schemas/AdventureView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          description: Not something an adventure can be; `message` says why
+        '404':
+          description: No such adventure, scene or map in this campaign
+  /api/campaigns/{campaignId}/adventures/{id}/scenes/{sceneId}:
+    put:
+      tags:
+        - Adventures
+      summary: Change a scene
+      description: >
+        Any of its fields; a list sent replaces the one stored. DM only.
+      operationId: updateAdventureScene
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sceneId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                mapId:
+                  type: string
+                  format: uuid
+                copyMap:
+                  type: boolean
+                readAloud:
+                  type: string
+                  maxLength: 5000
+                notes:
+                  type: string
+                  maxLength: 10000
+                entry:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '#/components/schemas/AdventureSquare'
+                objectives:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '#/components/schemas/AdventureObjective'
+                challenges:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '#/components/schemas/AdventureChallenge'
+      responses:
+        '200':
+          description: The adventure as its DM sees it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adventure:
+                    $ref: '#/components/schemas/AdventureView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          description: Not something an adventure can be; `message` says why
+        '404':
+          description: No such adventure, scene or map in this campaign
+    delete:
+      tags:
+        - Adventures
+      summary: Delete a scene
+      description: >
+        Its map stays in the campaign. DM only.
+      operationId: deleteAdventureScene
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sceneId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The adventure as its DM sees it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adventure:
+                    $ref: '#/components/schemas/AdventureView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such adventure, scene or map in this campaign
+  /api/campaigns/{campaignId}/adventures/{id}/scenes/{sceneId}/go:
+    post:
+      tags:
+        - Adventures
+      summary: Bring the table to a scene
+      description: >
+        Shows its map to the table and places the party's tokens on its entry
+        squares, or where they stood when the table last left it. DM only.
+      operationId: goToAdventureScene
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sceneId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                showText:
+                  type: boolean
+                endFight:
+                  type: boolean
+      responses:
+        '200':
+          description: The adventure as its DM sees it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adventure:
+                    $ref: '#/components/schemas/AdventureView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          description: Not something an adventure can be; `message` says why
+        '404':
+          description: No such adventure, scene or map in this campaign
+        '409':
+          description: A fight is under way (`code` is `FIGHT_RUNNING`); send `endFight` to end it
+  /api/campaigns/{campaignId}/adventures/{id}/scenes/{sceneId}/fight:
+    post:
+      tags:
+        - Adventures
+      summary: Start the scene's fight
+      description: >
+        Puts its hostile creatures still standing, hidden ones included, and the
+        party in the initiative tracker. DM only, for the scene the table is in.
+      operationId: startAdventureFight
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sceneId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: How many combatants were added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  added:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          description: Not something an adventure can be; `message` says why
+        '404':
+          description: No such adventure, scene or map in this campaign
+  /api/campaigns/{campaignId}/adventures/{id}/characters/{index}/take:
+    post:
+      tags:
+        - Adventures
+      summary: Take a ready character
+      description: >
+        Builds it under the campaign's rules; it is the caller's from then on. A
+        player or the DM.
+      operationId: takeReadyCharacter
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: index
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '201':
+          description: Its `id` and `name`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  character:
+                    type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such adventure, scene or map in this campaign
+        '409':
+          description: Somebody took it first
   /api/campaigns/{campaignId}/macros:
     get:
       tags:
@@ -13542,6 +14169,96 @@ components:
             a personal one its uploader, or an admin. A PDF is never editable,
             whatever this says.
 
+    AdventureSquare:
+      type: object
+      description: A square of the scene's map, counted from the bottom-left.
+      properties:
+        x:
+          type: integer
+        y:
+          type: integer
+    AdventureObjective:
+      type: object
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+          maxLength: 300
+        secret:
+          type: boolean
+        done:
+          type: boolean
+    AdventureChallenge:
+      type: object
+      description: A check names one `skill` or one `ability`, and a save one `ability`.
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [check, save]
+        skill:
+          type: string
+        ability:
+          type: string
+          enum: [str, dex, con, int, wis, cha]
+        dc:
+          type: integer
+          minimum: 1
+          maximum: 40
+        note:
+          type: string
+    AdventureTable:
+      type: object
+      properties:
+        text:
+          type: string
+          nullable: true
+        objectives:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              text:
+                type: string
+              done:
+                type: boolean
+        characters:
+          type: array
+          items:
+            type: object
+    AdventureView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        currentSceneId:
+          type: string
+          nullable: true
+        textShown:
+          type: boolean
+        scenes:
+          type: array
+          items:
+            type: object
+        party:
+          type: array
+          items:
+            type: object
+        characters:
+          type: array
+          items:
+            type: object
     DiceMacro:
       type: object
       description: >

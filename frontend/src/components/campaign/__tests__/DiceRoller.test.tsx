@@ -116,4 +116,16 @@ describe('DiceRoller for a screen reader', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /^Close$/ }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('does not stop the DM with a dialog for a hidden creature’s roll', async () => {
+    seat.role = 'DM';
+    render(<DiceRoller />);
+    await waitFor(() => expect(seat.onRolled).not.toBeNull());
+    act(() => seat.onRolled!({
+      id: 'r-10', userId: 'watcher', userName: 'Watcher', characterName: 'Ghoul', expression: '1d20', result: 12,
+      breakdown: { expression: '1d20', rolls: [{ type: 'dice', notation: '1d20', count: 1, sides: 20, results: [12], total: 12 }], total: 12, formula: '12 = 12' },
+      purpose: 'Initiative', timestamp: new Date().toISOString(), secret: true,
+    } as never));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

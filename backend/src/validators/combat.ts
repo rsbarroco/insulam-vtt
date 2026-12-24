@@ -132,6 +132,8 @@ const SKILLS = [
 /**
  * `combat.check`: an ability check a token makes. One of a skill, a bare
  * ability, or the Hide action (a Dexterity (Stealth) check against DC 15).
+ * `save` makes it a saving throw the table calls for, with nothing behind it
+ * but the DC: a slippery ledge, a cold room.
  */
 export const CombatCheckSchema = z
   .object({
@@ -145,11 +147,16 @@ export const CombatCheckSchema = z
     /** The Difficulty Class, when the table set one. */
     dc: z.number().int().min(1).max(40).optional(),
     mode: z.enum(['normal', 'advantage', 'disadvantage']).optional(),
+    /** In place of a check: a saving throw with this ability, against `dc`. */
+    save: z.enum(ABILITIES).optional(),
+    /** The DM calls for the roll: the token's player is asked to make it, and the roll waits for them. */
+    ask: z.literal(true).optional(),
   })
   .strict()
-  .refine((check) => [check.skill, check.ability, check.hide].filter((given) => given !== undefined).length === 1, {
+  .refine((check) => [check.skill, check.ability, check.hide, check.save].filter((given) => given !== undefined).length === 1, {
     message: 'A check names one skill, one ability, or the Hide action',
   })
+  .refine((check) => check.save === undefined || check.dc !== undefined, { message: 'A saving throw needs a DC' })
   .refine((check) => !(check.hide && check.dc !== undefined), { message: 'The Hide action has its own DC' });
 
 /** `combat.rest`: a character rests. `short` spends one Hit Point Die, `shortFinish` ends a Short Rest; `long` is the DM's to give. `magicalCunning` is a Warlock's rite that regains Pact Magic slots. A `long` rest may instead name a token with no character (`tokenId`), or every such token on the current map (`allTokens`). */

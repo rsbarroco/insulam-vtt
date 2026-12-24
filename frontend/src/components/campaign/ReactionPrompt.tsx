@@ -47,7 +47,7 @@ export default function ReactionPrompt({ socket }: ReactionPromptProps) {
     return (
       <div
         role="alert"
-        className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 card-cozy p-4 shadow-lg max-w-md w-[calc(100%-2rem)] flex items-center justify-between gap-3"
+        className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-cozy border-2 border-brand bg-parchment p-4 shadow-xl max-w-md w-[calc(100%-2rem)] flex items-center justify-between gap-3"
       >
         <p className="text-sm text-danger-ink">{problem}</p>
         <Button type="button" size="sm" variant="ghost" onClick={() => setProblem(null)}>
@@ -68,7 +68,7 @@ export default function ReactionPrompt({ socket }: ReactionPromptProps) {
     <div
       role="alertdialog"
       aria-label={`Choice for ${prompt.tokenName}`}
-      className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 card-cozy p-4 shadow-lg max-w-md w-[calc(100%-2rem)] space-y-3"
+      className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-cozy border-2 border-brand bg-parchment p-4 shadow-xl max-w-md w-[calc(100%-2rem)] space-y-3"
     >
       <p className="text-sm text-ink">{prompt.text}</p>
       <p className="text-sm text-ink font-semibold">Choose for {prompt.tokenName}:</p>
@@ -79,7 +79,7 @@ export default function ReactionPrompt({ socket }: ReactionPromptProps) {
           </Button>
         ))}
         <Button type="button" size="sm" variant="ghost" onClick={() => void answer(null)}>
-          None
+          {prompt.options[0] === 'Roll' ? 'Not now' : 'None'}
         </Button>
       </div>
       {problem && <p className="text-xs text-danger-ink">{problem}</p>}

@@ -16,14 +16,15 @@ This guide focuses on DM-specific features. For general platform features (chara
 6. [Campaign Export & Import](#campaign-export--import)
 7. [Managing Your Players](#managing-your-players)
 8. [Running a Session](#running-a-session)
-9. [Combat and Initiative](#combat-and-initiative)
-10. [The Tactical View](#the-tactical-view)
-11. [Fog of War](#fog-of-war)
-12. [Walls & Dynamic Lighting](#walls--dynamic-lighting)
-13. [The Spirit Layer](#the-spirit-layer)
-14. [Atmosphere Controls](#atmosphere-controls)
-15. [Session State and Continuity](#session-state-and-continuity)
-16. [Tips and Best Practices](#tips-and-best-practices)
+9. [Adventures](#adventures)
+10. [Combat and Initiative](#combat-and-initiative)
+11. [The Tactical View](#the-tactical-view)
+12. [Fog of War](#fog-of-war)
+13. [Walls & Dynamic Lighting](#walls--dynamic-lighting)
+14. [The Spirit Layer](#the-spirit-layer)
+15. [Atmosphere Controls](#atmosphere-controls)
+16. [Session State and Continuity](#session-state-and-continuity)
+17. [Tips and Best Practices](#tips-and-best-practices)
 
 ---
 
@@ -595,6 +596,7 @@ A large campaign takes as long to export as your connection needs; nothing gives
 - All tokens placed on maps
 - Custom creatures and their stat blocks
 - Token templates
+- Adventures: their scenes, texts, notes, objectives and challenges, on the maps of the archive
 - All associated asset files (map images, token images) that you can open yourself. A picture that has been deleted, or that someone uploaded to their own library and who has since left the campaign, is left out: the map or token that used it arrives without a picture, with everything else intact. Such a map shows "This map has no picture" until you choose one in **Edit Map**; a token without one is drawn as a plain marker until you choose one in **Edit Token**
 - Campaign settings (name, description, game system, vibe settings, spirit layer)
 - With **Include audio assets** ticked, the sound files the atmosphere uses, so each period and the ambient track play again in the imported campaign. Without it, the imported campaign's periods and ambient sound have no track, the import window says which, and you can choose new ones in the Atmosphere panel
@@ -827,6 +829,61 @@ Switching the period as the story moves on, from a bright afternoon to a cold ni
 
 ---
 
+## Adventures
+
+An **adventure** is a row of scenes you run one after the other. A scene is one of your maps with the monsters on it, a text to read aloud, your notes, objectives and challenges. Open them with the **Adventures** button (the bookmarked book) in the header. Only the DM sees it.
+
+### From an empty campaign to playing in five steps
+
+*The Quiet Bell* comes with the VTT: four scenes for four characters of level 3, for one or two evenings, with SRD creatures only.
+
+1. **Create a D&D 5e campaign and open it.** While it has no map, a bar offers **Add the sample adventure**. Press it. (Later, the same button is in the **Adventures** panel.) It brings four maps, their monsters and four ready characters.
+2. **Invite your players.** Each player with no character in the campaign is offered the ready ones and presses **Play** on one, or makes their own. With fewer than four players, press **Take** beside a character left over, under **The party** in the panel, and play it yourself.
+3. **Start the session** (the **Session** tab), so that players can move.
+4. **Go to the first scene.** In **Adventures**, open the scene and read **Your notes**, then press **Go**. The table's map changes, the party stands on its entry squares, and the text to read is on the players' screens.
+5. **Start the fight here**, on the open scene. The hostile creatures and the party are in the **Initiative** tab. Press **Roll initiative for … creatures**, let the players roll theirs, and press **Start Combat**.
+
+When the fight is over, tick the objectives reached, give a rest if the notes suggest one, and press **Go** on the next scene.
+
+Two things to know about this adventure. The third scene, *The Drowned Chapel*, has fog of war with only the yard uncovered: when the party opens a door, switch to the **Top-down view**, open the **Fog of War** panel, press **Reveal** and draw a box over the room (see [Revealing and Hiding](#revealing-and-hiding)). And the ready characters follow your campaign's character rules. With two classes at once (gestalt, which a new campaign has on) a party is stronger than the fights were measured for, so add a creature or two if they win too easily; the fights are within the reference document's budget for four characters of level 3 with one class each.
+
+### Running a scene
+
+- **Go** brings the table to a scene. The party's tokens are placed on the scene's entry squares in the order you marked them; a character whose square is taken, or impassable, stands on the nearest free one, and one with no token yet is given one. Hidden creatures stay hidden. **Show the players the text to read when we go to a scene**, at the top, decides whether the text appears by itself.
+- **Going back** to a scene finds it as you left it: the creatures where they stood, with the hit points they had, the doors, the fog, the ticks, and the party where it was.
+- **During a fight**, **Go** asks first, because leaving ends the fight and empties the tracker. Hit points are kept.
+- **Take off the screens** and **Show the players** hide and show the text. A player can fold it away; the open objectives stay behind a small button.
+- **Objectives** are ticked by you. Players see the ones that are not **Secret**, for the scene on the table only.
+- **Challenges** are checks and saving throws with a DC. Press a name, or **Everyone**: the player's screen asks "The DM asks Hedda for a Wisdom (Perception) check" with **Roll** and **Not now**, and the result comes back beside the challenge and in the dice log. The DC is not shown in the question, but the logged result names it. A character you play yourself rolls at once. If a player does not answer within the time a reaction has, the panel offers to roll for them.
+- **On the map** lists the scene's creatures; an eye crossed out marks a hidden one, and a line through the name one that is down. Show a hidden creature with **Reveal to Players** in its token's menu.
+- **The party** lists the campaign's characters. The ticked ones travel from scene to scene; your own start unticked, except a ready character you take. **Bring the party here** appears when somebody is missing.
+- **Long Rest for the party** gives everyone who travels a Long Rest, outside a fight. A dead character gets none this way. A **Short Rest** has choices, so each player takes it from the menu of their character in the roster (right click, or the button with three dots).
+
+### Preparing your own
+
+Write a name under **Name of a new adventure** and press **Create**, then **Add a scene**. (With an adventure open, the arrow beside its name leads back to the list.)
+
+- **Map**: any map of the campaign. Tick **Use a copy** if you want to keep the original as it is, since playing a scene changes its map.
+- **The monsters are the tokens on that map.** Place them there with the Creature Library and hide the ones that lie in wait, before you play.
+- **Where the party arrives**: press squares on the small map to mark them, in the order the party fills them. With none marked, the party arrives in the middle.
+- Then the text to read aloud, your notes, the objectives and the challenges. Nothing is stored until **Save the scene**.
+
+The arrows on an open scene move it up or down. Deleting a scene or an adventure keeps its maps in the Map Library.
+
+### Sharing an adventure
+
+**Export to a file** saves the adventure as one `.json` file, and **Import from a file** in another campaign brings it back as a new adventure with maps of its own. The file holds the scenes and their maps: size, ground, heights, scenery, walls, doors, lights, fog and the creatures, with their names, figures, notes, stat blocks and whether they are hidden. A creature of the reference document is linked to the one of the same name in the other campaign's library.
+
+It does **not** hold pictures (a map drawn over a picture arrives with its size and walls but without the picture, and a token as a drawn figure or a plain marker), the characters' tokens, or what happened in play: creatures come back at full hit points and no objective is ticked. Their positions and the doors are as they stand when you export, so export before you play.
+
+A file can be up to 4 MB, with at most 30 scenes. It is checked in full before anything is added: a file with an unknown field, a creature outside its map or a number out of range is refused with the reason, and nothing is imported. A campaign can hold 50 adventures. **Export Campaign** carries the adventures too, with their scenes on the campaign's own maps.
+
+### What stays with the table
+
+The server does not decide when an objective is reached, what a failed challenge costs, when a fight is won (press **End Combat**), or how long a rest takes in the story. It does not open the fog by itself when a door opens, and treasure in the notes is yours to hand out.
+
+---
+
 ## Combat and Initiative
 
 ### Starting the Initiative Tracker
@@ -847,6 +904,8 @@ Each combatant shows its token's name, portrait and HP, and follows the token: c
 **Players can roll their own.** Once you've added a player's token, a dice button appears for them too — but only on their own row, and only for a token they control. They can also right-click their token on the map and pick **Roll Initiative** from the **Roll...** menu. Either way it lands in your turn order and the roll shows in the **Dice** panel. They roll once, and only before you click **Start Combat**; a second roll is refused, and once combat has started the option is gone for them, so only you can change their initiative. Removing their token from the order and adding it again lets them roll again.
 
 You keep everything else: only you decide who is in the fight, drag the order around, type a value in by hand, advance the turn, or end combat. You can still roll for any combatant, players included — useful when someone is away from the keyboard as the fight starts. A player who isn't in the tracker yet has nothing to roll: the option doesn't appear until you add them.
+
+When more than one combatant has no roll yet, **Roll initiative for … creatures** under the list rolls for all of them at once, except those another member plays. Rolls of hidden creatures are secret, and stay in your dice log without a window for each.
 
 **What gets rolled follows the game system**, worked out from the combatant's sheet or stat block rather than being a plain d20:
 

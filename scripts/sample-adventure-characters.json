@@ -1,0 +1,798 @@
+[
+ {
+  "about": "Holds the front line in chain mail and hits hard.",
+  "figure": {
+   "kind": "made",
+   "recipe": {
+    "v": 1,
+    "parts": {
+     "build": "short",
+     "head": "human",
+     "ears": "round",
+     "horns": "none",
+     "tusks": "none",
+     "tail": "none",
+     "marks": "none",
+     "face": "bold",
+     "hair": "twinBraids",
+     "beard": "none",
+     "outfit": "tunic",
+     "armour": "chain",
+     "cloak": "none",
+     "headwear": "none",
+     "main": "greatsword",
+     "off": "none"
+    },
+    "colours": {
+     "skin": "#d9a77f",
+     "hair": "#b5542b",
+     "eyes": "#6b4526",
+     "outfit": "#3d6b4a",
+     "under": "#6b4a34",
+     "trim": "#d19a3a",
+     "cloak": "#3d6b4a",
+     "leather": "#7a4e30",
+     "metal": "#aeb7c2",
+     "gem": "#d43f52"
+    }
+   }
+  },
+  "single": {
+   "name": "Hedda Stonewake",
+   "species": "Dwarf",
+   "background": "Soldier",
+   "classes": [
+    "Fighter"
+   ],
+   "level": 3,
+   "abilityScores": {
+    "str": 15,
+    "dex": 12,
+    "con": 14,
+    "int": 8,
+    "wis": 13,
+    "cha": 10
+   },
+   "backgroundIncreases": {
+    "str": 2,
+    "con": 1
+   },
+   "originFeat": "Savage Attacker",
+   "skills": [
+    "perception",
+    "survival"
+   ],
+   "improvements": [],
+   "equipment": {
+    "class": "A",
+    "background": "A"
+   },
+   "featureChoices": {
+    "languages": [
+     "Dwarvish",
+     "Elvish"
+    ],
+    "gamingSet": [
+     "Gaming Set (Dice)"
+    ],
+    "fightingStyleFighter": [
+     "Defense"
+    ]
+   },
+   "masteries": [
+    "Greatsword",
+    "Flail",
+    "Javelin"
+   ],
+   "spells": [],
+   "magicInitiate": []
+  },
+  "gestalt": {
+   "name": "Hedda Stonewake",
+   "species": "Dwarf",
+   "background": "Soldier",
+   "classes": [
+    "Fighter",
+    "Paladin"
+   ],
+   "level": 3,
+   "abilityScores": {
+    "str": 15,
+    "dex": 10,
+    "con": 13,
+    "int": 8,
+    "wis": 12,
+    "cha": 14
+   },
+   "backgroundIncreases": {
+    "str": 2,
+    "con": 1
+   },
+   "originFeat": "Savage Attacker",
+   "skills": [
+    "perception",
+    "survival"
+   ],
+   "improvements": [],
+   "equipment": {
+    "class": "A",
+    "background": "A"
+   },
+   "featureChoices": {
+    "languages": [
+     "Dwarvish",
+     "Elvish"
+    ],
+    "gamingSet": [
+     "Gaming Set (Dice)"
+    ],
+    "fightingStyleFighter": [
+     "Defense"
+    ],
+    "fightingStylePaladin": [
+     "Great Weapon Fighting"
+    ]
+   },
+   "masteries": [
+    "Greatsword",
+    "Flail",
+    "Javelin"
+   ],
+   "spells": [
+    {
+     "class": "Paladin",
+     "cantrips": [],
+     "prepared": [
+      "Cure Wounds",
+      "Bless",
+      "Divine Favor",
+      "Heroism"
+     ]
+    }
+   ],
+   "magicInitiate": []
+  }
+ },
+ {
+  "about": "Slips behind the enemy and strikes where it hurts.",
+  "figure": {
+   "kind": "made",
+   "recipe": {
+    "v": 1,
+    "parts": {
+     "build": "small",
+     "head": "human",
+     "ears": "pointed",
+     "horns": "none",
+     "tusks": "none",
+     "tail": "none",
+     "marks": "none",
+     "face": "cheerful",
+     "hair": "wavy",
+     "beard": "none",
+     "outfit": "tunic",
+     "armour": "leather",
+     "cloak": "cape",
+     "headwear": "hood",
+     "main": "dagger",
+     "off": "shortsword"
+    },
+    "colours": {
+     "skin": "#875334",
+     "hair": "#b08544",
+     "eyes": "#94783a",
+     "outfit": "#5b6470",
+     "under": "#35304a",
+     "trim": "#6a4a94",
+     "cloak": "#8a3f6d",
+     "leather": "#b07a48",
+     "metal": "#aeb7c2",
+     "gem": "#3fa565"
+    }
+   }
+  },
+  "single": {
+   "name": "Pip Underwick",
+   "species": "Halfling",
+   "background": "Criminal",
+   "classes": [
+    "Rogue"
+   ],
+   "level": 3,
+   "abilityScores": {
+    "str": 8,
+    "dex": 15,
+    "con": 14,
+    "int": 12,
+    "wis": 13,
+    "cha": 10
+   },
+   "backgroundIncreases": {
+    "dex": 2,
+    "con": 1
+   },
+   "originFeat": "Alert",
+   "skills": [
+    "acrobatics",
+    "perception",
+    "investigation",
+    "insight"
+   ],
+   "improvements": [],
+   "equipment": {
+    "class": "A",
+    "background": "A"
+   },
+   "featureChoices": {
+    "languages": [
+     "Elvish",
+     "Goblin"
+    ],
+    "rogueExpertise": [
+     "Stealth",
+     "Perception"
+    ],
+    "thievesCant": [
+     "Halfling"
+    ]
+   },
+   "masteries": [
+    "Shortsword",
+    "Shortbow"
+   ],
+   "spells": [],
+   "magicInitiate": []
+  },
+  "gestalt": {
+   "name": "Pip Underwick",
+   "species": "Halfling",
+   "background": "Criminal",
+   "classes": [
+    "Rogue",
+    "Ranger"
+   ],
+   "level": 3,
+   "abilityScores": {
+    "str": 8,
+    "dex": 15,
+    "con": 13,
+    "int": 10,
+    "wis": 14,
+    "cha": 12
+   },
+   "backgroundIncreases": {
+    "dex": 2,
+    "con": 1
+   },
+   "originFeat": "Alert",
+   "skills": [
+    "acrobatics",
+    "perception",
+    "investigation",
+    "insight"
+   ],
+   "improvements": [],
+   "equipment": {
+    "class": "A",
+    "background": "A"
+   },
+   "featureChoices": {
+    "languages": [
+     "Elvish",
+     "Goblin"
+    ],
+    "fightingStyleRanger": [
+     "Archery"
+    ],
+    "deftExplorerExpertise": [
+     "Stealth"
+    ],
+    "deftExplorerLanguages": [
+     "Halfling",
+     "Common Sign Language"
+    ],
+    "huntersPrey": [
+     "Colossus Slayer"
+    ],
+    "rogueExpertise": [
+     "Perception",
+     "Sleight of Hand"
+    ],
+    "thievesCant": [
+     "Draconic"
+    ]
+   },
+   "masteries": [
+    "Shortsword",
+    "Shortbow"
+   ],
+   "spells": [
+    {
+     "class": "Ranger",
+     "cantrips": [],
+     "prepared": [
+      "Cure Wounds",
+      "Ensnaring Strike",
+      "Goodberry",
+      "Longstrider"
+     ]
+    }
+   ],
+   "magicInitiate": []
+  }
+ },
+ {
+  "about": "Heals her friends and turns the dead away.",
+  "figure": {
+   "kind": "made",
+   "recipe": {
+    "v": 1,
+    "parts": {
+     "build": "average",
+     "head": "human",
+     "ears": "round",
+     "horns": "none",
+     "tusks": "none",
+     "tail": "none",
+     "marks": "none",
+     "face": "stern",
+     "hair": "bun",
+     "beard": "none",
+     "outfit": "tunic",
+     "armour": "chain",
+     "cloak": "none",
+     "headwear": "none",
+     "main": "mace",
+     "off": "round"
+    },
+    "colours": {
+     "skin": "#875334",
+     "hair": "#2b2430",
+     "eyes": "#7b8b98",
+     "outfit": "#eadfc6",
+     "under": "#5b93bd",
+     "trim": "#d19a3a",
+     "cloak": "#3a5a9c",
+     "leather": "#7a4e30",
+     "metal": "#aeb7c2",
+     "gem": "#eec247"
+    }
+   }
+  },
+  "single": {
+   "name": "Ione Vale",
+   "species": "Human",
+   "background": "Acolyte",
+   "classes": [
+    "Cleric"
+   ],
+   "level": 3,
+   "abilityScores": {
+    "str": 13,
+    "dex": 12,
+    "con": 14,
+    "int": 8,
+    "wis": 15,
+    "cha": 10
+   },
+   "backgroundIncreases": {
+    "wis": 2,
+    "cha": 1
+   },
+   "originFeat": "Magic Initiate (Cleric)",
+   "skills": [
+    "medicine",
+    "persuasion"
+   ],
+   "improvements": [],
+   "equipment": {
+    "class": "A",
+    "background": "A"
+   },
+   "featureChoices": {
+    "languages": [
+     "Elvish",
+     "Dwarvish"
+    ],
+    "humanSize": [
+     "Medium"
+    ],
+    "skillful": [
+     "Perception"
+    ],
+    "versatile": [
+     "Alert"
+    ],
+    "divineOrder": [
+     "Protector"
+    ]
+   },
+   "masteries": [],
+   "spells": [
+    {
+     "class": "Cleric",
+     "cantrips": [
+      "Light",
+      "Spare the Dying",
+      "Thaumaturgy"
+     ],
+     "prepared": [
+      "Healing Word",
+      "Guiding Bolt",
+      "Shield of Faith",
+      "Spiritual Weapon",
+      "Hold Person",
+      "Prayer of Healing"
+     ]
+    }
+   ],
+   "magicInitiate": [
+    {
+     "list": "Cleric",
+     "ability": "wis",
+     "cantrips": [
+      "Guidance",
+      "Sacred Flame"
+     ],
+     "spell": "Sanctuary"
+    }
+   ]
+  },
+  "gestalt": {
+   "name": "Ione Vale",
+   "species": "Human",
+   "background": "Acolyte",
+   "classes": [
+    "Cleric",
+    "Bard"
+   ],
+   "level": 3,
+   "abilityScores": {
+    "str": 10,
+    "dex": 13,
+    "con": 12,
+    "int": 8,
+    "wis": 15,
+    "cha": 14
+   },
+   "backgroundIncreases": {
+    "wis": 2,
+    "cha": 1
+   },
+   "originFeat": "Magic Initiate (Cleric)",
+   "skills": [
+    "medicine",
+    "persuasion"
+   ],
+   "improvements": [],
+   "equipment": {
+    "class": "A",
+    "background": "A"
+   },
+   "featureChoices": {
+    "languages": [
+     "Elvish",
+     "Dwarvish"
+    ],
+    "humanSize": [
+     "Medium"
+    ],
+    "skillful": [
+     "Perception"
+    ],
+    "versatile": [
+     "Alert"
+    ],
+    "bardInstruments": [
+     "Lute",
+     "Flute",
+     "Drum"
+    ],
+    "bardExpertise": [
+     "Perception",
+     "Insight"
+    ],
+    "bonusProficiencies": [
+     "History",
+     "Performance",
+     "Acrobatics"
+    ],
+    "divineOrder": [
+     "Protector"
+    ]
+   },
+   "masteries": [],
+   "spells": [
+    {
+     "class": "Cleric",
+     "cantrips": [
+      "Light",
+      "Spare the Dying",
+      "Thaumaturgy"
+     ],
+     "prepared": [
+      "Healing Word",
+      "Guiding Bolt",
+      "Shield of Faith",
+      "Spiritual Weapon",
+      "Hold Person",
+      "Prayer of Healing"
+     ]
+    },
+    {
+     "class": "Bard",
+     "cantrips": [
+      "Vicious Mockery",
+      "Dancing Lights"
+     ],
+     "prepared": [
+      "Dissonant Whispers",
+      "Faerie Fire",
+      "Heroism",
+      "Thunderwave",
+      "Invisibility",
+      "Shatter"
+     ]
+    }
+   ],
+   "magicInitiate": [
+    {
+     "list": "Cleric",
+     "ability": "wis",
+     "cantrips": [
+      "Guidance",
+      "Sacred Flame"
+     ],
+     "spell": "Sanctuary"
+    }
+   ]
+  }
+ },
+ {
+  "about": "Burns, blinds and puts to sleep from a safe distance.",
+  "figure": {
+   "kind": "made",
+   "recipe": {
+    "v": 1,
+    "parts": {
+     "build": "slim",
+     "head": "human",
+     "ears": "long",
+     "horns": "none",
+     "tusks": "none",
+     "tail": "none",
+     "marks": "none",
+     "face": "gentle",
+     "hair": "wavy",
+     "beard": "none",
+     "outfit": "robe",
+     "armour": "none",
+     "cloak": "none",
+     "headwear": "none",
+     "main": "staff",
+     "off": "book"
+    },
+    "colours": {
+     "skin": "#f8dcc8",
+     "hair": "#2b2430",
+     "eyes": "#c5d4de",
+     "outfit": "#3a5a9c",
+     "under": "#eadfc6",
+     "trim": "#d19a3a",
+     "cloak": "#35304a",
+     "leather": "#94602f",
+     "metal": "#aeb7c2",
+     "gem": "#3fb0c9"
+    }
+   }
+  },
+  "single": {
+   "name": "Quill Ashmere",
+   "species": "Elf",
+   "background": "Sage",
+   "classes": [
+    "Wizard"
+   ],
+   "level": 3,
+   "abilityScores": {
+    "str": 8,
+    "dex": 14,
+    "con": 13,
+    "int": 15,
+    "wis": 12,
+    "cha": 10
+   },
+   "backgroundIncreases": {
+    "int": 2,
+    "con": 1
+   },
+   "originFeat": "Magic Initiate (Wizard)",
+   "skills": [
+    "investigation",
+    "insight"
+   ],
+   "improvements": [],
+   "equipment": {
+    "class": "A",
+    "background": "A"
+   },
+   "featureChoices": {
+    "languages": [
+     "Elvish",
+     "Draconic"
+    ],
+    "elvenLineage": [
+     "High Elf"
+    ],
+    "keenSenses": [
+     "Perception"
+    ],
+    "scholar": [
+     "Arcana"
+    ],
+    "evocationSavant": [
+     "Magic Missile",
+     "Burning Hands"
+    ]
+   },
+   "masteries": [],
+   "spells": [
+    {
+     "class": "Wizard",
+     "cantrips": [
+      "Fire Bolt",
+      "Ray of Frost",
+      "Mage Hand"
+     ],
+     "prepared": [
+      "Magic Missile",
+      "Shield",
+      "Sleep",
+      "Burning Hands",
+      "Misty Step",
+      "Web"
+     ],
+     "spellbook": [
+      "Shield",
+      "Sleep",
+      "Detect Magic",
+      "Thunderwave",
+      "Feather Fall",
+      "Find Familiar",
+      "Identify",
+      "Fog Cloud",
+      "Misty Step",
+      "Web"
+     ]
+    }
+   ],
+   "magicInitiate": [
+    {
+     "list": "Wizard",
+     "ability": "int",
+     "cantrips": [
+      "Light",
+      "Minor Illusion"
+     ],
+     "spell": "Mage Armor"
+    }
+   ],
+   "speciesSpellAbility": "int"
+  },
+  "gestalt": {
+   "name": "Quill Ashmere",
+   "species": "Elf",
+   "background": "Sage",
+   "classes": [
+    "Wizard",
+    "Sorcerer"
+   ],
+   "level": 3,
+   "abilityScores": {
+    "str": 8,
+    "dex": 13,
+    "con": 12,
+    "int": 15,
+    "wis": 10,
+    "cha": 14
+   },
+   "backgroundIncreases": {
+    "int": 2,
+    "con": 1
+   },
+   "originFeat": "Magic Initiate (Wizard)",
+   "skills": [
+    "investigation",
+    "insight"
+   ],
+   "improvements": [],
+   "equipment": {
+    "class": "A",
+    "background": "A"
+   },
+   "featureChoices": {
+    "languages": [
+     "Elvish",
+     "Draconic"
+    ],
+    "elvenLineage": [
+     "High Elf"
+    ],
+    "keenSenses": [
+     "Perception"
+    ],
+    "metamagic": [
+     "Quickened Spell",
+     "Empowered Spell"
+    ],
+    "scholar": [
+     "Arcana"
+    ],
+    "evocationSavant": [
+     "Magic Missile",
+     "Burning Hands"
+    ]
+   },
+   "masteries": [],
+   "spells": [
+    {
+     "class": "Wizard",
+     "cantrips": [
+      "Fire Bolt",
+      "Ray of Frost",
+      "Mage Hand"
+     ],
+     "prepared": [
+      "Magic Missile",
+      "Shield",
+      "Sleep",
+      "Burning Hands",
+      "Misty Step",
+      "Web"
+     ],
+     "spellbook": [
+      "Shield",
+      "Sleep",
+      "Detect Magic",
+      "Thunderwave",
+      "Feather Fall",
+      "Find Familiar",
+      "Identify",
+      "Fog Cloud",
+      "Misty Step",
+      "Web"
+     ]
+    },
+    {
+     "class": "Sorcerer",
+     "cantrips": [
+      "Shocking Grasp",
+      "Message",
+      "Sorcerous Burst",
+      "Acid Splash"
+     ],
+     "prepared": [
+      "Ice Knife",
+      "Burning Hands",
+      "False Life",
+      "Scorching Ray",
+      "Blur",
+      "Invisibility"
+     ]
+    }
+   ],
+   "magicInitiate": [
+    {
+     "list": "Wizard",
+     "ability": "int",
+     "cantrips": [
+      "Light",
+      "Minor Illusion"
+     ],
+     "spell": "Mage Armor"
+    }
+   ],
+   "speciesSpellAbility": "int"
+  }
+ }
+]

@@ -16,15 +16,16 @@ The backend also ships a full **OpenAPI 3.0 specification** at `backend/docs/API
 6. [Campaign Export & Import Endpoints](#campaign-export--import-endpoints)
 7. [Character Endpoints](#character-endpoints)
 8. [Map & Token Endpoints](#map--token-endpoints)
-9. [Creature Endpoints](#creature-endpoints)
-10. [Asset Endpoints](#asset-endpoints)
-11. [Invitation Endpoints](#invitation-endpoints)
-12. [User & Admin Endpoints](#user--admin-endpoints)
-13. [Config Endpoint](#config-endpoint)
-14. [Setup Endpoints](#setup-endpoints)
-15. [WebSocket Events](#websocket-events)
-16. [Error Responses](#error-responses)
-17. [Rate Limits](#rate-limits)
+9. [Adventure Endpoints](#adventure-endpoints)
+10. [Creature Endpoints](#creature-endpoints)
+11. [Asset Endpoints](#asset-endpoints)
+12. [Invitation Endpoints](#invitation-endpoints)
+13. [User & Admin Endpoints](#user--admin-endpoints)
+14. [Config Endpoint](#config-endpoint)
+15. [Setup Endpoints](#setup-endpoints)
+16. [WebSocket Events](#websocket-events)
+17. [Error Responses](#error-responses)
+18. [Rate Limits](#rate-limits)
 
 ---
 
@@ -855,6 +856,46 @@ Create a new map (DM only).
 `width` and `height` are in grid squares, each a whole number from 1 to 500; anything else answers `400`. `name` may be at most 200 characters once trimmed, or the request answers `400`. `gridSize` (pixels per square, 10 to 500) and `feetPerSquare` (1 to 100) are optional, and a value outside those ranges is replaced with the default (50 and 5). `PUT /api/campaigns/:id/maps/:mapId` applies the same limits but answers `400` instead of using a default; a name or size equal to the one already stored is accepted as it is.
 
 `imageUrl` and the optional `spiritLayerUrl` may not name an asset of another kind: one that is not a map picture (type `MAP`), whatever folder an address gives, answers `400` with `The map image must be a map picture from the asset library.` or `The spirit layer image must be a map picture from the asset library.` An address naming no existing asset is stored as sent. An asset the caller may not read answers `403` first. `PUT /api/campaigns/:id/maps/:mapId` checks a new picture or spirit layer the same way, and accepts the address already stored, sent back unchanged.
+
+---
+
+## Adventure Endpoints
+
+An adventure is an ordered list of scenes over the campaign's own maps. Every endpoint below is for the DM (anyone else is answered `403`), except `GET /adventures/table` and taking a ready character. The full schemas are in the OpenAPI file, `backend/docs/API_DOCUMENTATION.yaml`.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/campaigns/:campaignId/adventures` | `{ adventures }`: each with its `scenes`, `party`, `currentSceneId`, `textShown` and the ready `characters` |
+| `GET /api/campaigns/:campaignId/adventures/table` | Any member: `{ table: { text, objectives, characters } }`, what the table is shown |
+| `POST /api/campaigns/:campaignId/adventures` | `{ name, description? }` |
+| `POST /api/campaigns/:campaignId/adventures/sample` | Adds the sample adventure with its maps. D&D 5e campaigns only |
+| `POST /api/campaigns/:campaignId/adventures/import` | Multipart, one file in the field `file` |
+| `GET /api/campaigns/:campaignId/adventures/:id/export` | The adventure as a JSON file |
+| `PUT /api/campaigns/:campaignId/adventures/:id` | Any of `name`, `description`, `order` (every scene id, once), `party` (`{ [characterId]: boolean }`), `textShown`, `characters: []` (stop offering the ready ones) |
+| `DELETE /api/campaigns/:campaignId/adventures/:id` | The maps stay |
+| `POST /api/campaigns/:campaignId/adventures/:id/scenes` | `{ name, mapId, copyMap?, readAloud?, notes?, entry?, objectives?, challenges? }` |
+| `PUT`, `DELETE /api/campaigns/:campaignId/adventures/:id/scenes/:sceneId` | The same fields, each optional; the map stays when a scene is deleted |
+| `POST /api/campaigns/:campaignId/adventures/:id/scenes/:sceneId/go` | Brings the table to the scene |
+| `POST /api/campaigns/:campaignId/adventures/:id/scenes/:sceneId/fight` | Puts the scene's hostile creatures and the party in the tracker: `{ added }` |
+| `POST /api/campaigns/:campaignId/adventures/:id/characters/:index/take` | A player or the DM: builds the ready character as the caller's own, `201` with `{ character: { id, name } }` |
+
+A change answers `{ adventure }` as it then stands.
+
+**What players are sent.** `GET /adventures/table` and the `adventure.table` event carry the text being shown (or `null`), the objectives of the scene on the table that are not secret, and the ready characters still free. Notes, secret objectives, challenges, the names of scenes and adventures and the scenes to come are sent to nobody but the DM, and the monsters of a scene reach players only as tokens of the map on the table, by the rules every token follows.
+
+**A scene.** `entry` is a list of up to 20 squares `{ x, y }` counted from the map's bottom-left. An objective is `{ id?, text, secret, done }`. A challenge is `{ id?, name, kind: "check" | "save", skill? or ability?, dc, note }`; a save names an ability, a check one of the two. The scene's monsters are not in it: they are the tokens on its map, listed as `monsters` in the answer.
+
+### `POST /api/campaigns/:campaignId/adventures/:id/scenes/:sceneId/go`
+
+```json
+{ "showText": true, "endFight": false }
+```
+
+Makes the scene's map the current one and moves the token of every character that travels to it: to where it stood when the scene was last left, if that is free, and otherwise to the next free entry square. While creatures are in the initiative tracker and `endFight` is not `true`, it answers `409` with the code `FIGHT_RUNNING` and changes nothing.
+
+### The adventure file
+
+JSON with `format`, `version`, `name`, `description`, `maps`, `scenes` (each naming its map by its place in `maps`) and `characters` (the builder's choices of ready characters, which only the sample has). At most 4 MB, 600,000 values, 16 levels deep, 30 scenes and 8 characters. An unknown field, a value out of range or a scene without its map answers `400` with the reason, and nothing is added. A file over 4 MB answers `File Too Large`. Uploads share the limit of asset uploads.
 
 ---
 

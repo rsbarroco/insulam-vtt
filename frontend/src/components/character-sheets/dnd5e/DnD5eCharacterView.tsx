@@ -178,7 +178,8 @@ export const DnD5eCharacterView: React.FC<DnD5eCharacterViewProps> = ({ characte
           </button>
         )}
 
-      <div className="flex items-start justify-between pr-24">
+      {/* On a phone the Edit button has a line of its own, above. */}
+      <div className={`flex items-start justify-between gap-3 max-sm:flex-col sm:pr-24 ${onEdit ? 'max-sm:pt-8' : ''}`}>
         <div className="flex items-start space-x-4">
           {/* Token Image */}
           <div className="shrink-0">
@@ -198,7 +199,7 @@ export const DnD5eCharacterView: React.FC<DnD5eCharacterViewProps> = ({ characte
           {/* Character Info */}
           <div>
             <h2 className="text-3xl font-bold mb-1">{data.characterName || 'Unnamed Character'}</h2>
-            <div className={`flex items-center space-x-4 ${ink.soft}`}>
+            <div className={`flex flex-wrap items-center gap-x-4 ${ink.soft}`}>
               <span>
                 Level {data.level} {data.race} {data.class}
               </span>
@@ -210,7 +211,7 @@ export const DnD5eCharacterView: React.FC<DnD5eCharacterViewProps> = ({ characte
         </div>
 
         {data.experiencePoints !== undefined && (
-          <div className="text-right">
+          <div className="sm:text-right">
             <div className={`text-xs ${ink.soft}`}>Experience</div>
             <div className="text-xl font-bold">{data.experiencePoints.toLocaleString()}</div>
           </div>
@@ -222,7 +223,7 @@ export const DnD5eCharacterView: React.FC<DnD5eCharacterViewProps> = ({ characte
 
   // Render tabs
   const renderTabs = () => (
-    <div className="flex space-x-1 border-b-2 border-ink/10 bg-ink/5 px-4">
+    <div className="flex space-x-1 border-b-2 border-ink/10 bg-ink/5 px-4 max-sm:overflow-x-auto max-sm:px-1">
       {TABS.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeTab === tab.id;
@@ -231,7 +232,7 @@ export const DnD5eCharacterView: React.FC<DnD5eCharacterViewProps> = ({ characte
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={`
-              flex items-center space-x-2 px-4 py-3 font-medium transition-colors
+              flex shrink-0 items-center space-x-2 px-4 py-3 font-medium transition-colors
               ${isActive
                 ? 'text-ink border-b-2 -mb-0.5 bg-paper'
                 : 'text-ink-secondary hover:text-ink hover:bg-ink/10'
