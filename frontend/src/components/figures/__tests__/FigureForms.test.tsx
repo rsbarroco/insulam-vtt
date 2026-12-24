@@ -174,3 +174,16 @@ it('goes back to the drawing by name, and says so when that is refused', async (
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   expect(api.updateToken).toHaveBeenLastCalledWith('c1', 'm1', 'goblin', { figure: null });
 });
+
+it('says when a creature is drawn for the DM alone, by the type in its stat block', () => {
+  edit({
+    ...goblin,
+    name: 'Ash Warden',
+    statBlock: {
+      system: 'dnd5e',
+      creatureType: 'Medium Fey (Goblinoid)',
+      abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    } as unknown as Token['statBlock'],
+  });
+  expect(screen.getByText(/Players see a round marker until you give it a figure/)).toBeInTheDocument();
+});

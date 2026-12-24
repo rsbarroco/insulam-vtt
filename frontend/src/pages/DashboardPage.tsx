@@ -110,7 +110,7 @@ export default function DashboardPage() {
                 aria-busy={loading}
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span className="hidden sm:inline">Refresh</span>
+                <span className="sr-only sm:not-sr-only">Refresh</span>
               </Button>
 
               {user?.platformRole === PlatformRole.ADMIN && (
@@ -120,7 +120,7 @@ export default function DashboardPage() {
                   aria-label="Go to Admin Panel"
                 >
                   <Shield className="w-4 h-4 text-brand-ink" aria-hidden="true" />
-                  <span className="hidden sm:inline">Admin</span>
+                  <span className="sr-only sm:not-sr-only">Admin</span>
                 </Button>
               )}
 
@@ -130,7 +130,7 @@ export default function DashboardPage() {
                 aria-label={`Log out of ${BRAND.name}`}
               >
                 <LogOut className="w-4 h-4" aria-hidden="true" />
-                <span className="hidden sm:inline">Logout</span>
+                <span className="sr-only sm:not-sr-only">Logout</span>
               </Button>
 
               {/* Profile Avatar Button */}
@@ -179,7 +179,7 @@ export default function DashboardPage() {
                   onClick={() => navigate('/characters')}
                   className="flex items-center gap-2"
                 >
-                  <span className="hidden sm:inline">Manage</span>
+                  <span className="sr-only sm:not-sr-only">Manage</span>
                   <ArrowRight className="w-4 h-4" />
                 </Button>
               </div>
@@ -277,7 +277,7 @@ export default function DashboardPage() {
                   onClick={() => navigate('/assets')}
                   className="flex items-center gap-2"
                 >
-                  <span className="hidden sm:inline">View Library</span>
+                  <span className="sr-only sm:not-sr-only">View Library</span>
                   <ArrowRight className="w-4 h-4" />
                 </Button>
               </div>
@@ -319,7 +319,7 @@ export default function DashboardPage() {
                   onClick={() => navigate('/documents')}
                   className="flex items-center gap-2"
                 >
-                  <span className="hidden sm:inline">View Documents</span>
+                  <span className="sr-only sm:not-sr-only">View Documents</span>
                   <ArrowRight className="w-4 h-4" />
                 </Button>
               </div>
@@ -359,7 +359,7 @@ export default function DashboardPage() {
                   onClick={() => navigate('/character-templates')}
                   className="flex items-center gap-2"
                 >
-                  <span className="hidden sm:inline">Browse</span>
+                  <span className="sr-only sm:not-sr-only">Browse</span>
                   <ArrowRight className="w-4 h-4" />
                 </Button>
               </div>
@@ -440,7 +440,7 @@ export default function DashboardPage() {
                   variant="secondary" className="flex items-center gap-2"
                 >
                   <Upload className="w-4 h-4" />
-                  <span className="hidden sm:inline">Import</span>
+                  <span className="sr-only sm:not-sr-only">Import</span>
                 </Button>
                 <Button
                   onClick={() => setShowCreateModal(true)}

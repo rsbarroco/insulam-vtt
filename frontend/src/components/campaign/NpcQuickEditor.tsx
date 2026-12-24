@@ -766,6 +766,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           <FigureField
             value={current.figure}
             standIn={standInFor({ ...current, figure: null }, true)}
+            standInForDmOnly={!standInFor({ ...current, figure: null }, false)}
             name={current.name}
             campaignId={campaignId}
             note={

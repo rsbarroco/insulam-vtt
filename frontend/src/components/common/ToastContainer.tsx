@@ -34,12 +34,14 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
       animate={{ opacity: 1, x: 0, scale: 1 }}
       exit={cardExit}
       transition={{ duration: 0.2 }}
+      // Solid under the tint: over a dark scene the message could not be read.
+      className="rounded-lg bg-surface-light shadow-lg"
     >
       <div
         role="alert"
         aria-live="assertive"
         aria-atomic="true"
-        className={`glass-panel border-2 ${styles} shadow-lg rounded-lg p-4 flex items-start gap-3 min-w-[280px] max-w-sm max-sm:max-w-none`}
+        className={`border-2 ${styles} rounded-lg p-4 flex items-start gap-3 min-w-[280px] max-w-sm max-sm:max-w-none`}
       >
         <div className="shrink-0 mt-0.5" aria-hidden="true">
           {icon}

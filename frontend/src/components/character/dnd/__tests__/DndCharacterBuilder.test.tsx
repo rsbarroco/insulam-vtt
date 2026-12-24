@@ -180,3 +180,21 @@ it('says what is still to choose as the form is filled in, the equipment among i
   expect(equipment).not.toHaveTextContent('Still to choose');
   expect(left).not.toContain("the Fighter's starting equipment");
 });
+
+it('takes a level and a score typed a digit at a time, and puts one out of range right on leaving the box', async () => {
+  api.getDndRules.mockResolvedValue(catalogue());
+  render(<Harness />);
+  await screen.findByLabelText('Species');
+  const strength = screen.getByLabelText(/^Strength/, { selector: 'input[type=number]' });
+  await userEvent.clear(strength);
+  await userEvent.type(strength, '14');
+  expect(latest.scores.str).toBe(14);
+  const level = screen.getByLabelText('Level');
+  await userEvent.clear(level);
+  await userEvent.type(level, '5');
+  expect(latest.level).toBe(5);
+  await userEvent.clear(level);
+  await userEvent.type(level, '25');
+  await userEvent.tab();
+  expect(latest.level).toBe(20);
+});

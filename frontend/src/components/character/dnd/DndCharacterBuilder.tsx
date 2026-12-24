@@ -22,6 +22,7 @@ import type {
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import Button from '@/components/ui/Button';
+import NumberField from '@/components/ui/NumberField';
 import {
   ABILITIES,
   ABILITY_LABELS,
@@ -444,16 +445,15 @@ export default function DndCharacterBuilder({
           <label htmlFor="dnd-level" className={LABEL}>
             Level
           </label>
-          <input
+          <NumberField
             id="dnd-level"
-            type="number"
             min={1}
             max={20}
             value={state.level}
             disabled={disabled}
-            onChange={(event) =>
-              set({ level: Math.max(1, Math.min(20, Math.floor(Number(event.target.value)) || 1)) })
-            }
+            onChange={(level) => {
+              if (level >= 1 && level <= 20) set({ level });
+            }}
             className={FIELD}
           />
         </div>
@@ -480,23 +480,15 @@ export default function DndCharacterBuilder({
               className="text-xs text-ink-muted"
             >
               {ABILITY_LABELS[ability]}
-              <input
+              <NumberField
                 id={`dnd-score-${ability}`}
-                type="number"
                 min={3}
                 max={18}
                 value={state.scores[ability]}
-                onChange={(event) =>
-                  set({
-                    scores: {
-                      ...state.scores,
-                      [ability]: Math.max(
-                        3,
-                        Math.min(18, Math.floor(Number(event.target.value)) || 3)
-                      ),
-                    },
-                  })
-                }
+                onChange={(score) => {
+                  if (score >= 3 && score <= 18)
+                    set({ scores: { ...state.scores, [ability]: score } });
+                }}
                 className="input-cozy w-full text-sm py-1 text-ink"
               />
               <span

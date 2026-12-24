@@ -46,3 +46,12 @@ it('takes the first message away after its own time, while a later one stays', (
   expect(screen.queryByText('Saved the map')).toBeNull();
   expect(screen.getByText('Token placed')).toBeTruthy();
 });
+
+it('puts a message on a solid ground, to be read over a dark map', () => {
+  render(<ToastProvider><Trigger /><ToastContainer /></ToastProvider>);
+  act(() => show('Tobin uses Rage', 'success', 5000));
+
+  const card = screen.getByRole('alert');
+  expect(card.className).not.toContain('glass-panel');
+  expect(card.parentElement?.className).toContain('bg-surface-light');
+});

@@ -18,6 +18,8 @@ interface FigureFieldProps {
   campaignId: string;
   /** What the tactical view draws while no figure is chosen, if anything. */
   standIn?: Figure | null;
+  /** The stand-in comes from the stat block, which players are not sent. */
+  standInForDmOnly?: boolean;
   /** Said in the dialog. */
   note?: string;
   onSave(figure: Figure | null): Promise<void> | void;
@@ -43,6 +45,7 @@ export default function FigureField({
   name,
   campaignId,
   standIn,
+  standInForDmOnly,
   note,
   onSave,
   className,
@@ -68,9 +71,11 @@ export default function FigureField({
         <p className="text-ink-secondary">
           {chosen
             ? 'Stands upright in the tactical view.'
-            : suggested
-              ? 'Drawn in the tactical view as what it is called, until you choose.'
-              : 'A round marker in the tactical view.'}
+            : suggested && standInForDmOnly
+              ? 'You see it by the type in its stat block. Players see a round marker until you give it a figure.'
+              : suggested
+                ? 'Drawn in the tactical view as what it is called, until you choose.'
+                : 'A round marker in the tactical view.'}
         </p>
         <button
           type="button"
@@ -85,7 +90,11 @@ export default function FigureField({
             onClick={() => void switchMarker()}
             className="ml-2 mt-1 min-h-8 rounded-cozy px-2 py-1 font-medium text-brand-ink hover:bg-brand/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
           >
-            {suggested ? 'Use a round marker' : 'Draw it as what it is called'}
+            {suggested
+              ? 'Use a round marker'
+              : standInForDmOnly
+                ? 'Draw it by its type, for you'
+                : 'Draw it as what it is called'}
           </button>
         )}
         {refused && (

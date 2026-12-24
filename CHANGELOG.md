@@ -53,6 +53,10 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 
 ### Fixed
 
+- **Typing a two-digit number works** in the character builder's level and ability scores, and in the size and width of an area effect. The box corrected each keystroke, so typing 14 over an 8 could leave 18.
+- **Messages can be read over a dark map.** Their card let the scene through, so a green message over fog could not be read. On a phone, those of the roster (a rest, for one) no longer cover the top bar either.
+- **Edit Token says when only the DM sees a drawn figure.** A creature drawn by the type in its stat block is a round marker to the players until it is given a figure, and the editor did not say so.
+- **The dashboard's icon buttons have names on a phone** for a screen reader: Refresh, Admin, Logout and the others.
 - **A creature just past the end of a wall is seen.** On a lit map it was hidden while any part of the wall stood before the middle of its square, even next to you.
 - **A player cannot end a move on a creature they cannot see.** The map says only that the way is blocked, and the step costs nothing.
 - **A player cannot walk a D&D character that is at 0 hit points or dead.** The DM still can.
