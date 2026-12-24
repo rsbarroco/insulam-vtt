@@ -180,6 +180,15 @@ describe('combat.rest for tokens', () => {
     expect((await stored(OGRE)).hp.current).toBe(10);
   });
 
+  it('leaves the dead out when every creature rests, and rests one the DM names', async () => {
+    const tokens = freshTokens().map((t) => (t.id === OGRE ? { ...t, hp: { current: 0, max: 68, temp: 0 } } : t));
+    await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
+    expect((await ask(dm, 'combat.rest', { kind: 'long', allTokens: true })).summary).not.toContain('Ogre');
+    expect((await stored(OGRE)).hp.current).toBe(0);
+    expect((await ask(dm, 'combat.rest', { kind: 'long', tokenId: OGRE })).ok).toBe(true);
+    expect((await stored(OGRE)).hp.current).toBe(68);
+  });
+
   it('is the DM’s, and refuses a token with a character sheet', async () => {
     expect((await ask(player, 'combat.rest', { kind: 'long', tokenId: MAGE })).error).toBe('A Long Rest is the DM’s to give');
     expect((await ask(dm, 'combat.rest', { kind: 'long', tokenId: HERO })).error).toBe('Hero has a character sheet: give its character the Long Rest');

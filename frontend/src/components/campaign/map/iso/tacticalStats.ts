@@ -107,7 +107,7 @@ export function speedPatch(speed: number | null): { tactical: { speed: number } 
 }
 
 /** Hostile tokens are one side; everyone else, the party and its friends, the other. */
-function isHostile(token: Pick<Token, 'disposition'>): boolean {
+export function isHostile(token: Pick<Token, 'disposition'>): boolean {
   return token.disposition === TokenDisposition.HOSTILE;
 }
 

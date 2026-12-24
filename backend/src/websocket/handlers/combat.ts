@@ -10,6 +10,8 @@
 
 import { creatureSees } from '../../utils/spirit-layer';
 import { sceneryBefore } from '../../utils/coverOnMap';
+import { deadAmong } from '../../services/playerMoves';
+import { areaOrigin, areaReach, noClearPath, type PathMap } from '../../utils/clearPath';
 import { coverScenery } from '../../utils/sceneOnMap';
 import { Server } from 'socket.io';
 import { AuthenticatedSocket, type AuthenticatedFields } from '../auth';
@@ -867,10 +869,11 @@ async function longRestTokens(io: Server, campaignId: string, mapId: string, tok
     const named = tokenId ? list.find((t) => t.id === tokenId) : undefined;
     if (tokenId && !named) refusal = 'That token is not on the map on screen';
     else if (named?.characterId) refusal = `${named.name} has a character sheet: give its character the Long Rest`;
-    const chosen = tokenId ? (named && !named.characterId ? [named] : []) : list.filter((t) => !t.characterId);
+    // All of them: the dead stay dead. One named by the DM rests whatever its state.
+    const chosen = tokenId ? (named && !named.characterId ? [named] : []) : list.filter((t) => !t.characterId && !(t.hp && t.hp.max > 0 && t.hp.current <= 0));
     if (refusal) return null;
     if (chosen.length === 0) {
-      refusal = 'No creature on this map is without a character sheet';
+      refusal = 'No living creature on this map is without a character sheet';
       return null;
     }
     for (const { id } of chosen) {
@@ -1519,7 +1522,7 @@ async function layOnHands(
   io: Server,
   socket: AuthenticatedSocket,
   campaignId: string,
-  map: FoggedMap & { id: string; tokens: Parameters<typeof readTokens>[0]; tileHeights: Parameters<typeof readTileHeights>[0]; feetPerSquare: number; diagonalRule: string },
+  map: PathMap & FoggedMap & { id: string; tokens: Parameters<typeof readTokens>[0]; tileHeights: Parameters<typeof readTileHeights>[0]; feetPerSquare: number; diagonalRule: string },
   paladin: Token,
   targetId: string,
   amount: number | undefined,
@@ -1537,6 +1540,10 @@ async function layOnHands(
   if (target.id !== paladin.id && distanceFeet(standing(paladin), standing(target), board) > 5) {
     return { refusal: `${target.name} is beyond the reach of a touch` };
   }
+  const hidden = noClearPath(paladin, target, map);
+  if (hidden) return { refusal: hidden };
+  const lost = await deadToHeal(socket, campaignId, [target]);
+  if (lost) return { refusal: lost };
   const targetSheet = await sheetOf(target, campaignId);
   let cost: number;
   // The conditions ended, 5 points each; Hit Points are restored with them only when an amount is given.
@@ -1595,7 +1602,7 @@ async function dividePreserveLife(
   io: Server,
   socket: AuthenticatedSocket,
   campaignId: string,
-  map: FoggedMap & { id: string; tokens: Parameters<typeof readTokens>[0]; tileHeights: Parameters<typeof readTileHeights>[0]; feetPerSquare: number; diagonalRule: string },
+  map: PathMap & FoggedMap & { id: string; tokens: Parameters<typeof readTokens>[0]; tileHeights: Parameters<typeof readTileHeights>[0]; feetPerSquare: number; diagonalRule: string },
   cleric: Token,
   actionIndex: number,
   shares: ReadonlyArray<{ targetId: string; amount: number }>,
@@ -1621,8 +1628,12 @@ async function dividePreserveLife(
     if (token.id !== cleric.id && distanceFeet(standing(cleric), standing(token), board) > reach) {
       return refuseRequest(socket, ack, `${token.name} is beyond the ${reach} ft range of ${action.name}`);
     }
+    const hidden = noClearPath(cleric, token, map);
+    if (hidden) return refuseRequest(socket, ack, hidden);
     chosen.push(token);
   }
+  const lost = await deadToHeal(socket, campaignId, chosen);
+  if (lost) return refuseRequest(socket, ack, lost);
   const sheets = await Promise.all(chosen.map((token) => sheetOf(token, campaignId)));
   const plan = preserveLife(
     action.divide.pool,
@@ -1767,6 +1778,8 @@ async function castBuff(
     if (token.id !== caster.id && distanceFeet(standing(caster), standing(token), board) > reach) {
       return refuseRequest(socket, ack, `${token.name} is beyond the ${reach <= 5 ? 'touch' : `${reach} ft range`} of ${action.name}`);
     }
+    const hidden = noClearPath(caster, token, map);
+    if (hidden) return refuseRequest(socket, ack, hidden);
     chosen.push(token);
   }
   const sheets = await Promise.all(chosen.map((token) => sheetOf(token, campaignId)));
@@ -2017,6 +2030,14 @@ async function castDarts(
     await offerHellishRebuke(io, socket, campaignId, map, caster, targets[index], target.dealt);
   }
   logger.debug('combat.save', { campaignId, sourceId: caster.id, darts: count });
+}
+
+/** Why a player's healing cannot reach these creatures: the dead regain no Hit Points. The DM may still raise one. */
+async function deadToHeal(socket: AuthenticatedSocket, campaignId: string, tokens: readonly Token[]): Promise<string | null> {
+  if (socket.role === 'DM') return null;
+  const dead = await deadAmong(campaignId, tokens);
+  const found = tokens.find((token) => dead.has(token.id));
+  return found ? `${found.name} is dead, and healing does not raise the dead` : null;
 }
 
 /** Give Hit Points back to a creature, on its sheet or on its token; a character healed from 0 starts its death saves afresh. */
@@ -4431,6 +4452,9 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
     if (saveBonusOf(token, sheet, ability) === null) continue;
     // A monster at 0 Hit Points is dead: its body saves no more. A character's still counts, as a failed death save.
     if (!sheet && token.hp && token.hp.max > 0 && token.hp.current <= 0) continue;
+    // The area does not reach what total cover hides from where it started.
+    const from = zone.center ? { cell: zone.center, size: { width: 1, height: 1 } } : standing(caster);
+    if (zone.shape !== 'wall' && areaReach(from, caster, [token], map).spared.size > 0) continue;
     due.push(token);
     sheets.push(sheet);
   }
@@ -6491,7 +6515,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.REST — A D&D 5e character of the campaign rests. While a fight is on, a player's `short` and `shortFinish` are refused; the DM's are not. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends. A `long` rest with `tokenId` instead of `characterId` is a stat-block creature's (a token with no character sheet on the current map), and with `allTokens: true` every such token's on that map: Hit Points back to the maximum, Temporary Hit Points ended, the uses a day in `metadata.dailyUses` given back and its Recharge and Legendary marks cleared; the DM only, undone with `combat.undo`.
+   * COMBAT.REST — A D&D 5e character of the campaign rests. While a fight is on, a player's `short` and `shortFinish` are refused; the DM's are not. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A dead character (three failed death saves) is refused it with `dead: true` in the answer, unless `raiseDead: true` is sent. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends. A `long` rest with `tokenId` instead of `characterId` is a stat-block creature's (a token with no character sheet on the current map), and with `allTokens: true` every such token's on that map but the dead: Hit Points back to the maximum, Temporary Hit Points ended, the uses a day in `metadata.dailyUses` given back and its Recharge and Legendary marks cleared; the DM only, undone with `combat.undo`.
    */
   socket.on('combat.rest', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6501,7 +6525,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!withinCeiling(socket, 'combat.rest', ack)) return;
       const parsed = CombatRestSchema.safeParse(data);
       if (!parsed.success) return refuseRequest(socket, ack, parsed.error.issues[0]?.message ?? 'Invalid request');
-      const { characterId: named, tokenId, allTokens, kind, recover, restore } = parsed.data;
+      const { characterId: named, tokenId, allTokens, kind, recover, restore, raiseDead } = parsed.data;
       const isDM = socket.role === 'DM';
       if (kind === 'long' && !isDM) return refuseRequest(socket, ack, 'A Long Rest is the DM’s to give');
       if (!isDM && (kind === 'short' || kind === 'shortFinish') && getCombatState(campaignId).active) {
@@ -6553,6 +6577,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           return { updated, hp: null, die: null, summary: `${fresh.name} finishes a Short Rest: ${gains.length > 0 ? gains.join(', ') : 'no feature to regain'}` };
         }
         if (kind === 'long') {
+          const dead = extractCharacterHp(DND, sheet)?.down === 'dead';
+          if (dead && !raiseDead) return { refusal: `${fresh.name} is dead, and a Long Rest does not raise the dead`, dead };
           const long = longRest(sheet);
           const restored = restoreResources(long.sheet, 'long');
           // Resourceful: a Human gains Heroic Inspiration as a Long Rest ends.
@@ -6574,7 +6600,11 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           summary: `${fresh.name} spends a Hit Point Die (d${spent.sides}${sign}${Math.abs(spent.modifier)}): regains ${spent.regained} Hit Points, ${spent.left} ${spent.left === 1 ? 'die' : 'dice'} left`,
         };
       });
-      if ('refusal' in rested) return refuseRequest(socket, ack, rested.refusal!);
+      if ('refusal' in rested) {
+        // `dead` lets the page ask the DM whether to raise the character all the same.
+        if (rested.dead && ack) return void ack({ ok: false, error: rested.refusal!, dead: true });
+        return refuseRequest(socket, ack, rested.refusal!);
+      }
 
       const { updated, hp, die } = rested;
       let { summary } = rested;
@@ -7308,6 +7338,10 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (target.id !== caster.id && distanceFeet(standing(caster), standing(target), board) > reach) {
         return refuseRequest(socket, ack, `${target.name} is beyond the ${reach} ft range of ${action.name}`);
       }
+      const behind = noClearPath(caster, target, map);
+      if (behind) return refuseRequest(socket, ack, behind);
+      const lost = await deadToHeal(socket, campaignId, [target]);
+      if (lost) return refuseRequest(socket, ack, lost);
       const combat = getCombatState(campaignId);
       const ownTurn = someoneActing(combat) && combat.currentTokenId === casterId && combat.turn !== null;
       if (ownTurn && action.cost === 'bonusAction' && combat.turn!.bonusAction && socket.role !== 'DM') {
@@ -7527,6 +7561,15 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         targetIds = caught.map((t) => t.id);
         targetTokens.splice(0, targetTokens.length, ...caught);
       }
+      // What total cover hides from the point an area starts at is not in it, and that point needs a clear way from its caster.
+      const origin = action.area && !wallSquares ? areaOrigin(action, sourceToken, targetTokens[0], point) : undefined;
+      const outOfArea = origin ? areaReach(origin, sourceToken, targetTokens, map) : null;
+      if (outOfArea?.refusal) return refuseRequest(socket, ack, outOfArea.refusal);
+      if (outOfArea?.spared.size) {
+        targetIds = targetIds.filter((id) => !outOfArea.spared.has(id));
+        targetTokens.splice(0, targetTokens.length, ...targetTokens.filter((token) => !outOfArea.spared.has(token.id)));
+        if (targetIds.length === 0 && !zoneRow) return refuseRequest(socket, ack, [...outOfArea.spared.values()].join('; '));
+      }
       // Nothing to roll as it is cast, or nobody in the area when it appears (Moonbeam on an empty square).
       if (zoneRow && (!zoneRow.castSave || targetIds.length === 0)) {
         return void (await castZone(io, socket, campaignId, map, tokens, sourceToken, sourceSheet, zoneSpell!, action, listed, cast.slotLevel, zoneCenter, { ...(zoneOptions?.spared ? { spared: zoneOptions.spared } : {}), ...(zoneOptions?.damageType ? { damageType: zoneOptions.damageType } : {}), ...(wallSquares ? { wall: wallSquares } : {}) }, ack));
@@ -7641,6 +7684,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const spelled = targetTokens.map((token, index) => withSpeciesTrait(spellSave(campaignId, token, ability, casting), targetSheets[index], ability, atStake));
       const saveRequest: Parameters<typeof resolveSave>[0] = {
         source: combatant(sourceToken, sourceSheet),
+        ...(origin ? { origin } : {}),
         targets: targetTokens.map((token, index) => ({
           ...overcoming(resistingThisTurn(campaignId, token.id, combatant(token, targetSheets[index], getCombatState(campaignId).dodging, isRaging(campaignId, token.id)))),
           saveBonus: (() => {
@@ -7873,7 +7917,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         ...(await settleEvoker(io, campaignId, map.id, sourceToken, sourceSheet, evoker, result.targets.some((target) => target.dealt > 0))),
       ];
       // Empowered Spell is said once every later step has worked the summary out again.
-      let summary = [result.summary, ...(empowered ? ['Empowered Spell'] : []), ...defenseLines, ...auraLines, ...riders, ...evokerLines, ...endured.filter((note) => !turnedAgain.includes(note))].join('; ');
+      let summary = [result.summary, ...(outOfArea?.spared.values() ?? []), ...(empowered ? ['Empowered Spell'] : []), ...defenseLines, ...auraLines, ...riders, ...evokerLines, ...endured.filter((note) => !turnedAgain.includes(note))].join('; ');
       if (action.unarmed && !result.targets[0].outcome.success) {
         const [only] = targetTokens;
         if (action.unarmed === 'grapple') {

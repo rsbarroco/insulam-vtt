@@ -127,15 +127,16 @@ async function repeat(count: number, everyMs: number, step: (i: number) => void)
   }
 }
 
-/** A drag every 200 ms: pick-up, frames every 16 ms, drop. */
+/** A drag every 200 ms: pick-up, frames every 16 ms, drop, each player on a row of their own: nobody ends a move on another. */
 async function drags(player: Player, socket: ClientSocket, count: number): Promise<void> {
+  const row = 6 + players.indexOf(player);
   for (let i = 0; i < count; i += 1) {
     send(player.id, socket, 'token.move.start', { tokenId: player.tokenId, mapId });
     for (let f = 0; f < 9; f += 1) {
       await sleep(16);
       send(player.id, socket, 'token.move', { tokenId: player.tokenId, mapId, x: (i + f) % 20, y: 5 });
     }
-    send(player.id, socket, 'token.move.end', { tokenId: player.tokenId, mapId, x: i % 20, y: 6 });
+    send(player.id, socket, 'token.move.end', { tokenId: player.tokenId, mapId, x: i % 20, y: row });
     await sleep(200 - 9 * 16);
   }
 }
@@ -280,7 +281,7 @@ describe('a fast combat', () => {
       expect(sheet.hp.current).toBe(500 - (players.indexOf(player) < 2 ? 3 : 2));
     }
     const stored = readTokens((await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } })).tokens);
-    for (const player of players) expect(stored.find((t) => t.id === player.tokenId)?.position).toEqual({ x: 14, y: 6 });
+    players.forEach((player, i) => expect(stored.find((t) => t.id === player.tokenId)?.position).toEqual({ x: 14, y: 6 + i }));
     for (const player of players) {
       const row = await prisma.mapExploration.findUniqueOrThrow({ where: { mapId_userId: { mapId, userId: player.id } } });
       const remembered = ((row.explored as { revealed: boolean[] }).revealed).filter(Boolean).length;

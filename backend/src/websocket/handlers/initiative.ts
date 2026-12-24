@@ -14,6 +14,7 @@ import {
   resolveStatBlockInitiative,
   DEFAULT_INITIATIVE_EXPRESSION,
 } from '../../utils/rules/initiative';
+import { deadAmong } from '../../services/playerMoves';
 import logger from '../../utils/logger';
 import { withSuperiorInspiration } from '../../rules/dnd/bard';
 import { readTokens, toJson } from '../../utils/prisma-json';
@@ -318,20 +319,19 @@ function notePassing(campaignId: string, entry: Omit<PassingTurn, 'done'>, from:
 }
 
 /**
- * The monsters in the order that are dead, whose turns are passed over: by
- * the D&D rules a monster dies at 0 Hit Points. Not a character, who rolls
- * death saves on its turns, nor a token with no Hit Points kept.
+ * The creatures in the order that are dead, whose turns are passed over: by
+ * the D&D rules a monster dies at 0 Hit Points and a character at three
+ * failed death saves. Not a dying character, who rolls death saves on its
+ * turns, nor a token with no Hit Points kept.
  */
-async function deadMonsters(campaignId: string): Promise<Set<string>> {
+async function deadInOrder(campaignId: string): Promise<Set<string>> {
   const { combatants } = getCombatState(campaignId);
   const maps = await prisma.map.findMany({
     where: { campaignId, campaign: { gameSystem: 'DND_5E' }, id: { in: [...new Set(combatants.map((c) => c.mapId))] } },
     select: { tokens: true },
   });
-  const dead = maps
-    .flatMap((map) => readTokens(map.tokens))
-    .filter((token) => (token.type ?? 'npc') === 'npc' && !token.characterId && token.hp && token.hp.max > 0 && token.hp.current <= 0);
-  return new Set(dead.map((token) => token.id));
+  const inOrder = new Set(combatants.map((c) => c.tokenId));
+  return deadAmong(campaignId, maps.flatMap((map) => readTokens(map.tokens)).filter((token) => inOrder.has(token.id)));
 }
 
 /** The rest of a turn's start: the conditions whose time is up come off, then the start hooks from where they were. */
@@ -357,7 +357,7 @@ async function passTurn(io: Server, socket: AuthenticatedSocket, campaignId: str
       const ending = { phase: 'end' as const, tokenId: before.currentTokenId, round: before.round, ended: [] };
       await runTurnEnd(io, socket, campaignId, before.currentTokenId, notePassing(campaignId, ending, from));
     }
-    const dead = await deadMonsters(campaignId);
+    const dead = await deadInOrder(campaignId);
     const state = getCombatState(campaignId);
     if (!state.active || state.combatants.length === 0 || (only !== undefined && state.currentTokenId !== only)) return;
     const marksBefore = state.marks;
@@ -834,7 +834,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const state = getCombatState(socket.campaignId);
       if (state.combatants.length === 0) { socket.emit('error', { message: 'Add combatants before starting combat' }); return; }
 
-      const dead = await deadMonsters(socket.campaignId);
+      const dead = await deadInOrder(socket.campaignId);
       state.active = true;
       state.round = 1;
       state.currentTokenId = (state.combatants.find((c) => !dead.has(c.tokenId)) ?? state.combatants[0]).tokenId;
@@ -855,7 +855,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
   });
 
   /**
-   * INITIATIVE.NEXT — DM advances to the next combatant, past the dead monsters of a D&D campaign (the DM's `initiative.state` names them in `skipped`). With `{ backTo: tokenId }` one just passed over has its turn after all, and the turn it interrupts goes on afterwards. Refused (`error`: `The turn is still passing`) while an earlier Next or End Turn is still running the end and start of the turn, such as a zone's save waiting on a prompt.
+   * INITIATIVE.NEXT — DM advances to the next combatant, past the dead of a D&D campaign (a monster at 0 Hit Points, a character with three failed death saves) (the DM's `initiative.state` names them in `skipped`). With `{ backTo: tokenId }` one just passed over has its turn after all, and the turn it interrupts goes on afterwards. Refused (`error`: `The turn is still passing`) while an earlier Next or End Turn is still running the end and start of the turn, such as a zone's save waiting on a prompt.
    */
   socket.on('initiative.next', async (data?: unknown) => {
     try {

@@ -10,7 +10,10 @@
 import { randomUUID } from 'crypto';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
+import { Prisma } from '@prisma/client';
 import { toJson } from '../../utils/prisma-json';
+import { blankScene } from '../../utils/mapScene';
+import { wallToMap } from '../../utils/sceneStamp';
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { clearState, getState, setState, type CombatantEntry } from '../initiativeState';
 import * as d20 from '../../rules/dnd/d20';
@@ -353,6 +356,21 @@ describe('what a spell’s hit leaves', () => {
     expect((await tokenNow(ALLY)).hp!.current).toBe(0);
     // The hidden creature beside the ogre is neither named nor hurt for the player: the DM's to settle.
     expect(cast1.summary).not.toContain('Lurker');
+  });
+
+  it('Ice Knife does not burst through a wall where the scenery counts in the rules', async () => {
+    await caster([['Ice Knife', 1]], { '1': 1 });
+    fight();
+    const wall = wallToMap({ x1: 3, y1: 0, x2: 3, y2: 10, type: 'wall' }, { rows: 10, gridSize: 50 }, randomUUID());
+    await prisma.map.update({ where: { id: mapId }, data: { scene: toJson(blankScene(10, 10, 'grass')), wallSegments: toJson([wall]) } });
+    try {
+      rolls = [2, 6, 6, 1, 1, 1, 1];
+      expect((await spellAttack('Ice Knife', OGRE)).summary).toContain('explodes for 12 Cold damage');
+      expect((await tokenNow(OGRE)).hp!.current).toBe(47);
+      expect((await tokenNow(ALLY)).hp!.current).toBe(10);
+    } finally {
+      await prisma.map.update({ where: { id: mapId }, data: { scene: Prisma.DbNull, wallSegments: toJson([]) } });
+    }
   });
 
   it('Chromatic Orb asks for its damage type, and Vampiric Touch heals half of what it deals', async () => {

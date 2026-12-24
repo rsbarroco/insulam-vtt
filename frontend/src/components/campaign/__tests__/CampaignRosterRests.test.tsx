@@ -14,8 +14,9 @@ import { useGameStore } from '@/stores/gameStore';
 const getCampaignCharacters = vi.fn();
 const assignCharacterToCampaign = vi.fn();
 const rest = vi.fn();
+const raiseWithLongRest = vi.fn();
 const seat = { role: 'DM', userId: 'dm' };
-const socket = { on: vi.fn(), off: vi.fn(), onPresenceState: vi.fn(), requestPresence: vi.fn(), rest: (...a: unknown[]) => rest(...a) };
+const socket = { on: vi.fn(), off: vi.fn(), onPresenceState: vi.fn(), requestPresence: vi.fn(), rest: (...a: unknown[]) => rest(...a), raiseWithLongRest: (...a: unknown[]) => raiseWithLongRest(...a) };
 
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
@@ -145,4 +146,15 @@ it('offers Level up to the DM and the owner of a D&D 5e character, and to no oth
   render(<CampaignRoster />);
   await screen.findByText("Ash's hero");
   expect(screen.queryByRole('button', { name: "Level up Ash's hero" })).not.toBeInTheDocument();
+});
+
+it('leaves the dead out of a Long Rest until the DM confirms', async () => {
+  rest.mockResolvedValue({ ok: false, error: "Ash's hero is dead, and a Long Rest does not raise the dead", dead: true });
+  raiseWithLongRest.mockReset().mockResolvedValue({ ok: true, summary: 'raised' });
+  await openMenu("Ash's hero");
+  await userEvent.click(await screen.findByRole('button', { name: 'Long rest' }));
+  expect(await screen.findByText('Raise the dead?')).toBeInTheDocument();
+  expect(raiseWithLongRest).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Raise from the dead' }));
+  await waitFor(() => expect(raiseWithLongRest).toHaveBeenCalledWith('ash-hero'));
 });

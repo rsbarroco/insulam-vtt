@@ -11,7 +11,7 @@
 // ============================================
 
 import { lucky } from './species';
-import { coverWith, distanceFeet, type CoverFound } from '../../utils/boardSight';
+import { coverWith, distanceFeet, type CoverFound, type Standing } from '../../utils/boardSight';
 import type { CombatAction } from './actions';
 import { canAct, readConditions, saveModifiers, type Ability } from './conditions';
 import { coverBonus, rollDie, rollMode, savingThrow, type RollDie, type SaveInput, type SaveOutcome } from './d20';
@@ -37,6 +37,8 @@ export interface SaveRequest {
   targets: readonly SaveTarget[];
   action: CombatAction;
   board: AttackRequest['board'];
+  /** Where an area starts, for the cover its creatures have from it; the source's own space when not given. */
+  origin?: Standing;
   /** Overchannel: each damage die at its highest number. */
   maximum?: boolean;
   /** What says so of a protected creature in the summary, when not Careful Spell: "Sculpt Spells". */
@@ -124,9 +126,10 @@ export function resolveSave(request: SaveRequest, roll: RollDie = rollDie): Save
     if (farthest !== null && farthest > 0 && distance > farthest) {
       return refuse(`${target.name} is ${distance} ft away, beyond what ${action.name} can reach (${farthest} ft)`);
     }
-    const found = coverWith(source.standing, target.standing, board);
-    // An area goes round corners or not by its own rules, which are the
-    // table's to judge; a single target behind total cover cannot be chosen.
+    const found = coverWith((board.scenery && request.origin) || source.standing, target.standing, board);
+    // A single target behind total cover cannot be chosen. Whom an area leaves
+    // out is settled before (clearPath.ts), where the scene counts in the rules;
+    // elsewhere ground between them is the table's to judge.
     if (found.cover === 'total' && !action.area) return refuse(behindTotalCover(target.name, found.by));
     covers.push(found);
   }

@@ -484,8 +484,10 @@ class SocketClient {
     this.socket?.emit('token.move', data);
   }
 
-  emitTokenMoveEnd(data: TokenMoveEndEvent) {
-    this.socket?.emit('token.move.end', data);
+  /** Put a token down. With `done`, the answer says whether it was let stand there, and a refusal comes only that way. */
+  emitTokenMoveEnd(data: TokenMoveEndEvent, done?: (answer: { ok: true } | { ok: false; error: string }) => void) {
+    if (done) this.socket?.emit('token.move.end', data, done);
+    else this.socket?.emit('token.move.end', data);
   }
 
   onTokenMoved(callback: EventCallback<TokenMovedEvent>) {
@@ -792,7 +794,12 @@ class SocketClient {
     );
   }
 
-  /** The DM gives a Long Rest to a token with no character sheet, or to every such token on the map on screen: Hit Points, uses a day and Recharge marks come back. */
+  /** The DM gives a dead character a Long Rest all the same, which raises it. */
+  raiseWithLongRest(characterId: string): Promise<CombatRestAck> {
+    return this.askFor<CombatRestAck>('combat.rest', { characterId, kind: 'long', raiseDead: true }, ROLL_ANSWER_TIMEOUT_MS, 'No answer from the server');
+  }
+
+  /** The DM gives a Long Rest to a token with no character sheet, or to every living one on the map on screen: Hit Points, uses a day and Recharge marks come back. */
   restTokens(target: { tokenId: string } | { allTokens: true }): Promise<CombatRestAck> {
     return this.askFor<CombatRestAck>('combat.rest', { kind: 'long', ...target }, ROLL_ANSWER_TIMEOUT_MS, 'No answer from the server');
   }

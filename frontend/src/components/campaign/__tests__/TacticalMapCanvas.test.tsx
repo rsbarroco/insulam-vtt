@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   measure: [] as Array<() => void>,
   addToken: vi.fn(),
   map: null as unknown,
+  sent: null as null | Array<[string, unknown, unknown]>,
 }));
 
 vi.mock('../map/iso/backdrop', async (original) => ({
@@ -55,8 +56,11 @@ vi.mock('@/contexts/WebSocketContext', () => {
         return (event: string, handler: (e: unknown) => void) => h.handlers.set(event, handler);
       if (prop === 'onTokenMoved')
         return (handler: (e: unknown) => void) => h.handlers.set('token.moved', handler);
-      if (prop === 'getSocket') return () => null;
-      return () => () => undefined;
+      if (prop === 'getSocket') return () => h.sent && {};
+      return (payload: unknown, done: unknown) => {
+        if (/^(emit|resolve)/.test(prop)) h.sent?.push([prop, payload, done]);
+        return () => undefined;
+      };
     },
   });
   const value = { socket: client, joinedEpoch: 1, status: 'connected' };
@@ -119,6 +123,7 @@ beforeEach(async () => {
   h.measure.length = 0;
   h.size = { width: 800, height: 600 };
   h.map = MAP;
+  h.sent = null;
   h.addToken.mockReset();
   vi.stubGlobal(
     'ResizeObserver',
@@ -263,4 +268,51 @@ it('takes up a living creature behind one lying dead in front of it', async () =
   };
   expect(await clickOn(7)).toContain('Ogre');
   expect(await clickOn(0)).toContain('Goblin');
+});
+
+it('counts a step against the movement only once the server lets the token stand there', async () => {
+  const mover = { ...goblin, statBlock: { speed: '30 ft.' } } as unknown as Token;
+  act(() => {
+    const { combat, setTokens } = useGameStore.getState();
+    setTokens([mover]);
+    useGameStore.setState({
+      combat: {
+        ...combat,
+        active: true,
+        currentTokenId: 'goblin',
+        turn: { movementSpent: 5, dashes: 0, action: null, bonusAction: false, attacks: 0 },
+      } as never,
+    });
+  });
+  h.sent = [];
+  await frame();
+  // With no canvas to draw a figure's outline on, its box stands for its body.
+  const context = vi.mocked(HTMLCanvasElement.prototype.getContext);
+  context.mockReturnValue(null);
+  const view = { cols: 10, rows: 8, gridSize: 50, rotation: 0 as const };
+  const board = screen.getByTestId('tactical-map').querySelector('canvas[data-token-board]')!;
+  board.setPointerCapture = () => undefined;
+  const click = async (x: number, y: number) => {
+    const at = footprintCentre({ x, y }, { width: 1, height: 1 }, 0, view);
+    const { zoom, pan } = camera();
+    const point = { button: 0, clientX: at.x * zoom + pan.x, clientY: at.y * zoom + pan.y };
+    fireEvent.pointerDown(board, point);
+    fireEvent.pointerUp(board, point);
+    await frame();
+  };
+  const sent = (name: string) => h.sent!.filter(([event]) => event === name);
+  await click(2, 2);
+  await click(4, 2);
+  context.mockReturnValue({} as never);
+  const [[, drop, done]] = sent('emitTokenMoveEnd') as [
+    [string, unknown, (answer: object) => void],
+  ];
+  expect(drop).toMatchObject({ tokenId: 'goblin', x: 4, y: 2 });
+  expect(sent('emitTurnUpdate')).toEqual([]);
+
+  act(() => done({ ok: false, error: 'The way is blocked' }));
+  expect(sent('emitTurnUpdate')).toEqual([]);
+
+  act(() => done({ ok: true }));
+  expect(sent('emitTurnUpdate').map(([, payload]) => payload)).toEqual([{ movementSpent: 15 }]);
 });

@@ -16,6 +16,7 @@ import { readTokens, toJson } from '../../utils/prisma-json';
 import { readTileHeights } from '../../utils/tileHeights';
 import { creatureSees } from '../../utils/spirit-layer';
 import { coverBetween, distanceFeet, type Standing } from '../../utils/boardSight';
+import { noClearPath } from '../../utils/clearPath';
 import { sceneryBefore } from '../../utils/coverOnMap';
 import { canControlToken } from '../../services/permissions';
 import { CombatCastSchema } from '../../validators/combat';
@@ -601,6 +602,8 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
     if (profile.kind !== 'teleport' && token.id !== caster.id && distanceFeet(standing(caster), standing(token), board) > reach) {
       return refuse(`${token.name} is beyond the ${reach <= 5 ? 'touch' : `${reach} ft range`} of ${spell.name}`);
     }
+    const hidden = noClearPath(caster, token, map);
+    if (hidden) return refuse(hidden);
     targets.push(token);
   }
   const barred = spellRefusal(caster, targets);

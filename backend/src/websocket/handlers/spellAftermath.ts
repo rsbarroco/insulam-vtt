@@ -15,6 +15,7 @@ import type { Token } from '../shared';
 import { prisma } from '../../config/database';
 import { readTokens } from '../../utils/prisma-json';
 import { distanceFeet } from '../../utils/boardSight';
+import { noClearPath, type PathMap } from '../../utils/clearPath';
 import { fogHides, type FoggedMap } from '../../utils/fogMask';
 import type { CombatAction, DamageComponent } from '../../rules/dnd/actions';
 import type { AttackResult } from '../../rules/dnd/resolveAttack';
@@ -36,7 +37,7 @@ import { onTurnEnd, onTurnStart } from '../turnHooks';
 import { addMark, applyDealt, applyRiders, combatant, creatureTypeOf, endConcentration, giveCondition, healToken, hiddenFromPlayers, immunityTo, pushToken, releaseSpellConditions, sheetOf, standing, startConcentration } from './combat';
 import { castingModifierOf, endEffectOn, killOutright, saveAgainst, sayRoll, tellTable } from './spellHooks';
 
-interface Board extends FoggedMap {
+interface Board extends FoggedMap, Omit<PathMap, keyof FoggedMap> {
   id: string;
   width: number;
   height: number;
@@ -304,7 +305,7 @@ export function leapRefusal(map: Board, action: CombatAction, targets: readonly 
 async function iceBurst(io: Server, campaignId: string, map: Board, tokens: readonly Token[], caster: Token, target: Token, action: CombatAction, level: number): Promise<string[]> {
   const dc = (action.attack?.bonus ?? 0) + 8;
   const rolled = rollDamage({ count: 2 + Math.max(0, level - 1), sides: 6 });
-  const near = tokens.filter((token) => token.layer === target.layer && !(token.hp && token.hp.current <= 0) && (token.id === target.id || distanceFeet(standing(token), standing(target), flat(map)) <= 5));
+  const near = tokens.filter((token) => token.layer === target.layer && !(token.hp && token.hp.current <= 0) && (token.id === target.id || distanceFeet(standing(token), standing(target), flat(map)) <= 5) && !noClearPath(target, token, map));
   const unshown = (token: Token) => hiddenFromPlayers(token) || fogHides(map, token, token.controlledBy);
   const lines = [`the shard explodes for ${rolled.total} Cold damage [${rolled.dice.join(', ')}]`];
   const now = await prisma.map.findUnique({ where: { id: map.id }, select: { tokens: true } });

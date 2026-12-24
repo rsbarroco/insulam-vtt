@@ -13,7 +13,7 @@ import { coverWith } from '@/utils/boardSight';
 import { readScene } from '@/utils/mapScene';
 import { sceneryFor, withScenery } from '@/utils/sceneRules';
 import { isPointVisible } from '@/utils/raycasting';
-import { tokenCentre } from '@/utils/tokenCentre';
+import { spacePoints } from '@/utils/tokenCentre';
 import { isSeen, type InsideFn } from '@/utils/visibilityRule';
 import { sightRule } from '../sightRule';
 import { createVisionCache } from '../vision';
@@ -61,9 +61,9 @@ describe.each(cases.map((one) => [one.seed, one] as const))('random map %i', (_s
     const { viewers, lits } = sightRule([hero], burning, vision, false, gridSize);
     const inside: InsideFn = (point, polygon) => isPointVisible(point, polygon);
     const seen = tokens.filter((token) => {
-      // At its very middle: the view's own two pixels of grace are for doors.
-      const at = tokenCentre(token, gridSize, rows);
-      return token === hero || isSeen(at, viewers, lits, false, inside);
+      // At the points themselves: the view's own two pixels of grace are for doors.
+      const points = spacePoints(token, gridSize, rows);
+      return token === hero || points.some((at) => isSeen(at, viewers, lits, false, inside));
     });
     expect(seen.map(({ id }) => id)).toEqual(map.seen);
   });

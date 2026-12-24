@@ -11,7 +11,7 @@
 import type { CampaignMembership, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { controlsToken } from '@/utils/tokenOwnership';
-import { tokenCentre } from '@/utils/tokenCentre';
+import { spacePoints } from '@/utils/tokenCentre';
 import { tokenSentTo } from '@/utils/tokenMask';
 
 /** The plane a previewed viewer is on: what they are sent, and see through. */
@@ -149,8 +149,7 @@ export function tokensShownInPreview(
   return tokens.filter((t) => {
     if (!onViewersPlane(t, plane)) return false;
     if (viewerOwn(t) || !canSee) return true;
-    const centre = tokenCentre(t, viewport.gridSize, viewport.mapHeight);
-    return canSee(centre.x, centre.y);
+    return spacePoints(t, viewport.gridSize, viewport.mapHeight).some(({ x, y }) => canSee(x, y));
   });
 }
 

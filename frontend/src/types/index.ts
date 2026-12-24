@@ -2033,7 +2033,10 @@ export type CombatCheckAck =
   | { ok: false; error: string };
 
 /** `combat.rest`: what a rest gave the character back. */
-export type CombatRestAck = { ok: true; summary: string } | { ok: false; error: string };
+export type CombatRestAck =
+  | { ok: true; summary: string }
+  /** `dead`: a Long Rest was refused because the character is dead. */
+  | { ok: false; error: string; dead?: true };
 
 /** A condition Lay on Hands can end: Poisoned, and the others with Restoring Touch. */
 export type LayOnHandsCure = 'Poisoned' | 'Blinded' | 'Charmed' | 'Deafened' | 'Frightened' | 'Paralyzed' | 'Stunned';

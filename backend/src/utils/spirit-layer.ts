@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import { prisma } from '../config/database';
 import { computeVisibility, isPointVisible, type VisibilityPolygon } from './raycasting';
 import { isSeen, type Viewer, type Lit, type InsideFn } from './visibilityRule';
-import { tokenCentre } from './tokenCentre';
+import { spacePoints, tokenCentre } from './tokenCentre';
 import type { WallSegment, LightSource } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { filterTokensByFog, heightsKnown, knownSquares, lightsKnown, sceneKnown, wallsKnown, type KnownSquares } from './fogMask';
@@ -486,7 +486,8 @@ function litsFor(
 export interface PlayerSight {
   /**
    * Whether a token is seen where it stands: always one the player controls,
-   * otherwise when the visibility rule says its centre is seen. A drag asks
+   * otherwise when the visibility rule says some part of its space is seen
+   * (`spacePoints`). A drag asks
    * it of the carried token at each frame's position.
    */
   seesToken(token: Pick<Token, 'position' | 'size' | 'controlledBy'>): boolean;
@@ -584,7 +585,7 @@ export function playerSightOnLitMap(
   return {
     seesToken: (t) =>
       t.controlledBy === playerUserId
-      || isSeen(tokenCentre(t, gridSize, mapHeight), viewers, lits, globalIllumination, inside),
+      || spacePoints(t, gridSize, mapHeight).some((p) => isSeen(p, viewers, lits, globalIllumination, inside)),
     seesPoint: (x, y) => viewers.some((v) => {
       const dx = v.cx - x;
       const dy = v.cy - y;
@@ -622,7 +623,8 @@ export function creatureSees(
     selfPx: (Math.max(w, h) / 2) * map.gridSize,
   };
   const lits = litsFor(walls, lights, wallSegs, lightSources.filter((l) => l.enabled), mapWidthPx, mapHeightPx, map.gridSize);
-  return isSeen(tokenCentre(target, map.gridSize, map.height), [looking], lits, map.globalIllumination, (p, poly) => isPointVisible(p, poly));
+  return spacePoints(target, map.gridSize, map.height).some((point) =>
+    isSeen(point, [looking], lits, map.globalIllumination, (p, poly) => isPointVisible(p, poly)));
 }
 
 /**

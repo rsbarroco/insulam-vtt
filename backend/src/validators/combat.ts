@@ -178,8 +178,11 @@ export const CombatRestSchema = z
     recover: z.array(z.number().int().min(1).max(9)).min(1).max(20).optional(),
     /** With `shortFinish`: a Sorcerer's Sorcerous Restoration, Sorcery Points regained. */
     restore: z.literal(true).optional(),
+    /** With `long`: the DM means it for a character who is dead, who is left out otherwise. */
+    raiseDead: z.literal(true).optional(),
   })
   .strict()
+  .refine((rest) => rest.raiseDead === undefined || (rest.kind === 'long' && rest.characterId !== undefined), { message: 'Only a character’s Long Rest raises the dead' })
   .refine((rest) => rest.recover === undefined || rest.kind === 'shortFinish', { message: 'Arcane Recovery is used as a Short Rest ends' })
   .refine((rest) => rest.restore === undefined || rest.kind === 'shortFinish', { message: 'Sorcerous Restoration is used as a Short Rest ends' })
   .refine((rest) => [rest.characterId, rest.tokenId, rest.allTokens].filter((given) => given !== undefined).length === 1, {

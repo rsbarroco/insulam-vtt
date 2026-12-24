@@ -6,6 +6,7 @@
 import { Server } from 'socket.io';
 import { throttle } from '../../utils/throttle';
 import { AuthenticatedSocket } from '../auth';
+import { ackFrom, refuseRequest } from '../ack';
 import { prisma } from '../../config/database';
 import {
   canActOnTokenPlane, getSpiritVisibilityBatch, filterTokensByRole, playerSightOnLitMap, tokenForRecipient, viewerIdFor,
@@ -20,6 +21,7 @@ import { Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { withMapsLocked, clampTokenPosition } from '../../utils/mapTokens';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
+import { playerMoveRefusal } from '../../services/playerMoves';
 import { bestEffort, campaignSockets, stillInCampaign } from '../utils';
 import { offerOpportunityAttacks, zonesAfterMove } from './combat';
 import { facingAfterWalk, straightWalk, walkedPath } from '../../figures/tokenWalk';
@@ -447,12 +449,13 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
   /**
    * TOKEN.MOVE.END - User finishes dragging (final position)
-   * Updates database and broadcasts to campaign
+   * Updates database and broadcasts to campaign. A client that passes an acknowledgement is answered { ok: true } once the token stands there, or { ok: false, error } when the move was refused.
    */
-  socket.on('token.move.end', async (data: { tokenId: string; mapId: string; x: number; y: number; path?: unknown }) => {
+  socket.on('token.move.end', async (data: { tokenId: string; mapId: string; x: number; y: number; path?: unknown }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
     try {
       if (!socket.campaignId) {
-        socket.emit('error', { message: 'Not authenticated to a campaign' });
+        refuseRequest(socket, ack, 'Not authenticated to a campaign');
         return;
       }
 
@@ -467,7 +470,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // Whole squares, as the client always sends: other clients draw a
       // fraction half a square from where sight and stored position count it.
       if (!tokenId || !mapId || !Number.isInteger(dropX) || !Number.isInteger(dropY)) {
-        socket.emit('error', { message: 'Invalid token move data' });
+        refuseRequest(socket, ack, 'Invalid token move data');
         return;
       }
 
@@ -480,13 +483,13 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       });
 
       if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) {
-        socket.emit('error', { message: 'Map not found' });
+        refuseRequest(socket, ack, 'Map not found');
         return;
       }
 
       // Validate coordinates are within map bounds
       if (dropX < 0 || dropX >= map.width || dropY < 0 || dropY >= map.height) {
-        socket.emit('error', { message: 'Token position out of bounds' });
+        refuseRequest(socket, ack, 'Token position out of bounds');
         return;
       }
 
@@ -495,7 +498,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const tokenIndex = tokensArray.findIndex((t) => t.id === tokenId);
 
       if (tokenIndex === -1) {
-        socket.emit('error', { message: 'Token not found' });
+        refuseRequest(socket, ack, 'Token not found');
         return;
       }
 
@@ -548,14 +551,14 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // See token.move.start: one rule, shared with the REST update route.
       // Control can be taken away mid-drag (a demotion, a new controller).
       if (!canControlToken(socket.role, token.controlledBy, socket.userId)) {
-        socket.emit('error', { message: moveRefusal(socket.role) });
+        refuseRequest(socket, ack, moveRefusal(socket.role));
         await putBack(false);
         return;
       }
 
       // The same plane rule the REST update route applies.
       if (!(await canActOnTokenPlane(socket.role, token, socket.campaignId, socket.userId!))) {
-        socket.emit('error', { message: 'You cannot interact with spirit layer tokens' });
+        refuseRequest(socket, ack, 'You cannot interact with spirit layer tokens');
         await putBack(false);
         return;
       }
@@ -564,7 +567,16 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // A pause can land after the token was picked up; the mover controls
       // the token, so they are told where it is whenever they may see it.
       if (!canMoveTokensNow(socket.role, map.campaign.status)) {
-        socket.emit('error', { message: PAUSED_MOVE_REFUSAL });
+        refuseRequest(socket, ack, PAUSED_MOVE_REFUSAL);
+        await putBack(true);
+        return;
+      }
+
+      // Nor does a player walk a character at 0 Hit Points, or end a move in
+      // the space of a creature they are not shown.
+      const refusal = socket.role === 'DM' ? null : await playerMoveRefusal(map, tokensArray, token, { x, y }, socket.userId!);
+      if (refusal) {
+        refuseRequest(socket, ack, refusal);
         await putBack(true);
         return;
       }
@@ -590,6 +602,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         return { tokens, fogEnabled: fresh.fogEnabled, fogData: fresh.fogData };
       });
       const now = { ...map, ...fog };
+      ack?.({ ok: true });
 
       // To each member as the map fetch would now send them the token: the
       // plane and hidden-token rules (filterTokensByRole) come first, then the
@@ -673,7 +686,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       logger.debug('token.move.end', { tokenId, x, y, userId: socket.userId });
     } catch (error) {
       logger.error('token.move.end failed', { err: error });
-      socket.emit('error', { message: 'Failed to finalize token movement' });
+      refuseRequest(socket, ack, 'Failed to finalize token movement');
     }
   });
 }

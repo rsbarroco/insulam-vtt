@@ -86,6 +86,7 @@ import { withRoughGround } from './map/iso/sceneMoves';
 import { coverWith, coverLabel, distanceFeet } from './map/iso/sight';
 import { cellKey, computeReach, FALL_FEET, fallDamageDice, impassableUnder, pathTo } from './map/iso/reach';
 import {
+  isHostile,
   reachObstacles,
   isProne,
   lyingOf,
@@ -850,6 +851,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         id: token.id,
         name: tokenDisplayName(token),
         ...(isTokenDead(token, characterHpCache) ? { dead: true } : {}),
+        ...(attacker && isHostile(token) !== isHostile(attacker) ? { foe: true } : {}),
       }));
   };
 
@@ -1169,31 +1171,36 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     if (!held || !currentMap) return;
     const from = cellOf(held.position);
     const known = reach ? walkedPath(pathTo(reach, target), from, target) : null;
+    const stop = reach?.stops.get(cellKey(target));
+    // On its own turn, a move inside its reach is counted against its
+    // movement. One outside it is the table's to settle, and counts nothing.
+    const spent = actingTurn && stop && stop.feet > 0 ? actingTurn.movementSpent + stop.feet : null;
+    // A drop of 10 feet or more on the way is a fall: the server rolls its
+    // damage and lands the creature Prone.
+    const fell = stop?.fallFeet ?? 0;
+    // Neither counts for a move the server refuses.
+    const arrived = (answer: { ok: true } | { ok: false; error: string }) => {
+      if (!answer.ok) return void showToast(answer.error, 'error');
+      if (spent !== null) socket!.emitTurnUpdate({ movementSpent: spent });
+      if (fell >= FALL_FEET)
+        void socket!.resolveFall(held.id, fell).then((fall) =>
+          showToast(fall.ok ? fall.summary : fall.error, fall.ok ? 'info' : 'error')
+        );
+    };
     if (canEmit())
-      socket!.emitTokenMoveEnd({
-        tokenId: held.id,
-        mapId: currentMap.id,
-        x: target.x,
-        y: target.y,
-        ...(known && { path: known }),
-      });
+      socket!.emitTokenMoveEnd(
+        {
+          tokenId: held.id,
+          mapId: currentMap.id,
+          x: target.x,
+          y: target.y,
+          ...(known && { path: known }),
+        },
+        arrived
+      );
     const squares = known ?? straightWalk(from, target);
     startWalk(held, squares);
     useGameStore.getState().applyTokenMove(held.id, target, facingAfterWalk(from, squares, held.facing));
-    // On its own turn, a move inside its reach is counted against its
-    // movement. One outside it is the table's to settle, and counts nothing.
-    const walked = actingTurn && reach ? reach.stops.get(cellKey(target)) : undefined;
-    if (walked && walked.feet > 0 && canEmit()) {
-      socket!.emitTurnUpdate({ movementSpent: actingTurn!.movementSpent + walked.feet });
-    }
-    // A drop of 10 feet or more on the way is a fall: the server rolls its
-    // damage and lands the creature Prone.
-    const fell = reach?.stops.get(cellKey(target))?.fallFeet ?? 0;
-    if (fell >= FALL_FEET && canEmit()) {
-      void socket!.resolveFall(held.id, fell).then((answer) =>
-        showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'info' : 'error')
-      );
-    }
     setHeld(null);
     setAttacking(null);
   };
@@ -1325,7 +1332,13 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         return;
       }
       const door = look.doorUnder(iso, view, walls, 12 / camera.zoom);
-      if (door?.type === 'door-locked') showToast('This door is locked.', 'info');
+      if (door?.type === 'door-locked')
+        showToast(
+          isDM
+            ? 'This door is locked. Unlock it with a right click in the top-down view.'
+            : 'This door is locked.',
+          'info'
+        );
       else if (door) look.toggleDoor(door);
       return;
     }
@@ -1935,17 +1948,17 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
             )}
           </div>
         )}
-      </div>
 
-      {look.offersPreview && !building && !brushMode && (
-        <PreviewControls
-          clearOfTurnBar
-          preview={preview ?? ownPreview}
-          choices={look.choices}
-          memberships={look.memberships}
-          tokens={tokens}
-        />
-      )}
+        {look.offersPreview && !building && !brushMode && (
+          <PreviewControls
+            inColumn
+            preview={preview ?? ownPreview}
+            choices={look.choices}
+            memberships={look.memberships}
+            tokens={tokens}
+          />
+        )}
+      </div>
 
       <TokenMenu
         menu={tokenMenu}
