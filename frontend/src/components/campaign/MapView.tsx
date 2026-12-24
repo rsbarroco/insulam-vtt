@@ -3,13 +3,8 @@
 //
 // Top-down (MapCanvas) is the full table: fog, lighting, walls and the DM's
 // tools. Tactical (TacticalMapCanvas) draws the same map on a diamond grid
-// with tile heights. Each viewer picks their own view, starting in the
-// tactical one where they may have it.
-//
-// The tactical view does not draw fog or dynamic lighting yet, so a player
-// is offered it only on a map with neither: on any other map the top-down
-// view is the one that hides what they may not see. The DM sees everything
-// in either view and may always switch.
+// with tile heights, and hides the same things from the same people. Each
+// viewer picks their own view, starting in the tactical one.
 // ============================================
 
 import { lazy, useEffect, useState } from 'react';
@@ -17,39 +12,25 @@ import { Box, Map as MapIcon } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import Button from '@/components/ui/Button';
-import type { CampaignMap, Token } from '@/types';
+import type { Token } from '@/types';
 import { isHeightGrid, type HeightGrid } from './map/iso/heightGrid';
 import { readScene } from '@/utils/mapScene';
+import { usePreviewChoice } from './usePreviewChoice';
 import TurnBar from './TurnBar';
 import ReactionPrompt from '@/components/campaign/ReactionPrompt';
 
 const MapCanvas = lazy(() => import('@/components/campaign/MapCanvas'));
 const TacticalMapCanvas = lazy(() => import('@/components/campaign/TacticalMapCanvas'));
 
-/** Whether this viewer may be shown the tactical view of a map. */
-export function tacticalViewAllowed(
-  map: Pick<CampaignMap, 'fogEnabled' | 'lightingEnabled'> | null,
-  role: string | null | undefined
-): boolean {
-  if (!map) return false;
-  if (role === 'DM') return true;
-  // Fog absent on an older payload means on, as everywhere else.
-  return (map.fogEnabled ?? true) === false && !map.lightingEnabled;
-}
-
 interface MapViewProps {
   onEditToken?: (token: Token) => void;
 }
 
 export default function MapView({ onEditToken }: MapViewProps) {
-  const { currentMap, setCurrentMap, userRole } = useCampaign();
+  const { currentMap, setCurrentMap } = useCampaign();
   const { socket } = useWebSocket();
-  // The tactical view is the default wherever this viewer may have it; a
-  // player on a map with fog or lighting falls back to the top-down view.
-  const [wantsTactical, setWantsTactical] = useState(true);
-
-  const allowed = tacticalViewAllowed(currentMap, userRole);
-  const tactical = wantsTactical && allowed;
+  const [tactical, setTactical] = useState(true);
+  const preview = usePreviewChoice();
 
   // Heights and the built scene change under either view, so they are taken in here, where the
   // listener outlives a switch between the two.
@@ -81,7 +62,7 @@ export default function MapView({ onEditToken }: MapViewProps) {
   // only its icon.
   const label = tactical ? 'Top-down view' : 'Tactical view';
   const viewSwitch =
-    currentMap && allowed ? (
+    currentMap ? (
       <Button
         variant="ghost"
         size="sm"
@@ -89,7 +70,7 @@ export default function MapView({ onEditToken }: MapViewProps) {
         aria-label={label}
         aria-pressed={tactical}
         title={tactical ? 'Switch to the top-down view' : 'Switch to the tactical view'}
-        onClick={() => setWantsTactical((current) => !current)}
+        onClick={() => setTactical((current) => !current)}
       >
         <span className="hidden sm:inline">{label}</span>
       </Button>
@@ -98,9 +79,9 @@ export default function MapView({ onEditToken }: MapViewProps) {
   return (
     <div className="relative w-full h-full">
       {tactical ? (
-        <TacticalMapCanvas onEditToken={onEditToken} viewSwitch={viewSwitch} />
+        <TacticalMapCanvas onEditToken={onEditToken} viewSwitch={viewSwitch} preview={preview} />
       ) : (
-        <MapCanvas onEditToken={onEditToken} viewSwitch={viewSwitch} />
+        <MapCanvas onEditToken={onEditToken} viewSwitch={viewSwitch} preview={preview} />
       )}
       {currentMap && <TurnBar />}
       {currentMap && socket && <ReactionPrompt socket={socket} />}

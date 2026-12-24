@@ -3,15 +3,15 @@
  * server reach the map whichever view is on screen.
  *
  * The two canvases are replaced by labels; what is checked is which one is
- * mounted and when the switch is offered. The tactical view draws no fog and
- * no dynamic lighting, so a player must never be given it on a map with
- * either.
+ * mounted, that everyone is offered the switch on every map, and that the
+ * DM's preview outlives it.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { CampaignMap } from '@/types';
+import type { PreviewChoice } from '../usePreviewChoice';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -74,25 +74,31 @@ vi.mock('@/contexts/CampaignContext', async () => {
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: h.socket }) }));
 // Each view shows the switch to the other in its own toolbar.
 vi.mock('@/components/campaign/MapCanvas', () => ({
-  default: ({ viewSwitch }: { viewSwitch?: ReactNode }) => (
+  default: ({ viewSwitch, preview }: { viewSwitch?: ReactNode; preview: PreviewChoice }) => (
     <div>
       top-down canvas
       {viewSwitch}
+      <button onClick={() => preview.setOn(!preview.on)}>
+        {preview.on ? 'previewing' : 'preview'}
+      </button>
     </div>
   ),
 }));
 vi.mock('@/components/campaign/TacticalMapCanvas', () => ({
-  default: ({ viewSwitch }: { viewSwitch?: ReactNode }) => (
+  default: ({ viewSwitch, preview }: { viewSwitch?: ReactNode; preview: PreviewChoice }) => (
     <div>
       tactical canvas
       {viewSwitch}
+      <button onClick={() => preview.setOn(!preview.on)}>
+        {preview.on ? 'previewing' : 'preview'}
+      </button>
     </div>
   ),
 }));
 vi.mock('@/components/campaign/TurnBar', () => ({ default: () => null }));
 vi.mock('@/components/campaign/ReactionPrompt', () => ({ default: () => null }));
 
-import MapView, { tacticalViewAllowed } from '../MapView';
+import MapView from '../MapView';
 
 const map = (over: Partial<CampaignMap> = {}): CampaignMap =>
   ({
@@ -119,26 +125,6 @@ beforeEach(() => {
   h.set({ userRole: 'DM', currentMap: map() });
 });
 
-describe('tacticalViewAllowed', () => {
-  it('always lets the DM switch', () => {
-    expect(tacticalViewAllowed(map({ fogEnabled: true, lightingEnabled: true }), 'DM')).toBe(true);
-  });
-
-  it('lets a player switch only on a map with no fog and no dynamic lighting', () => {
-    expect(tacticalViewAllowed(map(), 'PLAYER')).toBe(true);
-    expect(tacticalViewAllowed(map({ fogEnabled: true }), 'PLAYER')).toBe(false);
-    expect(tacticalViewAllowed(map({ lightingEnabled: true }), 'PLAYER')).toBe(false);
-  });
-
-  it('treats a map that does not say as fogged', () => {
-    expect(tacticalViewAllowed(map({ fogEnabled: undefined }), 'PLAYER')).toBe(false);
-  });
-
-  it('refuses when there is no map', () => {
-    expect(tacticalViewAllowed(null, 'DM')).toBe(false);
-  });
-});
-
 describe('MapView', () => {
   it('starts in the tactical view and switches both ways', async () => {
     await renderView();
@@ -153,51 +139,37 @@ describe('MapView', () => {
     expect(await screen.findByText('tactical canvas')).toBeInTheDocument();
   });
 
-  it('starts a player in the tactical view on a map with no fog and no lighting', async () => {
-    h.set({ userRole: 'PLAYER' });
-
+  it.each([
+    ['no fog and no lighting', {}],
+    ['fog', { fogEnabled: true }],
+    ['dynamic lighting', { lightingEnabled: true }],
+    ['nothing said about fog', { fogEnabled: undefined }],
+  ])('gives a player both views on a map with %s', async (_, over) => {
+    h.set({ userRole: 'PLAYER', currentMap: map(over) });
     await renderView();
-
     expect(screen.getByText('tactical canvas')).toBeInTheDocument();
+
+    switchTo('Top-down view');
+    expect(await screen.findByText('top-down canvas')).toBeInTheDocument();
   });
 
-  it('starts a player in the top-down view, with no switch, on a fogged map', async () => {
-    h.set({ userRole: 'PLAYER', currentMap: map({ fogEnabled: true }) });
-
-    await renderView();
-
-    expect(screen.getByText('top-down canvas')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Tactical view' })).not.toBeInTheDocument();
-  });
-
-  it('puts a player back in the top-down view when fog is switched on', async () => {
+  it('keeps the view on screen when fog is switched on', async () => {
     h.set({ userRole: 'PLAYER' });
     await renderView();
     await screen.findByText('tactical canvas');
 
     act(() => h.setCurrentMap(map({ fogEnabled: true })));
 
-    expect(await screen.findByText('top-down canvas')).toBeInTheDocument();
-    expect(screen.queryByText('tactical canvas')).not.toBeInTheDocument();
-  });
-
-  it('puts a player back in the top-down view when dynamic lighting is switched on', async () => {
-    h.set({ userRole: 'PLAYER' });
-    await renderView();
-    await screen.findByText('tactical canvas');
-
-    act(() => h.setCurrentMap(map({ lightingEnabled: true })));
-
-    expect(await screen.findByText('top-down canvas')).toBeInTheDocument();
-  });
-
-  it('keeps the DM in the tactical view when fog is switched on', async () => {
-    await renderView();
-    await screen.findByText('tactical canvas');
-
-    act(() => h.setCurrentMap(map({ fogEnabled: true })));
-
     expect(screen.getByText('tactical canvas')).toBeInTheDocument();
+  });
+
+  it("keeps the DM's preview when the view is switched", async () => {
+    await renderView();
+    switchTo('preview');
+    switchTo('Top-down view');
+    await screen.findByText('top-down canvas');
+
+    expect(screen.getByRole('button', { name: 'previewing' })).toBeInTheDocument();
   });
 
   it('takes in tile heights the server sends for this map', async () => {

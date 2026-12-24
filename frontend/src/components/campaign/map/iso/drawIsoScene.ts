@@ -28,7 +28,10 @@ import {
   type IsoToken,
   type LabelMemory,
 } from './drawFigures';
-import { paintBuiltScene, type BuiltScene } from './drawTerrain';
+import { frontSteps, paintBuiltScene, type BuiltScene } from './drawTerrain';
+import { isKnown, type SceneSight } from './sceneSight';
+import { paintPlainBoard, paintSight } from './drawSight';
+import { paintWalls, type WallPieces } from './drawMapWalls';
 
 export type { IsoToken } from './drawFigures';
 export { footprintHeight, nearestFootprintCell } from './footprint';
@@ -48,6 +51,12 @@ export interface IsoScene {
   /** Ground and scenery built by the DM, drawn over the picture. */
   readonly built?: BuiltScene | null;
   readonly tokens: readonly IsoToken[];
+  /** What this viewer may be shown; absent or null, everything. Heights, scenery and tokens come already cut to it. */
+  readonly sight?: SceneSight | null;
+  /** The map's walls and doors this viewer is shown, cut up by wallPieces. */
+  readonly walls?: WallPieces | null;
+  /** The door pointed at. */
+  readonly pointedDoorId?: string | null;
   /** Device pixels to a CSS pixel, which names and bars are sized by. */
   readonly pixelRatio?: number;
   /** The token pointed at, whose name is shown at any zoom. */
@@ -308,6 +317,18 @@ export function drawIsoScene(
     cell.x < origin.x + size.width &&
     cell.y < origin.y + size.height;
 
+  const dim = scene.sight ? paintSight(ctx, scene.sight, scene, camera, frontSteps) : null;
+  const walls = scene.walls?.size
+    ? paintWalls(ctx, scene.walls, view, camera.zoom, scene.pointedDoorId)
+    : null;
+  ctx.lineWidth = 1 / camera.zoom;
+  const outline = (diamond: Diamond) => {
+    if (!scene.showGrid) return;
+    traceDiamond(ctx, diamond);
+    ctx.lineWidth = 1 / camera.zoom;
+    ctx.strokeStyle = ISO_COLOURS.grid;
+    ctx.stroke();
+  };
   const painter = scene.built
     ? paintBuiltScene(
         ctx,
@@ -318,14 +339,23 @@ export function drawIsoScene(
           hasPicture: Boolean(scene.mapImage?.naturalWidth),
           showGrid: scene.showGrid,
           figures: ghost ? [...scene.tokens, ghost] : scene.tokens,
+          dim,
         },
         camera,
         canvas,
         (cell, height) => drawTileTop(ctx, cell, height, scene)
       )
-    : null;
+    : dim
+      ? paintPlainBoard(view, heights, dim, {
+          tile: (cell, height, diamond) => {
+            drawTileSides(ctx, diamond, height * stepH);
+            drawTileTop(ctx, cell, height, scene);
+          },
+          grid: outline,
+          onCanvas: (diamond) => onCanvas(diamond, 0, camera, canvas),
+        })
+      : null;
 
-  ctx.lineWidth = 1 / camera.zoom;
   for (const cell of drawOrder(view)) {
     const height = heightAt(heights, cell.x, cell.y);
     const diamond = cellDiamond(cell, height, view);
@@ -333,19 +363,16 @@ export function drawIsoScene(
     const tokens = standingOn.get(`${cell.x},${cell.y}`);
     // A token stands above its tile, so the tile being off the canvas does
     // not mean the token is; draw those tiles anyway.
-    if (!tokens && !painter?.holds(`${cell.x},${cell.y}`) && !onCanvas(diamond, drop, camera, canvas)) continue;
+    if (!tokens && !painter?.holds(`${cell.x},${cell.y}`) && !walls?.holds(`${cell.x},${cell.y}`) && !onCanvas(diamond, drop, camera, canvas)) continue;
 
     if (painter) painter.tile(cell, height, diamond);
     else {
       drawTileSides(ctx, diamond, drop);
       drawTileTop(ctx, cell, height, scene);
     }
-    if (scene.showGrid && !painter) {
-      traceDiamond(ctx, diamond);
-      ctx.strokeStyle = ISO_COLOURS.grid;
-      ctx.stroke();
-    }
+    if (!painter) outline(diamond);
     const key = `${cell.x},${cell.y}`;
+    const known = isKnown(scene.sight, cell);
     if (isDifficult(scene.heights, cell.x, cell.y))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.difficult, scene);
     if (isBlocked(scene.heights, cell.x, cell.y) && !painter?.closedByScenery(cell))
@@ -358,9 +385,9 @@ export function drawIsoScene(
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zoneHot, scene);
     if (scene.area?.has(key))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.area, scene);
-    else if (pathCells.has(key))
+    else if (known && pathCells.has(key))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.path, scene);
-    else if (reachCells.has(key))
+    else if (known && reachCells.has(key))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.reach, scene);
     if (scene.drop && tinted(cell, scene.drop.cell, scene.drop.token.size)) {
       tintFootprint(
@@ -377,10 +404,15 @@ export function drawIsoScene(
     } else if (scene.hoverCell && scene.hoverCell.x === cell.x && scene.hoverCell.y === cell.y) {
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.hover, scene);
     }
+    walls?.draw(key, false);
     painter?.props(key);
     if (tokens) {
-      for (const token of tokens) drawStandingToken(ctx, token, scene, camera.zoom);
+      for (const token of tokens) {
+        if (dim) dim.token(token);
+        else drawStandingToken(ctx, token, scene, camera.zoom);
+      }
     }
+    walls?.draw(key, true);
   }
 
   painter?.finish();

@@ -56,6 +56,7 @@ import {
   type Point,
   type QuarterTurn,
 } from './projection';
+import type { SightPainter } from './drawSight';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -220,13 +221,15 @@ export function paintBuiltScene(
       readonly cell: Cell;
       readonly size: { width: number; height: number };
     }[];
+    /** What of it this viewer may see, or null for everything. */
+    readonly dim?: SightPainter | null;
   },
   camera: { readonly zoom: number; readonly pan: Point },
   canvas: { width: number; height: number },
   /** Lay the map's picture over the top of a cell. */
   pictureTop: (cell: Cell, height: number) => void
 ): ScenePainter {
-  const { view, heights, hasPicture, showGrid } = board;
+  const { view, heights, hasPicture, showGrid, dim } = board;
   const { scene } = built;
   const { halfW, halfH, stepH } = isoMetrics(view.gridSize);
   const frame = startFrame();
@@ -416,11 +419,13 @@ export function paintBuiltScene(
       const xs = corners.map((p) => p.x);
       const ys = corners.map((p) => p.y);
       if (!seen(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys))) continue;
+      if (dim && !dim.knowsAny(bx * BLOCK, view.rows - d1, x1, view.rows - by * BLOCK)) continue;
       if (hasPicture) {
         for (let down = by * BLOCK; down < d1; down++) {
           for (let x = bx * BLOCK; x < x1; x++) {
             const cell = { x, y: view.rows - 1 - down };
-            if (groundOf(cell) === 'none' && flat(cell)) pictureTop(cell, 0);
+            if (groundOf(cell) === 'none' && flat(cell) && (!dim || dim.known(cell)))
+              pictureTop(cell, 0);
           }
         }
       }
@@ -480,7 +485,7 @@ export function paintBuiltScene(
   for (let y = 0; y < view.rows; y++) {
     for (let x = 0; x < view.cols; x++) {
       const cell = { x, y };
-      if (!flat(cell)) continue;
+      if (!flat(cell) || (dim && !dim.known(cell))) continue;
       const atEdge = !inside(step(cell, front.left)) || !inside(step(cell, front.right));
       if (!heights && !atEdge && !tufted) continue;
       const d = cellDiamond(cell, 0, view);
@@ -496,7 +501,7 @@ export function paintBuiltScene(
     for (let y = 0; y < view.rows; y++) {
       for (let x = 0; x < view.cols; x++) {
         const cell = { x, y };
-        if (hash(x, y, 31) > 0.42 || !flat(cell)) continue;
+        if (hash(x, y, 31) > 0.42 || !flat(cell) || (dim && !dim.known(cell))) continue;
         const { u, v } = toBoard(x + 0.5, y + 0.5, view);
         cells.push({ cell, depth: u + v });
       }
@@ -507,6 +512,7 @@ export function paintBuiltScene(
       if (seenCell(d)) growth(cell, d);
     }
   }
+  dim?.ground();
 
   // ── When each piece of scenery is drawn ──────────────────────────────────
   const figures: Figure[] = board.figures.map((figure) => {
@@ -550,15 +556,22 @@ export function paintBuiltScene(
       for (let u = u0; u < u1 && !cut; u++) cut = raised(cellAt(u, v1), entry.height);
       for (let v = v0; v < v1 && !cut; v++) cut = raised(cellAt(u1, v), entry.height);
     }
-    for (const strip of stripsOf(entry, cut)) {
+    const whole = isGhost || !dim || dim.whole(entry);
+    if (!isGhost && dim) pictures.set(entry, dim.scenery(entry, picture));
+    for (const strip of stripsOf(entry, cut || (wide && !whole))) {
       const key = cellAt(strip.u, strip.v);
+      if (!whole && !dim!.known(cellOfKey(key))) continue;
       const list = after.get(key);
       if (list) list.push(strip);
       else after.set(key, [strip]);
     }
   }
-  function raised(key: string, above: number): boolean {
+  function cellOfKey(key: string): Cell {
     const [x, y] = key.split(',').map(Number);
+    return { x, y };
+  }
+  function raised(key: string, above: number): boolean {
+    const { x, y } = cellOfKey(key);
     return heightAt(heights, x, y) > above;
   }
 
@@ -569,7 +582,7 @@ export function paintBuiltScene(
 
   return {
     tile(cell, height, d) {
-      if (height === 0) return;
+      if (height === 0 || (dim && !dim.known(cell))) return;
       sides(cell, height, d);
       const ground = groundOf(cell);
       if (ground === 'none' && hasPicture) pictureTop(cell, height);
@@ -623,6 +636,7 @@ export function paintBuiltScene(
       if (lower(front.right, -1)) edge(d.left, d.top, clear('#2d2338', 0.4), thin);
       if (lower(front.left, -1)) edge(d.top, d.right, clear('#2d2338', 0.4), thin);
       growth(cell, d);
+      dim?.tile(cell, height, d);
     },
     holds: (key) => after.has(key),
     closedByScenery: (cell) => held.has(cell.y * scene.cols + cell.x),
@@ -636,6 +650,7 @@ export function paintBuiltScene(
           shadowOf(entry);
         }
         drawPropStrip(ctx, strip, pictures.get(entry)!, alphas.get(entry) ?? 1, view);
+        dim?.flame(entry);
       }
     },
     finish() {

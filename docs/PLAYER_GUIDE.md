@@ -352,7 +352,7 @@ In the tactical view your character stands on its square as a **figure**. A char
 
 ### The tactical view
 
-When your DM is using a map without fog of war or dynamic lighting, a **Tactical view** button appears at the top of the map. It shows the same map from an angle, with raised ground drawn as raised tiles, the way tactical role-playing games do. **Top-down view** takes you back. The choice is yours alone; nobody else's view changes.
+The map opens in the tactical view: the map from an angle, with raised ground drawn as raised tiles, the way tactical role-playing games do. The **Top-down view** button at the top of the map shows it from straight above, and **Tactical view** brings you back. The choice is yours alone; nobody else's view changes.
 
 - **Turn the view** a quarter turn at a time with the two arrow buttons or the **Q** and **E** keys, so nothing stays hidden behind a tall tile.
 - **Zoom** with the mouse wheel or the magnifying-glass buttons (a phone has only the buttons), **drag** to pan, and use the frame button to fit the whole map back on screen.
@@ -362,6 +362,8 @@ When your DM is using a map without fog of war or dynamic lighting, a **Tactical
 - **Your token's menu.** Right-click a token you control, or hold a finger on it: change its hit points, mark **Conditions**, **Turn to face** north, east, south or west, open its sheet, or **Roll...**.
 - **From the keyboard**, press **Tab** until a token's name appears at the bottom of the map, choose a token with the arrow keys, and press **Enter** for its menu. **Esc** closes it.
 - Under the buttons at the top you see the square under your pointer and its height, and, while you carry your token, what a click does.
+- With fog of war or dynamic lighting on, this view hides what the top-down view hides. A square you have not seen is plain darkness: no height, no scenery and no creature. A place you remember is dim, and shows the ground and scenery but not who is there now. What you see now is as bright as its light, lit in the colour of the lamps and torches your DM placed; on a map in the dark, lamp posts and campfires you can see glow. The reach of your token is tinted only on squares you know, and the hint counts unseen ground as open and level.
+- **Doors** stand up from the floor. Click one you can see to open or close it. On a map without dynamic lighting you also see the walls your DM drew as low, see-through screens.
 - Your DM can build the map from ground and scenery: trees, houses, walls, furniture. A piece turns pale while a token stands behind it, and your DM may have made its squares impassable. With two fingers on a touch screen you move and zoom the map.
 - What your character stands as is yours to choose: see [Your character's figure](#your-characters-figure).
 - If a token has a speed, pointing at it or picking it up tints the squares it can reach this turn in blue, and the hint counts the feet to the square you are pointing at and warns of a fall. Stepping off a drop of 10 feet or more is a fall: the VTT rolls the damage (1d6 for every 10 feet), takes it from your hit points and leaves you **Prone**. You can still put your token down outside them, on a square tinted amber; your DM decides whether that stands.
@@ -375,7 +377,7 @@ On a touch screen, in the tactical view, a long press (half a second, without mo
 
 **Walls.** Wall of Fire, Blade Barrier, Wall of Thorns, Wall of Force, Wall of Stone and Wall of Ice are placed from the attack menu opened on an empty square while you carry your token. For a line, press **Start here** under the spell on the square where the wall starts (the menu closes and a message reminds you), then open the menu on the square where it ends and cast it. For a ring, choose **Ring** and its radius on the square at its centre. Wall of Fire asks which side burns. The VTT rolls the saves of the creatures standing in the wall as it appears; afterwards Wall of Fire burns a creature that enters it, or ends its turn in it or within 10 feet of the burning side, Blade Barrier and Wall of Thorns make a creature that enters them or ends its turn there save, and both are Difficult Terrain. Nobody moves through Wall of Force, Stone or Ice: the reach goes round them. The wall ends with your concentration.
 
-The ruler and the AoE shape tool are in the top-down view only for now. If the DM switches fog or lighting on while you are in the tactical view, the map goes back to the top-down view by itself.
+The ruler and the AoE shape tool are in the top-down view only for now. If the DM switches fog or lighting on or off, the view you are in changes with it.
 
 ## Your Own Notes
 
