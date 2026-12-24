@@ -288,7 +288,9 @@ describe('revealing and covering', () => {
     ada.forget();
     await fog(dm, { op: 'hide', cells: [cell(8, 8)] });
     expect(ada.of('token:disappeared')).toEqual([{ tokenId: OGRE, mapId }]);
-    expect(JSON.stringify(ada.of('heights:replaced').pop())).not.toContain(String(HIDDEN_HEIGHT));
+    // The list alone: a map's random id can hold the same digits.
+    const { tileHeights } = ada.of('heights:replaced').pop() as { tileHeights: { heights: number[] } };
+    expect(tileHeights.heights).not.toContain(HIDDEN_HEIGHT);
     // The DM hears of the fog alone, and has the whole grid.
     expect(dm.of('fog:updated')).toHaveLength(2);
     expect(dm.of('token:disappeared')).toEqual([]);
