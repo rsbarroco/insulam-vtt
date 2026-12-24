@@ -44,7 +44,7 @@ import { choiceCount, choiceDue, FEATURE_CHOICES, featOpen, openOptions, type Ch
 import { featureParagraphs } from './featureText';
 import { ABILITY_LABEL, CASTING_ABILITIES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, speciesSpellsOf, type CastingAbility, type MagicInitiateList, type MagicInitiatePick } from './grantedSpells';
 import { mergeLevel, type Change } from './mergeSheet';
-import { allFeats, findFeat } from './origins';
+import { allFeats, featInCampaign, findFeat } from './origins';
 import { averageDice, bareName, featureNames, plainName, readClasses, readScores, readState, showsSubclass, type Sheet } from './readSheet';
 import { featDetail, optionOf, Questions, sameSpell, spellOption, type Answers, type Question, type QuestionOption } from './questions';
 import { canLearn, classSpellcasting, classSpellList, spellAllowance, type SpellPicks } from './spellChoices';
@@ -259,7 +259,7 @@ export function planLevel(
         .filter((feat) => (feat.category !== 'Epic Boon' || to >= 19) && featOpen(feat.name, taken))
         .map((feat) => {
           const refusal = prerequisiteRefusal(feat, { level: to, levels, scores: state.scores });
-          return { value: feat.name, label: feat.name, hint: feat.category, detail: featDetail(feat), ...(refusal ? { disabled: refusal } : {}) };
+          return { value: feat.name, label: feat.name, hint: feat.category, detail: featDetail(featInCampaign(feat, rules)), ...(refusal ? { disabled: refusal } : {}) };
         })
         .sort((a, b) => Number(b.hint === 'Epic Boon') - Number(a.hint === 'Epic Boon')),
     });

@@ -334,7 +334,7 @@ async function spellsAtTurnStart(io: Server, _socket: AuthenticatedSocket, campa
     await changeTokens(io, campaignId, mapId, (list) =>
       list.map((entry) =>
         vanishedOf(entry.metadata) && /aberration|celestial|elemental|fey|fiend/i.test(creatureTypeOf(entry) ?? '') && lastingSpellsOf(entry.metadata).some((kept) => kept.running && banished.includes(kept.running))
-          ? withMetadata(entry, { [VANISHED]: { ...vanishedOf(entry.metadata)!, gone: true } })
+          ? { ...withMetadata(entry, { [VANISHED]: { ...vanishedOf(entry.metadata)!, gone: true } }), visible: false }
           : entry
       )
     );

@@ -75,6 +75,12 @@ export const findSpecies = finder(SPECIES);
 /** A feat by name. "Magic Initiate (Cleric)" finds Magic Initiate. */
 export const findFeat = (name: string | null | undefined): Feat | null => finder(FEATS)(name?.replace(/\s*\(.*\)\s*$/, ''));
 
+/** A feat with its text as the campaign has it: the printed limit of 20 on an ability score is the campaign's own. */
+export function featInCampaign(feat: Feat, rules: CharacterRules): Feat {
+  const told = (text: string) => text.replace(/(above|to a maximum of) 20\b/g, `$1 ${abilityScoreCap(rules)}`);
+  return { ...feat, description: told(feat.description), benefits: feat.benefits.map((benefit) => ({ ...benefit, text: told(benefit.text) })) };
+}
+
 export function featsOf(category: FeatCategory): Feat[] {
   return FEATS.filter((feat) => feat.category === category);
 }

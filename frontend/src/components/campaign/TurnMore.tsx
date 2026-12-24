@@ -3,16 +3,33 @@
 //
 // A character of two classes has a dozen features on its turn, and the bar
 // that held them all covered the lower map. The bar keeps what every turn
-// uses; the rest opens above it, and stays open until it is closed. What a
-// feature asks (whom to heal, how much) opens inside, in line.
+// uses; the rest opens above it, and stays open until it is closed. On a phone
+// it lies over the board, so there it closes once something in it was used.
+// What a feature asks (whom to heal, how much) opens inside, in line.
 // ============================================
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 
-export default function TurnMore({ name, children }: { name: string; children: ReactNode }) {
+export default function TurnMore({
+  name,
+  used = 0,
+  children,
+}: {
+  name: string;
+  /** How many times something in it was used so far. */
+  used?: number;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
+  const narrow = useMediaQuery('(max-width: 639px)');
+  const [seen, setSeen] = useState(used);
+  if (used !== seen) {
+    setSeen(used);
+    if (narrow) setOpen(false);
+  }
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {

@@ -335,6 +335,26 @@ describe('moves of half the Speed', () => {
   });
 });
 
+describe('a move of half a Speed of 0', () => {
+  const critical = async (conditions: string[], steadyAim: boolean) => {
+    await hero({ class: 'Fighter', level: 3, speed: 30, ...features('Remarkable Athlete') });
+    await change(HERO, { conditions });
+    fight();
+    const combat = getState(campaignId);
+    setState(campaignId, { ...combat, turn: { ...combat.turn!, ...(steadyAim ? { steadyAim: 'ready' as const } : {}) } });
+    rolls = [20, 20];
+    return (await swing('Longsword')).summary;
+  };
+
+  it('is none: Remarkable Athlete says nothing after Steady Aim, or while Grappled', async () => {
+    expect(await critical([], false)).toContain('Remarkable Athlete: Hero can move 15 ft more');
+    for (const [conditions, steadyAim] of [[[], true], [['Grappled'], false]] as const) {
+      expect(await critical([...conditions], steadyAim)).not.toContain('Remarkable Athlete');
+      expect(getState(campaignId).turn!.halfMoves).toBeUndefined();
+    }
+  });
+});
+
 it('Tactical Master: Sap in place of the weapon’s mastery, for a Fighter that has the feature', async () => {
   await hero({ class: 'Fighter', level: 9, ...features('Weapon Mastery') });
   fight();

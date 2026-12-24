@@ -43,11 +43,12 @@ import { challengeNumber } from '../../rules/dnd/monsters';
 import type { ResourceName } from '../../rules/dnd/resources';
 import {
   actionsOf, applyDealt, applyRiders, combatant, currentMapOf, dailyUseRefusal, endSpells, giveTemporaryHitPointsTo, healToken, hiddenFromPlayers, keptFrom, mostHealing, offerCounterspell,
-  releaseSpellConditions, sheetOf, spendAction, spendBonusAction, spendDailyUse, spendSheetUse, spendSlot, standing, startConcentration, takeCondition,
+  releaseSpellConditions, sheetOf, spendAction, spendBonusAction, spendDailyUse, spendSheetUse, standing, startConcentration, takeCondition,
 } from './combat';
 import { castingModifierOf, endedByActing, endEffectOn, killOutright, saveAgainst, spellRefusal, tellTable } from './spellHooks';
 import { fogHides } from '../../utils/fogMask';
 import { resendInitiativeState } from './initiative';
+import { payForCast, secondSlotRefusal } from './slotCasts';
 import { castingMetamagic, extendCasting, quickenedAction, raisedBy, spendMetamagic } from './metamagic';
 import { arrivalRefusal, boardOf, cellsOf, moveTo, overlaps, seesSquare, type Moved, type PlayedMap } from './castPlace';
 import { changeSheet, useTableFeature } from './tableFeatures';
@@ -185,10 +186,10 @@ async function castRestore(cast: Casting): Promise<Outcome> {
     const how = rolled && rolled.dice.length > 0 ? ` (${dice!.count}d${dice!.sides} [${rolled.dice.join(', ')}])` : '';
     lines.push(`${token.name} regains ${amount} Hit Points${how}${ended.length > 0 ? ` and is no longer ${ended.join(' and ')}` : ''}`);
   }
-  const blessed = blessedHealerHealing(sheet, cast.slotLevel, healedAnother);
-  if (blessed > 0) {
-    await healToken(io, campaignId, map.id, caster, blessed);
-    lines.push(`${caster.name} regains ${blessed} Hit Points (Blessed Healer)`);
+  const owed = blessedHealerHealing(sheet, cast.slotLevel, healedAnother);
+  if (owed > 0) {
+    const blessed = await healToken(io, campaignId, map.id, caster, owed);
+    if (blessed > 0) lines.push(`${caster.name} regains ${blessed} Hit Points (Blessed Healer)`);
   }
   if (spell.id === 'regenerate') await begin(cast, targets.map((token) => ({ tokenId: token.id, effect: {} })));
   return { lines };
@@ -563,6 +564,8 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
   if (noUseLeft) return refuse(noUseLeft);
   const priced = ritual ? { action: listed, slotLevel: null } : castWithSlot(sheet as SheetSpellcasting | null, listed, data.slotLevel, raisedBy(data.metamagic));
   if ('error' in priced) return refuse(priced.error);
+  const secondSlot = secondSlotRefusal(socket, campaignId, caster, priced.slotLevel);
+  if (secondSlot) return refuse(secondSlot);
   const meta = data.metamagic ? castingMetamagic(campaignId, caster, sheet, priced.action.cast ? priced.action : listed, data.metamagic, data.targetIds ?? [], priced.slotLevel) : null;
   if (meta && 'error' in meta) return refuse(meta.error);
   const action = quickenedAction(priced.action.cast ? priced.action : listed, meta);
@@ -620,7 +623,8 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
   }
 
   const undo = await prepareUndo(campaignId, map.id, [caster.characterId, ...targets.map((token) => token.characterId)]);
-  if (priced.slotLevel !== null && !(await spendSlot(campaignId, socket.userId!, caster.characterId!, priced.slotLevel))) return refuse(`No level ${priced.slotLevel} spell slot left to cast ${spell.name}`);
+  const unpaid = await payForCast(socket, campaignId, caster, spell.name, priced.slotLevel);
+  if (unpaid) return refuse(unpaid);
   if (!ritual && listed.perDay && !(await spendDailyUse(io, campaignId, map.id, caster.id, listed.name, listed.perDay))) return refuse(`${caster.name} has no use of ${listed.name} left today`);
   if (!ritual && listed.freeCast && !listed.freeCast.atWill && !(await spendSheetUse(campaignId, caster, listed.freeCast.resource as ResourceName))) return refuse(`No use of ${listed.name} left until a Long Rest`);
 

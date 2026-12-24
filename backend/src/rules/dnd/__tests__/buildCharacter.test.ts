@@ -6,7 +6,7 @@
 import { DEFAULT_CHARACTER_RULES as house, RULES_AS_WRITTEN as written } from '../../../utils/characterRules';
 import { dnd5eCharacterDataSchema } from '../../../validators/game-systems/dnd5e.schema';
 import { buildCharacter, classSkillChoices, featPointsRule, skillKey, type CharacterChoices } from '../buildCharacter';
-import { findFeat } from '../origins';
+import { featInCampaign, findFeat } from '../origins';
 import { spellActionsFromSheet } from '../spells';
 import { dnd5eSpellAttackBonus, dnd5eSpellSaveDC } from '../../../utils/rules/dnd5e';
 
@@ -222,6 +222,12 @@ describe('feats that raise a score', () => {
     expect(featPointsRule(findFeat('Grappler')!, house)).toEqual({ total: 1, among: ['str', 'dex'], cap: 22 });
     expect(featPointsRule(findFeat('Boon of Spell Recall')!, house)).toEqual({ total: 1, among: ['int', 'wis', 'cha'], cap: 30 });
     expect(featPointsRule(findFeat('Alert')!, house)).toBeNull();
+    // What the feat says of the limit is what the campaign has.
+    const told = (name: string, rules: typeof house) => JSON.stringify(featInCampaign(findFeat(name)!, rules));
+    expect(told('Ability Score Improvement', house)).toContain('an ability score above 22');
+    expect(told('Ability Score Improvement', written)).toContain('an ability score above 20');
+    expect(told('Grappler', house)).toContain('to a maximum of 22');
+    expect(told('Boon of Irresistible Offense', house)).toContain('to a maximum of 30');
   });
 });
 

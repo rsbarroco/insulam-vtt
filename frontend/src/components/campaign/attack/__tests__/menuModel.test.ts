@@ -3,6 +3,7 @@ import type { CombatActionSummary, TurnState } from '@/types';
 import {
   costMarks,
   grouped,
+  helpUnavailable,
   matches,
   offered,
   reachingFirst,
@@ -236,4 +237,29 @@ describe('reachingFirst', () => {
     expect(choices(5)).toEqual([sword.index, bow.index]);
     expect(choices(null)).toEqual([sword.index, bow.index]);
   });
+});
+
+describe('one spell slot a turn', () => {
+  const moment: Moment = { ...calm, turn: turn({ action: 'Magic' }), slotCast: true };
+  const reason = 'One spell slot a turn: already used on a spell';
+
+  it('closes the spells that need a slot, whatever they cost, and says why', () => {
+    const word = { ...shield, name: 'Healing Word', cost: 'bonusAction' as const };
+    expect(unavailable(word, { ...moment, turn: turn() })).toEqual({ reason, refused: false });
+    expect(unavailable(shield, { ...moment, turn: null })).toEqual({ reason, refused: false });
+  });
+
+  it('leaves cantrips and weapons alone', () => {
+    expect(unavailable(bolt, { ...moment, turn: turn() })).toBeNull();
+    expect(unavailable(sword, { ...moment, turn: turn() })).toBeNull();
+  });
+});
+
+it('offers the Help action against a creature within 5 feet only', () => {
+  expect(helpUnavailable({ ...calm, distanceFeet: 5 })).toEqual({});
+  expect(helpUnavailable({ ...calm, distanceFeet: 30 })).toEqual({
+    spent: 'Out of range: 30 ft away, reaches 5 ft',
+    refused: true,
+  });
+  expect(helpUnavailable({ ...calm, turn: turn({ action: 'Attack' }) }).spent).toContain('Attack');
 });

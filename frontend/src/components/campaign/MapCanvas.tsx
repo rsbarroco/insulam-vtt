@@ -105,6 +105,7 @@ import { mapImageState } from './map/mapImageState';
 import { useMapPicture } from './map/iso/sceneFromAbove';
 import { readScene } from '@/utils/mapScene';
 import { withScenery } from '@/utils/sceneRules';
+import { useViewCentre } from '@/utils/viewCentre';
 import { useTokenImages } from './map/useTokenImages';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
@@ -1819,6 +1820,13 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
   // ============================================
   // Mouse Event Handlers
   // ============================================
+
+  useViewCentre(currentMap?.id, () => {
+    if (!currentMap || canvasSize.width === 0) return null;
+    const at = screenToMapPx(canvasSize.width / 2, canvasSize.height / 2);
+    const cell = { x: Math.floor(at.x / currentMap.gridSize), y: Math.floor(at.y / currentMap.gridSize) };
+    return cell.x >= 0 && cell.y >= 0 && cell.x < currentMap.width && cell.y < currentMap.height ? cell : null;
+  });
 
   // Helper: convert screen coords to map-space pixel coords (not grid coords)
   const screenToMapPx = (screenX: number, screenY: number) => {

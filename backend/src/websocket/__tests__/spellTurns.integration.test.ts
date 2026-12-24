@@ -352,6 +352,27 @@ describe('Banishment', () => {
     expect(Math.max(Math.abs(back.position.x - 2), Math.abs(back.position.y - 1))).toBe(1);
   });
 
+  it('keeps a creature of another plane away after its minute, its hidden token holding no space until the DM shows it', async () => {
+    await caster([['Banishment', 4]], { '4': 2 }, {});
+    await change(OGRE, { statBlock: { ...ogreBlock, creatureType: 'Large Fiend' } });
+    fight();
+    rolls = [1];
+    expect((await act('combat.save', 'Banishment', { sourceId: HERO, targetIds: [OGRE] })).ok).toBe(true);
+    // Its last round: it is over as the caster's next turn starts.
+    const running = (await tokenNow(HERO)).metadata!.running as Array<Record<string, unknown>>;
+    await change(HERO, { metadata: { running: running.map((entry) => ({ ...entry, rounds: 1 })) } });
+    for (let turns = 0; turns < 8 && (await tokenNow(OGRE)).metadata?.spellEffects !== undefined && ((await tokenNow(OGRE)).metadata!.spellEffects as unknown[]).length > 0; turns++) await pass();
+    expect(await tokenNow(OGRE)).toMatchObject({ visible: false, metadata: { vanished: { gone: true } } });
+
+    const at = (await tokenNow(OGRE)).position;
+    const walk = () => new Promise<Answer>((resolve) => player.emit('token.move.end', { tokenId: HERO, mapId, x: at.x, y: at.y }, resolve));
+    expect(await walk()).toMatchObject({ ok: true });
+    // Any other hidden creature still blocks the way.
+    await change(HERO, { position: { x: at.x - 1, y: at.y } });
+    await change(OGRE, { metadata: {} });
+    expect(await walk()).toMatchObject({ ok: false, error: 'The way is blocked' });
+  });
+
   it('is undone whole', async () => {
     await caster([['Banishment', 4]], { '4': 2 }, {});
     fight();

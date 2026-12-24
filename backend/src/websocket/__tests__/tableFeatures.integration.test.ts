@@ -311,6 +311,10 @@ const answering = (...choices: Array<string | null>) => {
 const undo = () => ask(dm, 'combat.undo', {});
 const usesOf = async (name: string) => (await sheetNow()).featureUses?.[name] ?? 0;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 80));
+const until = async (done: () => boolean) => {
+  for (let tries = 0; tries < 200 && !done(); tries++) await new Promise((resolve) => setTimeout(resolve, 20));
+  if (!done()) throw new Error(`Never came: ${done.toString()}`);
+};
 
 describe('the Dragonborn', () => {
   const dragonborn = (level: number) => hero({ species: 'Dragonborn (Red)', level, class: 'Fighter', stats: { ...heroSheet().stats, constitution: { score: 14, modifier: 2 } } });
@@ -697,6 +701,53 @@ it('Alert waits for an ally that has not rolled, and offers its number once it h
   const order = getState(campaignId).combatants;
   expect(order.find((combatant) => combatant.tokenId === HERO)!.initiative).toBe(3);
   expect(asked[0]).toContain(`rolls Initiative: ${order.find((combatant) => combatant.tokenId === ALLY)!.initiative}.`);
+});
+
+describe('Alert, when the DM starts the fight before every ally has rolled', () => {
+  const start = async (ogre: number) => {
+    await hero({ level: 1, ...features('Alert') });
+    fight();
+    const state = getState(campaignId);
+    setState(campaignId, { ...state, active: false, combatants: state.combatants.map((combatant) => ({ ...combatant, initiative: combatant.tokenId === OGRE ? ogre : null })) });
+    dm.emit('initiative.roll', { tokenId: HERO, mapId });
+    await until(() => getState(campaignId).combatants.some((combatant) => combatant.tokenId === HERO && combatant.initiative !== null));
+    await settled();
+    dm.emit('initiative.start');
+    await until(() => getState(campaignId).active);
+  };
+  const number = (tokenId: string) => getState(campaignId).combatants.find((combatant) => combatant.tokenId === tokenId)!.initiative;
+
+  it('goes on waiting, and offers the ally’s number once it has rolled', async () => {
+    await start(40);
+    expect(getState(campaignId).currentTokenId).toBe(OGRE);
+    const asked = answering('Ally (33)');
+    dm.emit('initiative.set', { tokenId: ALLY, mapId, value: 33 });
+    await until(() => number(HERO) === 33);
+    expect(asked).toHaveLength(1);
+    expect(getState(campaignId).currentTokenId).toBe(OGRE);
+  });
+
+  it('gives the ally the turn when the holder’s own had only started', async () => {
+    await start(-10);
+    expect(getState(campaignId).currentTokenId).toBe(HERO);
+    answering('Ally (33)');
+    dm.emit('initiative.set', { tokenId: ALLY, mapId, value: 33 });
+    await until(() => number(HERO) === 33);
+    expect(getState(campaignId)).toMatchObject({ currentTokenId: ALLY, round: 1 });
+    expect(getState(campaignId).combatants[0].tokenId).toBe(HERO);
+  });
+
+  it('closes once the holder has had a turn', async () => {
+    await start(-10);
+    const asked = answering('Ally (33)');
+    dm.emit('initiative.next');
+    await until(() => getState(campaignId).currentTokenId === OGRE);
+    dm.emit('initiative.set', { tokenId: ALLY, mapId, value: 33 });
+    await until(() => number(ALLY) === 33);
+    await settled();
+    await settled();
+    expect(asked).toEqual([]);
+  });
 });
 
 it('Words of Creation: Power Word Kill on two creatures within 10 feet of each other', async () => {

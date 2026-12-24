@@ -316,6 +316,16 @@ export function missing(name: string, state: BuilderState, catalogue: DndRulesCa
   return out;
 }
 
+/** Everything left to choose, the name aside: the form's own parts, then the questions the server puts. */
+export const stillToChoose = (
+  state: BuilderState,
+  catalogue: DndRulesCatalogue,
+  questions: readonly DndBuildQuestion[]
+): string[] => [
+  ...missing('named', state, catalogue),
+  ...questions.flatMap((question) => lackingIn(question) ?? []),
+];
+
 // ── Starting equipment ────────────────────────────────
 
 /** The starting equipment the first class and the background offer. */

@@ -37,10 +37,11 @@ const catalogue = (rules = DEFAULT_CHARACTER_RULES): DndRulesCatalogue => ({
 });
 
 let latest: BuilderState;
+let left: string[] | null;
 function Harness() {
   const [state, setState] = useState(initialState);
   latest = state;
-  return <DndCharacterBuilder campaignId="campaign-1" state={state} onChange={setState} onCatalogue={() => {}} />;
+  return <DndCharacterBuilder campaignId="campaign-1" state={state} onChange={setState} onCatalogue={() => {}} onLacking={(lacking) => (left = lacking)} />;
 }
 
 const question = (patch: Partial<DndBuildQuestion>): DndBuildQuestion => ({
@@ -158,4 +159,24 @@ it('lays spells out by level, searches a long list, and says why one cannot be t
   expect(within(book).queryByLabelText('Spell 3')).not.toBeInTheDocument();
   expect(within(book).getByLabelText('Spell 20')).toBeInTheDocument();
   expect(book).toHaveTextContent('Chosen: Spell 3');
+});
+
+it('says what is still to choose as the form is filled in, the equipment among it', async () => {
+  const base = catalogue();
+  api.getDndRules.mockResolvedValue({
+    ...base,
+    classes: base.classes.map((entry) => ({ ...entry, startingEquipment: [{ option: 'A', gold: 4, text: 'Greatsword and 4 GP', items: [] }] })),
+  });
+  asking((draft) => (draft.classes.includes('Fighter') ? [question({ title: 'Fighting Style', options: options('Archery') })] : []));
+  render(<Harness />);
+  await screen.findByLabelText('Species');
+  expect(left).toEqual(['a species', 'a background', 'a class', 'the background’s ability scores', 'an origin feat']);
+  await userEvent.selectOptions(screen.getByLabelText('Class'), 'Fighter');
+  await waitFor(() => expect(left).toContain('Fighting Style'));
+  expect(left).toContain("the Fighter's starting equipment");
+  const equipment = screen.getByRole('group', { name: /Fighter starting equipment/ });
+  expect(equipment).toHaveTextContent('Still to choose');
+  await userEvent.click(within(equipment).getByRole('radio'));
+  expect(equipment).not.toHaveTextContent('Still to choose');
+  expect(left).not.toContain("the Fighter's starting equipment");
 });

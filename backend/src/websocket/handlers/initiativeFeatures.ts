@@ -2,6 +2,7 @@
 // rules leave it a choice, after the order has gone out to the table.
 
 import type { Server } from 'socket.io';
+import { z } from 'zod';
 import { prisma } from '../../config/database';
 import { rollDie } from '../../rules/dnd/d20';
 import { initiativeOptions, PERSISTENT_RAGE, persistentRage, regainedAtInitiative, UNCANNY_METABOLISM, uncannyMetabolism } from '../../rules/dnd/initiativeFeatures';
@@ -10,7 +11,9 @@ import { applyHpDelta } from './characters';
 import type { Token } from '../shared';
 import { askReaction } from '../reactionPrompts';
 import { emitCharacterUpdated } from '../utils';
-import { getState, setState, sortCombatants } from '../initiativeState';
+import { keepInFight } from '../fightStore';
+import { freshTurn, getState, setState, sortCombatants, type CombatState } from '../initiativeState';
+import { onTurnEnd } from '../turnHooks';
 import { resendInitiativeState } from './initiative';
 import { commitUndo, prepareUndo } from '../combatUndo';
 import { hasFeat } from '../../rules/dnd/feats';
@@ -81,12 +84,21 @@ async function ownFeatures(io: Server, campaignId: string, token: Token): Promis
 
 /** Creatures with Alert whose question waits for an ally's Initiative, by campaign. */
 const waiting = new Map<string, Set<string>>();
+keepInFight('alertSwaps', waiting, z.set(z.string()));
 
-/** Ask the swaps held back in this campaign again: each one is asked, or goes on waiting. Dropped once the fight is on. */
+/** Once a creature has had a turn, the swap that followed its roll is past. */
+onTurnEnd(async (_io, _socket, campaignId, tokenId) => void waiting.get(campaignId)?.delete(tokenId));
+
+/** Whether a creature is acting in the fight and has spent something of its turn: its Initiative is no longer to be swapped. */
+function actedAlready(state: CombatState, tokenId: string): boolean {
+  const turn = state.active && state.currentTokenId === tokenId ? state.turn : null;
+  return turn !== null && (turn.movementSpent > 0 || turn.dashes > 0 || turn.action !== null || turn.bonusAction || turn.attacks > 0);
+}
+
+/** Ask the swaps held back in this campaign again: each one is asked, or goes on waiting, the fight on or not. */
 export async function waitingSwaps(io: Server, campaignId: string): Promise<void> {
   const held = [...(waiting.get(campaignId) ?? [])];
   waiting.delete(campaignId);
-  if (getState(campaignId).active) return;
   for (const tokenId of held) {
     const entry = getState(campaignId).combatants.find((combatant) => combatant.tokenId === tokenId);
     const map = entry ? await prisma.map.findUnique({ where: { id: entry.mapId }, select: { tokens: true } }) : null;
@@ -97,12 +109,12 @@ export async function waitingSwaps(io: Server, campaignId: string): Promise<void
 }
 
 /** Alert: "Immediately after you roll Initiative, you can swap your Initiative with the Initiative of one willing ally in the same combat."
- * An ally that has not rolled has nothing to swap: before the fight starts the question waits until every ally has. */
+ * An ally that has not rolled has nothing to swap: the question waits until every ally in the order has, or the creature has had a turn. */
 async function initiativeSwap(io: Server, campaignId: string, token: Token, sheet: Sheet): Promise<void> {
   if (!hasFeat(readFeatures(sheet), 'Alert') || !canAct(readConditions(token.conditions ?? []))) return;
   const own = getState(campaignId).combatants.find((entry) => entry.tokenId === token.id);
   const map = own ? await prisma.map.findUnique({ where: { id: own.mapId } }) : null;
-  if (!own || own.initiative === null || !map) return;
+  if (!own || own.initiative === null || !map || actedAlready(getState(campaignId), token.id)) return;
   let unrolled = false;
   const side = (other: Token) => sideOf({ type: other.type ?? 'npc', disposition: other.disposition ?? null });
   const byLabel = new Map<string, string>();
@@ -116,7 +128,7 @@ async function initiativeSwap(io: Server, campaignId: string, token: Token, shee
     }
     byLabel.set(`${other.name.slice(0, 50)} (${entry.initiative})`, other.id);
   }
-  if (unrolled && !getState(campaignId).active) {
+  if (unrolled) {
     waiting.set(campaignId, (waiting.get(campaignId) ?? new Set<string>()).add(token.id));
     return;
   }
@@ -131,9 +143,14 @@ async function initiativeSwap(io: Server, campaignId: string, token: Token, shee
   const undo = await prepareUndo(campaignId, map.id, []);
   const state = getState(campaignId);
   const [mine, theirs] = [state.combatants.find((entry) => entry.tokenId === token.id), state.combatants.find((entry) => entry.tokenId === chosen)];
-  if (!mine || !theirs) return;
+  if (!mine || !theirs || actedAlready(state, token.id)) return;
   const [to, from] = [theirs.initiative, mine.initiative];
   state.combatants = sortCombatants(state.combatants.map((entry) => (entry === mine ? { ...entry, initiative: to } : entry === theirs ? { ...entry, initiative: from } : entry)));
+  // Swapped as its own turn starts: the ally has the place it leaves, and the turn with it.
+  if (state.active && state.currentTokenId === token.id) {
+    state.currentTokenId = chosen;
+    state.turn = freshTurn();
+  }
   setState(campaignId, state);
   await resendInitiativeState(io, campaignId);
   const summary = `Alert: ${token.name} and ${theirs.name} swap their Initiative (${to} and ${from})`;

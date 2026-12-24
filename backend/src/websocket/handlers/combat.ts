@@ -32,6 +32,7 @@ import { randomUUID } from 'crypto';
 import { fateLabel, offerFate } from './fate';
 import { brutalMark, giveHalfMove, offerVitality, shelterOf, slipsAway, smiteOfProtection, staggeredSave, sundered, useSundering } from './martialFeatures';
 import { featureUsed, useFeatureThisTurn } from '../featureTurns';
+import { noteSlotCast, payForCast, secondSlotRefusal, slotCastThisTurn } from './slotCasts';
 import { canCombineMetamagic, castingMetamagic, concentratesExtended, extendCasting, extendZone, quickenedAction, raisedBy, spendMetamagic, type Metamagic } from './metamagic';
 import { resendInitiativeState } from './initiative';
 import {
@@ -812,11 +813,11 @@ type ReactionMap = Parameters<typeof creatureSees>[2] & FoggedMap & { id: string
 
 /**
  * The slots a creature could cast a Reaction spell with right now, lowest
- * first: it has the spell prepared, a slot for it, its reaction, and can cast
- * (it can act, has Hit Points, is not raging and is in no Wild Shape form).
+ * first: it has the spell prepared, a slot for it and none spent on a spell
+ * this turn, its reaction, and can cast (it can act, has Hit Points, is not raging and is in no Wild Shape form).
  */
 function reactionSpellSlots(campaignId: string, token: Token, sheet: Record<string, unknown> | null, spell: string): number[] {
-  return sheet && canCastReaction(campaignId, token, sheet) ? reactionSlots(sheet as SheetSpellcasting, spell) : [];
+  return sheet && canCastReaction(campaignId, token, sheet) && !slotCastThisTurn(campaignId, token.id) ? reactionSlots(sheet as SheetSpellcasting, spell) : [];
 }
 
 /** Whether a character could cast a Reaction spell now: it has its reaction, can act, has Hit Points, is not raging or in a form. */
@@ -862,7 +863,7 @@ function reactionCasts(campaignId: string, token: Token, sheet: Record<string, u
 
 /** Spend what a Reaction spell was cast with: the sheet's slot, or the stat block's use a day. False when it is gone. */
 async function spendReactionCast(io: Server, campaignId: string, userId: string, mapId: string, token: Token, cast: ReactionCast): Promise<boolean> {
-  if (cast.slot) return spendSlot(campaignId, userId, token.characterId!, cast.level);
+  if (cast.slot) return (await payForCast({ userId }, campaignId, token, cast.option, cast.level)) === null;
   if (cast.sheetUse) return spendSheetUse(campaignId, token, cast.sheetUse as ResourceName);
   return cast.daily ? spendDailyUse(io, campaignId, mapId, token.id, cast.daily.name, cast.daily.perDay) : true;
 }
@@ -1438,9 +1439,10 @@ export async function takeCondition(io: Server, campaignId: string, mapId: strin
 /**
  * Spend one spell slot of `level` on a character's sheet and tell the table.
  * False when the sheet has none left there by the time it is asked, which a
- * second cast sent at the same moment can bring about.
+ * second cast sent at the same moment can bring about; 'kept' when a feature
+ * keeps the slot. A spell cast with it goes through payForCast (slotCasts.ts).
  */
-export async function spendSlot(campaignId: string, userId: string, characterId: string, level: number, casting = true): Promise<boolean> {
+export async function spendSlot(campaignId: string, userId: string, characterId: string, level: number, casting = true): Promise<boolean | 'kept'> {
   let recalled = '';
   const updated = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
@@ -1460,7 +1462,7 @@ export async function spendSlot(campaignId: string, userId: string, characterId:
   if (!updated) return false;
   if (recalled) {
     await sendSystemMessage(campaignId, recalled);
-    return true;
+    return 'kept';
   }
   await bestEffort('sheet after a spell slot was spent', () =>
     emitCharacterUpdated(campaignId, updated, { characterId, userId, tokensChanged: false })
@@ -1812,6 +1814,8 @@ async function castBuff(
   if (noUseLeft) return refuseRequest(socket, ack, noUseLeft);
   const cast = castWithSlot(sheet as SheetSpellcasting | null, listed, slotLevel, raisedBy(choices.metamagic));
   if ('error' in cast) return refuseRequest(socket, ack, cast.error);
+  const secondSlot = secondSlotRefusal(socket, campaignId, caster, cast.slotLevel);
+  if (secondSlot) return refuseRequest(socket, ack, secondSlot);
   const meta = choices.metamagic ? castingMetamagic(campaignId, caster, sheet, cast.action, choices.metamagic, targetIds, cast.slotLevel) : null;
   if (meta && 'error' in meta) return refuseRequest(socket, ack, meta.error);
   const action = quickenedAction(cast.action, meta);
@@ -1878,9 +1882,8 @@ async function castBuff(
     }
   }
   const undo = await prepareUndo(campaignId, map.id, [caster.characterId, ...chosen.map((token) => token.characterId)]);
-  if (cast.slotLevel !== null && !(await spendSlot(campaignId, socket.userId!, caster.characterId!, cast.slotLevel))) {
-    return refuseRequest(socket, ack, `No level ${cast.slotLevel} spell slot left to cast ${action.name}`);
-  }
+  const unpaid = await payForCast(socket, campaignId, caster, action.name, cast.slotLevel);
+  if (unpaid) return refuseRequest(socket, ack, unpaid);
   if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, caster.id, listed.name, listed.perDay))) {
     return refuseRequest(socket, ack, `${caster.name} has no use of ${listed.name} left today`);
   }
@@ -2024,9 +2027,8 @@ async function castDarts(
   };
 
   const undo = await prepareUndo(campaignId, map.id, [caster.characterId, ...targets.map((token) => token.characterId)]);
-  if (slotLevel !== null && !(await spendSlot(campaignId, socket.userId!, caster.characterId!, slotLevel))) {
-    return refuseRequest(socket, ack, `No level ${slotLevel} spell slot left to cast ${action.name}`);
-  }
+  const unpaid = await payForCast(socket, campaignId, caster, action.name, slotLevel);
+  if (unpaid) return refuseRequest(socket, ack, unpaid);
   if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, caster.id, listed.name, listed.perDay))) {
     return refuseRequest(socket, ack, `${caster.name} has no use of ${listed.name} left today`);
   }
@@ -2105,10 +2107,14 @@ async function deadToHeal(socket: AuthenticatedSocket, campaignId: string, token
   return found ? `${found.name} is dead, and healing does not raise the dead` : null;
 }
 
-/** Give Hit Points back to a creature, on its sheet or on its token; a character healed from 0 starts its death saves afresh. */
-export async function healToken(io: Server, campaignId: string, mapId: string, token: Token, amount: number): Promise<void> {
+/** Give Hit Points back to a creature, on its sheet or on its token, and answer how many it was missing of them; a character healed from 0 starts its death saves afresh. */
+export async function healToken(io: Server, campaignId: string, mapId: string, token: Token, amount: number): Promise<number> {
   const stopped = healingStopped(campaignId, token.id);
-  if (stopped) return tellTable(io, campaignId, `${token.name} can't regain Hit Points now (${stopped})`, hiddenFromPlayers(token));
+  if (stopped) {
+    await tellTable(io, campaignId, `${token.name} can't regain Hit Points now (${stopped})`, hiddenFromPlayers(token));
+    return 0;
+  }
+  let regained = 0;
   const characterId = token.characterId;
   if (characterId) {
     const healed = await prisma.$transaction(async (tx) => {
@@ -2120,6 +2126,7 @@ export async function healToken(io: Server, campaignId: string, mapId: string, t
       const before = extractCharacterHp(DND, (fresh.data ?? {}) as Record<string, unknown>)?.current ?? 1;
       const data = before <= 0 ? { ...change.data, deathSaves: { successes: 0, failures: 0 } } : change.data;
       const updated = await tx.character.update({ where: { id: characterId }, data: { data: toJson(data) } });
+      regained = change.hp.current - Math.max(0, before);
       return { hp: change.hp, updated };
     });
     if (healed) {
@@ -2128,7 +2135,7 @@ export async function healToken(io: Server, campaignId: string, mapId: string, t
         emitCharacterUpdated(campaignId, healed.updated, { characterId, userId: healed.updated.userId, tokensChanged: false })
       );
     }
-    return;
+    return regained;
   }
   const updated = await withMapsLocked([mapId], async (tx) => {
     const fresh = await tx.map.findUnique({ where: { id: mapId } });
@@ -2136,12 +2143,14 @@ export async function healToken(io: Server, campaignId: string, mapId: string, t
     const list = readTokens(fresh.tokens);
     const found = list.find((t) => t.id === token.id);
     if (!found?.hp) return null;
+    regained = Math.max(0, Math.min(amount, found.hp.max - found.hp.current));
     found.hp = { ...found.hp, current: Math.min(found.hp.max, found.hp.current + amount) };
     return tx.map.update({ where: { id: mapId }, data: { tokens: toJson(list) } });
   });
   if (updated) {
     await bestEffort('map after healing', () => broadcastMapData(io, campaignId, updated as unknown as Parameters<typeof broadcastMapData>[2]));
   }
+  return regained;
 }
 
 /**
@@ -4753,9 +4762,8 @@ async function castZone(
     return void ack?.({ ok: true, summary: countered, countered: true, targets: [] });
   }
   const undo = await prepareUndo(campaignId, map.id, [caster.characterId]);
-  if (slotLevel !== null && !(await spendSlot(campaignId, socket.userId!, caster.characterId!, slotLevel))) {
-    return refuseRequest(socket, ack, `No level ${slotLevel} spell slot left to cast ${action.name}`);
-  }
+  const unpaid = await payForCast(socket, campaignId, caster, action.name, slotLevel);
+  if (unpaid) return refuseRequest(socket, ack, unpaid);
   if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, caster.id, listed.name, listed.perDay))) {
     return refuseRequest(socket, ack, `${caster.name} has no use of ${listed.name} left today`);
   }
@@ -4810,7 +4818,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   const currentMap = (campaignId: string) => currentMapOf(io, campaignId);
 
   /**
-   * COMBAT.ACTIONS — List the actions of a token on the current map: its character's attacks and spells or its stat block's actions, with what the server can roll for each (a Multiattack with the attacks it makes). Answered through the acknowledgement. The DM, or the player who controls the token. `heroicInspiration` says whether the token's character holds Heroic Inspiration (null for a token with no character sheet). A stat block's Spellcasting spells are listed as actions with `spell.noSlot: true`, and an action with uses a day carries `perDay: { max, left }`. A character's spell that Magic Initiate, its species or Mystic Arcanum lets it cast without a slot once a Long Rest is also listed on a line of its own, named `Misty Step (Elven Lineage)`, with `spell.noSlot: true` and `perLongRest: { max, left }`: cast through `combat.attack`, `combat.save` or `combat.heal` with no `slotLevel`, it spends that use (the sheet's `featureUses`) and no slot, and is refused once none is left. A spell such as Shield or Hellish Rebuke granted that way is offered first in its reaction prompt as `Shield (Magic Initiate, no slot)`.
+   * COMBAT.ACTIONS — List the actions of a token on the current map: its character's attacks and spells or its stat block's actions, with what the server can roll for each (a Multiattack with the attacks it makes). Answered through the acknowledgement. The DM, or the player who controls the token. `heroicInspiration` says whether the token's character holds Heroic Inspiration (null for a token with no character sheet). A stat block's Spellcasting spells are listed as actions with `spell.noSlot: true`, and an action with uses a day carries `perDay: { max, left }`. A character's spell that Magic Initiate, its species or Mystic Arcanum lets it cast without a slot once a Long Rest is also listed on a line of its own, named `Misty Step (Elven Lineage)`, with `spell.noSlot: true` and `perLongRest: { max, left }`: cast through `combat.attack`, `combat.save` or `combat.heal` with no `slotLevel`, it spends that use (the sheet's `featureUses`) and no slot, and is refused once none is left. A spell such as Shield or Hellish Rebuke granted that way is offered first in its reaction prompt as `Shield (Magic Initiate, no slot)`. `slotCast: true` says that the token has cast a spell with a spell slot on the current turn and may cast no other with one before the next turn.
    */
   socket.on('combat.actions', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -4856,6 +4864,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
             const evoker = { ...(canSculpt(sheet, action) ? { sculpt: true } : {}), ...(canOverchannel(sheet, action) ? { overchannel: true } : {}) };
             return { ...summary, extras: extras.length > 0 ? extras : undefined, ...(steps ? { multiattack: steps } : {}), ...(legendary ? { legendary } : {}), ...(action.perDay ? { perDay: { max: action.perDay, left: dailyUsesLeft(token.metadata, action.name, action.perDay) ?? action.perDay } } : {}), ...(summary.spell && !sheet ? { spell: { ...summary.spell, noSlot: true as const } } : {}), ...(action.freeCast && sheet ? { perLongRest: freeCastsLeft(sheet as SheetSpellcasting, action.freeCast.resource) ?? { max: 0, left: 0 } } : {}), ...evoker };
           }),
+          // It has cast a spell with a slot this turn: the menu says why it has no other.
+          ...(slotCastThisTurn(socket.campaignId, token.id) ? { slotCast: true as const } : {}),
           // A stat block's Multiattack says how many attacks it makes; a character's features do.
           attacksPerAction: sheet ? Math.max(attacksPerAction(features), pactWeaponAttacks(sheet)) : null,
           features: featureOptions(features),
@@ -4987,6 +4997,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       const cast = castWithSlot(attackerSheet as SheetSpellcasting | null, listed, slotLevel);
       if ('error' in cast) return refuseRequest(socket, ack, cast.error);
+      const secondSlot = secondSlotRefusal(socket, campaignId, attackerToken, cast.slotLevel);
+      if (secondSlot) return refuseRequest(socket, ack, secondSlot);
       let action = cast.action;
       const noLeap = orbRefusal(map, attackerToken, action, targetToken, tokens);
       if (noLeap) return refuseRequest(socket, ack, noLeap);
@@ -5576,24 +5588,17 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       let smiteSlot: number | null = null;
       // Paladin's Smite: once until a Long Rest, Divine Smite is cast without a slot (as with a level 1 slot).
       let smiteFree = false;
+      // One spell slot a turn: a spell cast with one, this attack or an earlier one, leaves none for these.
+      const slotGone = cast.slotLevel !== null || slotCastThisTurn(campaignId, attackerId);
       const maySmite =
         result.outcome.hit && attackerSheet !== null && hasDivineSmite(attackerSheet as SheetSpellcasting) && canSmiteWith(action) && !(turnNow.active && !acting) && !acting?.bonusAction;
       const smiteWithoutSlot =
         maySmite && attackerSheet !== null && resourcesOf(attackerSheet).some((entry) => entry.name === "Paladin's Smite" && entry.used < entry.max);
       const smiteSlots =
-        maySmite && attackerSheet
-          ? Object.entries(slotsLeft(attackerSheet as SheetSpellcasting))
-              .map(([level, left]) => ({ level: Number(level), left: left - (cast.slotLevel === Number(level) ? 1 : 0) }))
-              .filter((slot) => slot.left > 0)
-              .map((slot) => slot.level)
-          : [];
+        maySmite && attackerSheet && !slotGone ? Object.keys(slotsLeft(attackerSheet as SheetSpellcasting)).map(Number) : [];
       // Searing Smite, Shining Smite and Ensnaring Strike are cast at the same moment, with the same Bonus Action.
       const mayCastOnHit = result.outcome.hit && attackerSheet !== null && !(turnNow.active && !acting) && !acting?.bonusAction;
-      const slotsOnHit = mayCastOnHit
-        ? Object.entries(slotsLeft(attackerSheet as SheetSpellcasting))
-            .filter(([level, left]) => left - (cast.slotLevel === Number(level) ? 1 : 0) > 0)
-            .map(([level]) => Number(level))
-        : [];
+      const slotsOnHit = mayCastOnHit && !slotGone ? Object.keys(slotsLeft(attackerSheet as SheetSpellcasting)).map(Number) : [];
       let onHit: ReturnType<typeof hitSpellChosen> = null;
       const smiteOptions = [
         ...(smiteWithoutSlot ? [FREE_SMITE] : []),
@@ -5816,9 +5821,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       if (peerless) await spendSheetUse(campaignId, attackerToken, 'Bardic Inspiration');
       // The slot goes before the damage: a cast that finds it gone changes nothing.
-      if (cast.slotLevel !== null && !(await spendSlot(campaignId, socket.userId, attackerToken.characterId!, cast.slotLevel))) {
-        return refuseRequest(socket, ack, `No level ${cast.slotLevel} spell slot left to cast ${action.name}`);
-      }
+      const unpaid = await payForCast(socket, campaignId, attackerToken, action.name, cast.slotLevel);
+      if (unpaid) return refuseRequest(socket, ack, unpaid);
       // A stat block's use a day ("2/Day Each"), spent as a slot would be.
       if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, attackerId, listed.name, listed.perDay))) {
         return refuseRequest(socket, ack, `${attackerToken.name} has no use of ${listed.name} left today`);
@@ -5834,15 +5838,13 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       // Divine Smite cast: its slot and the Bonus Action.
       if (smiteSlot !== null) {
-        if (!(await spendSlot(campaignId, socket.userId, attackerToken.characterId!, smiteSlot))) {
-          return refuseRequest(socket, ack, `No level ${smiteSlot} spell slot left for Divine Smite`);
-        }
+        const unsmitten = await payForCast(socket, campaignId, attackerToken, 'Divine Smite', smiteSlot);
+        if (unsmitten) return refuseRequest(socket, ack, unsmitten);
         spendBonusAction(campaignId, attackerId);
       }
       if (onHit) {
-        if (!(await spendSlot(campaignId, socket.userId, attackerToken.characterId!, onHit.slotLevel))) {
-          return refuseRequest(socket, ack, `No level ${onHit.slotLevel} spell slot left for ${onHit.spell.name}`);
-        }
+        const uncast = await payForCast(socket, campaignId, attackerToken, onHit.spell.name, onHit.slotLevel);
+        if (uncast) return refuseRequest(socket, ack, uncast);
         spendBonusAction(campaignId, attackerId);
       }
       if (smiteFree) {
@@ -6216,7 +6218,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           choice === HURL_THROUGH_HELL
             ? (await spendSheetUse(campaignId, attackerToken, HURL_THROUGH_HELL), true)
             : choice === HURL_THROUGH_HELL_SLOT && pact
-              ? await spendSlot(campaignId, socket.userId, attackerToken.characterId!, pact.level, false)
+              ? (await spendSlot(campaignId, socket.userId, attackerToken.characterId!, pact.level, false)) !== false
               : false;
         if (paid) {
           useWarlock(campaignId, HURL_THROUGH_HELL, attackerId);
@@ -6849,6 +6851,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         if (feature === 'Wild Companion' && ownTurn && combat.turn!.action && socket.role !== 'DM') {
           return refuseRequest(socket, ack, `${token.name} has taken its action this turn`);
         }
+        // Wild Companion casts Find Familiar with its slot; Wild Resurgence's casts nothing.
+        const secondSlot = feature === 'Wild Companion' ? secondSlotRefusal(socket, campaignId, token, slotLevel ?? null) : null;
+        if (secondSlot) return refuseRequest(socket, ack, secondSlot);
         const undo = await prepareUndo(campaignId, map.id, [characterId]);
         const changed = await prisma.$transaction(async (tx) => {
           await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
@@ -6865,6 +6870,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           emitCharacterUpdated(campaignId, changed.updated, { characterId, userId: changed.updated.userId, tokensChanged: false })
         );
         if (forUse) useThisTurn(resurgences, campaignId, tokenId);
+        if (feature === 'Wild Companion' && slotLevel !== undefined) noteSlotCast(campaignId, tokenId);
         if (feature === 'Wild Companion') await spendAction(io, campaignId, tokenId, 'Magic');
         const shape = resourcesOf(changed.updated.data as Record<string, unknown>).find((entry) => entry.name === 'Wild Shape');
         const summary = `${token.name}: ${changed.summary}${feature === 'Wild Companion' ? '; the familiar is placed by casting Find Familiar, or by the DM' : ''}`;
@@ -7428,6 +7434,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (noUseLeft) return refuseRequest(socket, ack, noUseLeft);
       const cast = castWithSlot(sheet as SheetSpellcasting | null, listed, slotLevel, raisedBy(parsed.data.metamagic));
       if ('error' in cast) return refuseRequest(socket, ack, cast.error);
+      const secondSlot = secondSlotRefusal(socket, campaignId, caster, cast.slotLevel);
+      if (secondSlot) return refuseRequest(socket, ack, secondSlot);
       const meta = parsed.data.metamagic ? castingMetamagic(campaignId, caster, sheet, cast.action, parsed.data.metamagic, [target.id], cast.slotLevel) : null;
       if (meta && 'error' in meta) return refuseRequest(socket, ack, meta.error);
       const action = quickenedAction(cast.action, meta);
@@ -7465,9 +7473,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         }
       }
       const undo = await prepareUndo(campaignId, map.id, [caster.characterId, target.characterId]);
-      if (cast.slotLevel !== null && !(await spendSlot(campaignId, socket.userId, caster.characterId!, cast.slotLevel))) {
-        return refuseRequest(socket, ack, `No level ${cast.slotLevel} spell slot left to cast ${action.name}`);
-      }
+      const unpaid = await payForCast(socket, campaignId, caster, action.name, cast.slotLevel);
+      if (unpaid) return refuseRequest(socket, ack, unpaid);
       if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, casterId, listed.name, listed.perDay))) {
         return refuseRequest(socket, ack, `${caster.name} has no use of ${listed.name} left today`);
       }
@@ -7481,9 +7488,10 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const dice = rollHealing(heal, supreme);
       const disciple = discipleOfLifeBonus(sheet, cast.slotLevel);
       const rolled = { ...dice, total: dice.total + disciple };
-      const blessed = blessedHealerHealing(sheet, cast.slotLevel, target.id !== caster.id);
       await healToken(io, campaignId, map.id, target, rolled.total);
-      if (blessed > 0) await healToken(io, campaignId, map.id, caster, blessed);
+      // What the Cleric was missing of it: nothing is said at full Hit Points.
+      const owed = blessedHealerHealing(sheet, cast.slotLevel, target.id !== caster.id);
+      const blessed = owed > 0 ? await healToken(io, campaignId, map.id, caster, owed) : 0;
       const unseen = action.spell ? await endedByActing(io, campaignId, map.id, caster, 'cast') : [];
       if (action.channel) await spendSheetUse(campaignId, caster, action.channel);
       if (action.cost === 'bonusAction') {
@@ -7632,6 +7640,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       const cast = castWithSlot(sourceSheet as SheetSpellcasting | null, listed, slotLevel, raisedBy(metamagic));
       if ('error' in cast) return refuseRequest(socket, ack, cast.error);
+      const secondSlot = secondSlotRefusal(socket, campaignId, sourceToken, cast.slotLevel);
+      if (secondSlot) return refuseRequest(socket, ack, secondSlot);
       let action = cast.action;
       const unchosen = choiceRefusal(action.name, action.choice, parsed.data.choice);
       if (unchosen) return refuseRequest(socket, ack, unchosen);
@@ -7878,9 +7888,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (castSpell?.id === 'prismatic-spray') ({ result, given: rays } = prismaticRays(result, saveRequest.targets));
       const { mightLines, defenseLines } = chain;
       const undo = await prepareUndo(campaignId, map.id, [sourceToken.characterId, ...targetTokens.map((t) => t.characterId), ...(healed ? [healed.characterId] : [])]);
-      if (cast.slotLevel !== null && !(await spendSlot(campaignId, socket.userId, sourceToken.characterId!, cast.slotLevel))) {
-        return refuseRequest(socket, ack, `No level ${cast.slotLevel} spell slot left to cast ${action.name}`);
-      }
+      const unpaid = await payForCast(socket, campaignId, sourceToken, action.name, cast.slotLevel);
+      if (unpaid) return refuseRequest(socket, ack, unpaid);
       if (listed.perDay && !(await spendDailyUse(io, campaignId, map.id, sourceId, listed.name, listed.perDay))) {
         return refuseRequest(socket, ack, `${sourceToken.name} has no use of ${listed.name} left today`);
       }

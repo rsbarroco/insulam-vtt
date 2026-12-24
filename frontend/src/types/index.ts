@@ -1883,6 +1883,8 @@ export type CombatActionsAck =
   | {
       ok: true;
       actions: CombatActionSummary[];
+      /** It has cast a spell with a spell slot this turn, which allows one. */
+      slotCast?: true;
       /** Attacks the Attack action makes: 2 with Extra Attack. Null for a stat block, whose Multiattack says. */
       attacksPerAction: number | null;
       /** The character's features used with a Bonus Action or a Reaction. */

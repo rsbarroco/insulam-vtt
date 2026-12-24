@@ -168,6 +168,8 @@ export interface Moment {
   /** It stands in a Silence, where a spell with a Verbal component cannot be cast. */
   silenced: boolean;
   raging: boolean;
+  /** It has cast a spell with a spell slot this turn, which allows one. */
+  slotCast?: boolean;
   metamagic: readonly string[];
 }
 
@@ -257,6 +259,8 @@ export function unavailable(action: CombatActionSummary, moment: Moment): Unavai
   }
   if (action.spell?.verbal && moment.silenced && !moment.metamagic.includes('subtle'))
     return against('Silenced: it has a Verbal component');
+  if (moment.slotCast && takesSlot(action))
+    return against('One spell slot a turn: already used on a spell');
 
   if (action.cost === 'reaction')
     return moment.reactionSpent ? against('Reaction already used') : null;
@@ -280,6 +284,20 @@ export function unavailable(action: CombatActionSummary, moment: Moment): Unavai
   }
   if (action.spell && moment.metamagic.includes('quickened') && !turn.bonusAction) return null;
   return against(`Action already used: ${turn.action}`);
+}
+
+/** How far the Help action reaches against an enemy: within 5 feet of the helper. */
+const HELP_FEET = 5;
+
+/** Why the Help action cannot be taken against the target now, as the list says it; nothing when it can. */
+export function helpUnavailable(moment: Moment): { spent?: string; refused?: true } {
+  if (moment.distanceFeet !== null && moment.distanceFeet > HELP_FEET) {
+    return {
+      spent: `Out of range: ${moment.distanceFeet} ft away, reaches ${HELP_FEET} ft`,
+      refused: true,
+    };
+  }
+  return moment.turn?.action ? { spent: `Action already used: ${moment.turn.action}` } : {};
 }
 
 // ── Groups ─────────────────────────────────────────────────────────────────

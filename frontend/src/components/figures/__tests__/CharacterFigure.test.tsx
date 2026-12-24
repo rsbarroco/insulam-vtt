@@ -57,18 +57,20 @@ vi.mock('../FigureEditor', () => ({
 }));
 vi.mock('@/components/character/dnd/DndCharacterBuilder', async () => {
   const { useEffect } = await import('react');
-  function Builder({ onCatalogue }: { onCatalogue(catalogue: unknown): void }) {
-    useEffect(() => onCatalogue({}), [onCatalogue]);
+  function Builder({ onCatalogue, onLacking }: { onCatalogue(catalogue: unknown): void; onLacking(lacking: string[]): void }) {
+    useEffect(() => {
+      onCatalogue({});
+      onLacking([]);
+    }, [onCatalogue, onLacking]);
     return null;
   }
   return { default: Builder };
 });
 vi.mock('@/components/character/dnd/builderState', () => ({
   initialState: () => ({}),
-  missing: () => [],
   toChoices: () => ({}),
   toDraft: () => ({}),
-  lackingIn: () => null,
+  stillToChoose: () => [],
 }));
 
 import CampaignRoster from '@/components/campaign/CampaignRoster';

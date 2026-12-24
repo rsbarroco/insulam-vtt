@@ -75,6 +75,7 @@ import { useHeightBrush } from './map/iso/useHeightBrush';
 import { useSceneEditor, type SceneEditor } from './map/iso/useSceneEditor';
 import { usePinch } from './map/iso/usePinch';
 import { useMapSight } from './map/iso/useMapSight';
+import TapChoice, { tokensNear, type Tapped } from './map/iso/TapChoice';
 import { cellSight, isKnown, SEEN, zonesInSight } from './map/iso/sceneSight';
 import { wallPieces } from './map/iso/drawMapWalls';
 import { drawBackdrop, surroundings } from './map/iso/backdrop';
@@ -118,6 +119,7 @@ import { facingAfterWalk, straightWalk, walkedPath } from '@/figures/tokenWalk';
 import { isRoundMarker, standInFor } from '@/figures/standIn';
 import type { Figure } from '@/figures/types';
 import { useMotionLevel } from '@/utils/motionSetting';
+import { useViewCentre } from '@/utils/viewCentre';
 import { useSceneMotion } from './map/iso/useSceneMotion';
 import { MotionControl } from './map/MotionControl';
 
@@ -153,6 +155,12 @@ const BRUSHES: ReadonlyArray<{ mode: BrushMode; icon: typeof ArrowUp; label: str
 const DOWNED_FIGURE_ALPHA = 0.85;
 
 const cellOf = (position: { x: number; y: number }): Cell => ({ x: Math.floor(position.x), y: Math.floor(position.y) });
+
+const coversCell = ({ position, size }: Pick<Token, 'position' | 'size'>, cell: Cell) =>
+  cell.x >= position.x &&
+  cell.x < position.x + size.width &&
+  cell.y >= position.y &&
+  cell.y < position.y + size.height;
 
 /** A token's figure with its pictures, or null while the front one is not loaded or has failed. */
 function loadedFigure(
@@ -285,6 +293,8 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [rotation, setRotation] = useState<QuarterTurn>(0);
   const [camera, setCamera] = useState<IsoCamera>({ zoom: 1, pan: { x: 0, y: 0 } });
+  /** The creatures a tap may have meant, while the list of them is open. */
+  const [tapped, setTapped] = useState<Tapped | null>(null);
   const [showGrid, setShowGrid] = useState(true);
   const [mapImage, setMapImage] = useState<HTMLImageElement | null>(null);
   const [hoverCell, setHoverCell] = useState<Cell | null>(null);
@@ -730,18 +740,15 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     if (!hoverCell) return null;
     for (let i = visibleTokens.length - 1; i >= 0; i--) {
       const token = visibleTokens[i];
-      const { x, y } = token.position;
-      if (
-        hoverCell.x >= x &&
-        hoverCell.x < x + token.size.width &&
-        hoverCell.y >= y &&
-        hoverCell.y < y + token.size.height
-      ) {
-        return token;
-      }
+      if (coversCell(token, hoverCell)) return token;
     }
     return null;
   }, [hoverCell, hoverBodyId, visibleTokens]);
+
+  // The square the panel names: a creature's own, when the pointer is on its
+  // body and the square behind it is another's.
+  const namedCell =
+    hoverCell && hoverToken && !coversCell(hoverToken, hoverCell) ? cellOf(hoverToken.position) : hoverCell;
 
   // ── Reach ──────────────────────────────────────────────────────────────
   // Shown for the held token, or the one pointed at, when it has a speed:
@@ -1166,6 +1173,17 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     return onSquare || bodyOf(standing);
   };
 
+  useViewCentre(currentMap?.id, () =>
+    view && canvasSize.width > 0
+      ? pickCell(
+          (canvasSize.width / 2 - camera.pan.x) / camera.zoom,
+          (canvasSize.height / 2 - camera.pan.y) / camera.zoom,
+          view,
+          boardHeights
+        )
+      : null
+  );
+
   const canEmit = useCallback(() => Boolean(socket?.getSocket()), [socket]);
 
   const cancelHold = useCallback(() => {
@@ -1276,11 +1294,42 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     tokenMenu.openAt(token, at.clientX, at.clientY);
   };
 
+  /**
+   * The creatures a finger may have meant: the one it is on first, then those
+   * whose bodies are as near on the screen. A mouse means the one it is on,
+   * and one lying dead is offered only when nobody living is there.
+   */
+  const meantBy = (at: { clientX: number; clientY: number }, on: Token | null | undefined): Token[] => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return on ? [on] : [];
+    const near = tokensNear(
+      { x: at.clientX - rect.left, y: at.clientY - rect.top },
+      visibleTokens
+        .filter((token) => token.id !== held?.id && token.id !== on?.id && token.type !== TokenType.OBJECT)
+        .flatMap((token) => {
+          const centre = tokenOnScreen(token.id);
+          return centre ? [{ token, centre }] : [];
+        })
+    );
+    const all = on ? [on, ...near] : near;
+    const living = all.filter((token) => !isTokenDead(token, characterHpCache));
+    return living.length > 0 ? living : all;
+  };
+
+  /** Pick a token up, to carry it to a square or to a creature it attacks. */
+  const pickUp = (token: Token) => {
+    if (!currentMap) return;
+    heldOnMapRef.current = currentMap.id;
+    setHeld(token);
+    if (canEmit()) socket!.emitTokenMoveStart({ tokenId: token.id, mapId: currentMap.id });
+  };
+
   const click = (event: React.PointerEvent) => {
     const iso = toIso(event);
     if (!iso || !view || !currentMap) return;
-    if (attacking || tokenMenu.open) {
+    if (attacking || tokenMenu.open || tapped) {
       setAttacking(null);
+      setTapped(null);
       tokenMenu.dismiss();
       return;
     }
@@ -1315,7 +1364,10 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         (token) => token && token.type !== TokenType.OBJECT
       );
       if (creature) {
-        attack(held.id, creature, event, target && !refusal ? target : undefined);
+        const aim = (at: Token) => attack(held.id, at, event, target && !refusal ? target : undefined);
+        const meant = event.pointerType === 'touch' ? meantBy(event, creature) : [];
+        if (meant.length > 1) setTapped({ ...inView(event), tokens: meant, choose: aim });
+        else aim(creature);
         return;
       }
       if (!target) return;
@@ -1333,6 +1385,14 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     const body = bodyUnder(iso, sceneTokens);
     const onBody = body ? visibleTokens.find((token) => token.id === body.id) : undefined;
     const cell = pickCell(iso.x, iso.y, view, boardHeights);
+    if (event.pointerType === 'touch') {
+      const meant = meantBy(event, tokenUnder(event));
+      if (meant.length > 1) {
+        const choose = (token: Token) => (canMoveToken(token) ? pickUp(token) : openTokenMenu(token, event));
+        setTapped({ ...inView(event), tokens: meant, choose });
+        return;
+      }
+    }
     const token =
       onBody && canMoveToken(onBody)
         ? onBody
@@ -1358,9 +1418,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
       else if (door) look.toggleDoor(door);
       return;
     }
-    heldOnMapRef.current = currentMap.id;
-    setHeld(token);
-    if (canEmit()) socket!.emitTokenMoveStart({ tokenId: token.id, mapId: currentMap.id });
+    pickUp(token);
   };
 
   /** The token under the pointer: its body first, then the cell. */
@@ -1378,8 +1436,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
    * at a creature to attack it, at an empty square to put an area there.
    * Otherwise, and on the held token itself, it opens the token's menu.
    */
-  const secondary = (event: { clientX: number; clientY: number }) => {
-    const target = tokenUnder(event);
+  const secondary = (event: { clientX: number; clientY: number }, target = tokenUnder(event)) => {
     if (!held || target?.id === held.id) {
       if (held) cancelHold();
       setAttacking(null);
@@ -1466,7 +1523,15 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
   };
 
   // A touch screen has no right click: a long press does what one does.
-  const longPress = useLongPress(secondary);
+  const longPress = useLongPress((at) => {
+    const on = tokenUnder(at);
+    const meant = on && on.id !== held?.id ? meantBy(at, on) : [];
+    if (meant.length > 1) {
+      tokenMenu.dismiss();
+      setAttacking(null);
+      setTapped({ ...inView(at), tokens: meant, choose: (token) => secondary(at, token) });
+    } else secondary(at);
+  });
 
   // Two fingers zoom and move the map, whatever one finger was doing.
   const pinch = usePinch({
@@ -1538,6 +1603,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
       const dy = event.clientY - press.y;
       if (!press.moved && Math.hypot(dx, dy) > CLICK_SLOP_PX) {
         press.moved = true;
+        setTapped(null);
         longPress.cancel();
         tokenMenu.dismiss();
       }
@@ -1948,18 +2014,18 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
               : reachSpeed !== null && drop && ` · ${moveSummary}`}
           </div>
         )}
-        {hoverCell && !building && (
+        {namedCell && !building && (
           <div className="glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs text-sm text-ink">
             {hoverToken && <span className="font-medium">{tokenDisplayName(hoverToken)} · </span>}
             <span>
-              ({hoverCell.x}, {hoverCell.y})
+              ({namedCell.x}, {namedCell.y})
             </span>
-            {isKnown(known, hoverCell) ? (
-              <span> · height {heightAt(boardHeights, hoverCell.x, hoverCell.y)}</span>
+            {isKnown(known, namedCell) ? (
+              <span> · height {heightAt(boardHeights, namedCell.x, namedCell.y)}</span>
             ) : (
               <span> · not seen yet</span>
             )}
-            {cellSight(known, hoverCell) !== SEEN && isKnown(known, hoverCell) && (
+            {cellSight(known, namedCell) !== SEEN && isKnown(known, namedCell) && (
               <span> · out of sight</span>
             )}
           </div>
@@ -1975,6 +2041,15 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           />
         )}
       </div>
+
+      {tapped && (
+        <TapChoice
+          tapped={tapped}
+          tokens={visibleTokens}
+          view={canvasSize}
+          onClose={() => setTapped(null)}
+        />
+      )}
 
       <TokenMenu
         menu={tokenMenu}
