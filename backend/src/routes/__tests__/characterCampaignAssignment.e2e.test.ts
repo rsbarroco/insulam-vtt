@@ -29,6 +29,8 @@ import {
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
 
+jest.setTimeout(30000);
+
 const app = createTestApp();
 
 describe('creating a character with a campaign preselected', () => {

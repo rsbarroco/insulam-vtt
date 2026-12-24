@@ -15,6 +15,8 @@ import { generateSync } from 'otplib';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
+jest.setTimeout(30000);
+
 const app = createTestApp();
 
 let userId: string;

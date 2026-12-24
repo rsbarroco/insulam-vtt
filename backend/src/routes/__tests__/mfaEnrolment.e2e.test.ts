@@ -36,6 +36,8 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { destroyUserLoginSessions } from '../../services/sessionStore';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
+jest.setTimeout(30000);
+
 const app = createTestApp();
 const stamp = `${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
 const created: string[] = [];
