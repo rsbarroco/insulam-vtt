@@ -77,6 +77,9 @@ import { columnAt } from './classes';
 import { levelsOf, pathOf } from './classPath';
 import type { ClassName } from './advancement';
 import { featureName, hasFeature, readFeatures } from './featureEffects';
+import { featureCastName, featureCastsOf } from './featureCasts';
+import { hasFeat } from './feats';
+import { speciesUses } from './speciesActions';
 import { hasRelentlessEndurance } from './species';
 
 export type ResourceName =
@@ -108,6 +111,20 @@ export type ResourceName =
   | 'Magical Cunning'
   | "Dark One's Own Luck"
   | 'Hurl Through Hell'
+  // Species traits (speciesActions.ts), and the features of timedFeatures.ts and epicBoons.ts.
+  | 'Breath Weapon'
+  | 'Draconic Flight'
+  | 'Stonecunning'
+  | 'Giant Ancestry'
+  | 'Large Form'
+  | 'Adrenaline Rush'
+  | 'Uncanny Metabolism'
+  | 'Dragon Wings'
+  | 'Holy Nimbus'
+  | 'Nature Magician'
+  | 'Divine Intervention'
+  | 'Gift of the Protectors'
+  | 'Improve Fate'
   // A granted spell's cast without a slot: "Misty Step (Elven Lineage)".
   | `${string} (${string})`;
 
@@ -206,6 +223,20 @@ export function resourcesOf(sheet: Sheet): Resource[] {
   if (has(classes, 'Sorcerer')) add('Sorcery Points', count('Sorcerer', 'Sorcery Points', of('Sorcerer')), 'none');
   // A species trait used once until a Long Rest.
   if (hasRelentlessEndurance(sheet)) add('Relentless Endurance', 1, 'none');
+  for (const trait of speciesUses(sheet)) add(trait.name, trait.max, trait.shortRest);
+  // Once until a Long Rest each, for a sheet that lists the feature.
+  const written = readFeatures(sheet);
+  const once = (name: ResourceName, feature: string = name) => {
+    if (hasFeature(written, feature)) add(name, 1, 'none');
+  };
+  once('Uncanny Metabolism');
+  once('Dragon Wings');
+  once('Holy Nimbus');
+  if (of('Druid') >= 20) once('Nature Magician', 'Archdruid');
+  once('Divine Intervention');
+  once('Gift of the Protectors');
+  // Boon of Fate: once until Initiative is rolled or a rest.
+  if (hasFeat(written, 'Boon of Fate')) add('Improve Fate', 1, 'all');
   if (has(classes, 'Ranger')) add('Favored Enemy', count('Ranger', 'Favored Enemy', of('Ranger')), 'none');
   if (has(classes, 'Ranger')) {
     const uses = Math.max(1, abilityModifier(sheet, 'wisdom'));
@@ -234,6 +265,8 @@ export function resourcesOf(sheet: Sheet): Resource[] {
     // A Circle of the Land feature, so only for a sheet that lists it.
     const land = readFeatures(sheet).some((feature) => /\bnatural recovery\b/i.test(feature.name));
     add('Natural Recovery', of('Druid') >= 6 && land ? 1 : 0, 'none');
+    // Its other half: one Circle spell cast without a slot (bookCasts.ts).
+    add('Circle spell (Natural Recovery)', of('Druid') >= 6 && land ? 1 : 0, 'none');
   }
   if (has(classes, 'Sorcerer')) {
     add('Innate Sorcery', 2, 'none');
@@ -248,6 +281,7 @@ export function resourcesOf(sheet: Sheet): Resource[] {
     if (of('Warlock') >= 6 && listed("dark one's own luck")) add("Dark One's Own Luck", Math.max(1, abilityModifier(sheet, 'charisma')), 'none');
     if (of('Warlock') >= 14 && listed('hurl through hell')) add('Hurl Through Hell', 1, 'none');
   }
+  for (const cast of featureCastsOf(sheet)) if (!cast.atWill) add(featureCastName(cast), 1, 'none');
   // A granted spell's casts without a slot, back on a Long Rest.
   const granted = (sheet.spellcasting as { grantedSpells?: unknown } | undefined)?.grantedSpells;
   for (const grant of Array.isArray(granted) ? granted : []) {
@@ -288,6 +322,9 @@ export function bardicDie(sheet: Sheet): string | null {
   return (columnAt('Bard', 'Bardic Die', level) ?? 'D6').toLowerCase();
 }
 
+/** The Long Rests still to finish before Divine Intervention is back after a Wish, kept beside its use. */
+export const WISH_RESTS = 'Long Rests until Divine Intervention';
+
 /** What a rest gives back: on a Short Rest one use or all, as each feature says; on a Long Rest, all. */
 export function restoreResources(
   sheet: Sheet,
@@ -295,8 +332,16 @@ export function restoreResources(
 ): { sheet: Sheet; regained: string[] } {
   const regained: string[] = [];
   const uses: Record<string, number> = {};
+  // Divine Intervention that granted Wish takes 2d4 Long Rests to come back.
+  const rests = Number((sheet.featureUses as Record<string, unknown> | undefined)?.[WISH_RESTS]) || 0;
+  const waits = rest === 'short' ? rests : rests - 1;
   for (const resource of resourcesOf(sheet)) {
     if (resource.used === 0) continue;
+    if (resource.name === 'Divine Intervention' && waits > 0) {
+      uses[resource.name] = resource.used;
+      uses[WISH_RESTS] = waits;
+      continue;
+    }
     if (rest === 'short' && resource.shortRest === 'none') {
       uses[resource.name] = resource.used;
       continue;

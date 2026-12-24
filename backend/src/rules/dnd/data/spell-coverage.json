@@ -146,8 +146,7 @@
     "does": [
       "effect",
       "save"
-    ],
-    "table": "the token stays on the map (nothing can be aimed at it), and where a creature of another plane goes when the minute is up"
+    ]
   },
   "barkskin": {
     "does": [
@@ -209,9 +208,10 @@
   },
   "blink": {
     "does": [
-      "cast only"
+      "later turns",
+      "effect"
     ],
-    "table": "the d6 at the end of each turn, and the plane the caster is on: the DM hides the token"
+    "table": "what it sees of the plane it left, and the space within 10 feet it comes back in: it is back where it was, and its token is moved from there"
   },
   "blur": {
     "does": [
@@ -268,9 +268,9 @@
   "chromatic-orb": {
     "does": [
       "attack",
-      "damage"
-    ],
-    "table": "the leap to another creature when two d8s match: cast it again without a slot at the DM’s word"
+      "damage",
+      "later turns"
+    ]
   },
   "circle-of-death": {
     "does": [
@@ -306,9 +306,10 @@
   "command": {
     "does": [
       "save",
-      "rider"
+      "rider",
+      "later turns"
     ],
-    "table": "the movement of Approach and Flee, what is dropped, and a command of another word"
+    "table": "what is dropped, and a command of another word"
   },
   "commune": {
     "does": [
@@ -357,7 +358,7 @@
     "does": [
       "later turns"
     ],
-    "table": "Healing Light (4d12 + the spellcasting modifier, healed by hand), moving the Cylinder, and which creatures it comes over"
+    "table": "moving the Cylinder, and which creatures it comes over"
   },
   "conjure-elemental": {
     "does": [
@@ -658,16 +659,18 @@
     "does": [
       "after a hit",
       "damage",
-      "effect"
+      "effect",
+      "later turns"
     ],
-    "table": "the Strength (Athletics) check to break the vines"
+    "table": "another creature’s check to break the vines"
   },
   "entangle": {
     "does": [
       "save",
       "condition",
       "area"
-    ]
+    ],
+    "table": "the Strength (Athletics) check to break free, which a Restrained creature takes an action for"
   },
   "enthrall": {
     "does": [
@@ -679,7 +682,7 @@
     "does": [
       "effect"
     ],
-    "table": "moving through objects, and the damage for returning inside one"
+    "table": "the plane it is on (its token stays), moving through objects, and the damage for returning inside one"
   },
   "expeditious-retreat": {
     "does": [
@@ -705,7 +708,7 @@
       "effect",
       "save"
     ],
-    "table": "its light, and that the creatures can’t benefit from Invisible"
+    "table": "its light"
   },
   "faithful-hound": {
     "does": [
@@ -907,9 +910,9 @@
   },
   "goodberry": {
     "does": [
-      "cast only"
+      "healing"
     ],
-    "table": "the ten berries, each a Bonus Action for 1 Hit Point: heal by hand"
+    "table": "that a berry feeds a creature for a day"
   },
   "grease": {
     "does": [
@@ -956,9 +959,10 @@
   "gust-of-wind": {
     "does": [
       "save",
-      "push"
+      "push",
+      "later turns"
     ],
-    "table": "the wind on later turns: the save of a creature that ends its turn there, the dearer movement, and turning it"
+    "table": "the dearer movement against it, and what it blows away"
   },
   "hallow": {
     "does": [
@@ -981,9 +985,9 @@
   },
   "haste": {
     "does": [
-      "effect"
-    ],
-    "table": "its extra action"
+      "effect",
+      "later turns"
+    ]
   },
   "heal": {
     "does": [
@@ -1019,8 +1023,7 @@
   "heroism": {
     "does": [
       "effect"
-    ],
-    "table": "the Immunity to Frightened"
+    ]
   },
   "hex": {
     "does": [
@@ -1129,9 +1132,10 @@
   "irresistible-dance": {
     "does": [
       "effect",
-      "save"
+      "save",
+      "later turns"
     ],
-    "table": "its movement, and the save its creature takes an action for"
+    "table": "its movement"
   },
   "jump": {
     "does": [
@@ -1275,9 +1279,9 @@
   },
   "maze": {
     "does": [
+      "later turns",
       "effect"
-    ],
-    "table": "the DC 20 Intelligence (Investigation) check to escape"
+    ]
   },
   "meld-into-stone": {
     "does": [
@@ -1388,7 +1392,7 @@
       "save",
       "later turns"
     ],
-    "table": "the illusion, whether it is dangerous and near enough for its 2d8, and the Investigation check that ends it"
+    "table": "the illusion, and whether it is dangerous and near enough for its 2d8"
   },
   "phantasmal-killer": {
     "does": [
@@ -1452,8 +1456,7 @@
   "power-word-stun": {
     "does": [
       "hit points decide"
-    ],
-    "table": "the Speed of 0 of a creature with more than 150 Hit Points"
+    ]
   },
   "prayer-of-healing": {
     "does": [

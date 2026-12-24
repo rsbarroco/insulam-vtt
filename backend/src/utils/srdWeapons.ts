@@ -675,10 +675,11 @@ export function proficientWith(weapon: SrdWeapon, written: string | null | undef
   if (text.includes(name) || text.includes(`${name}s`) || text.includes(name.replace(/s$/, ''))) return true;
   if (weapon.category === 'simple') return /\bsimple\b/.test(text);
   if (!/\bmartial\b/.test(text)) return false;
-  // "Martial weapons that have the Finesse or Light property": only those.
-  const only = /martial weapons? (?:that|with) (?:have |has )?(?:the )?([a-z-]+)(?: or (?:the )?([a-z-]+))? propert/.exec(text);
-  if (!only) return true;
-  return [only[1], only[2]].some((property) => property && hasWeaponProperty(weapon, property));
+  // "Martial weapons that have the Finesse or Light property": only those,
+  // unless the text also gives them all, as a Fighter and Rogue's together do.
+  const limited = /martial weapons? (?:that|with) (?:have |has )?(?:the )?([a-z-]+)(?: or (?:the )?([a-z-]+))? propert/g;
+  if (/\bmartial\b/.test(text.replace(limited, ''))) return true;
+  return [...text.matchAll(limited)].some((only) => [only[1], only[2]].some((property) => property && hasWeaponProperty(weapon, property)));
 }
 
 export interface Wielder {

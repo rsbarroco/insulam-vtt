@@ -21,7 +21,6 @@ import type {
   CampaignMap,
   SpiritLayerToggledBroadcast,
   SpiritLayerTokenToggledBroadcast,
-  VibeUpdatedBroadcast,
   MapPingedBroadcast,
 } from '@/types';
 import { GameSystem, TokenLayer } from '@/types';
@@ -136,7 +135,7 @@ interface MapCanvasProps {
 }
 
 export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanvasProps) {
-  const { currentMap, setCurrentMap, userRole, campaign, updateCampaignSpiritLayer, dmViewBothPlanes, playerSpiritVisible, setPlayerSpiritVisible, activeVibeEffect, updateVibe, activeAtmosphereEffect } = useCampaign();
+  const { currentMap, setCurrentMap, userRole, campaign, updateCampaignSpiritLayer, dmViewBothPlanes, playerSpiritVisible, setPlayerSpiritVisible, activeVibeEffect, activeAtmosphereEffect } = useCampaign();
   const characterHpCache = useCharacterHp();
   // Live token state comes from the game store, not the campaign context —
   // socket handlers write there directly (outside React), and this
@@ -835,24 +834,6 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
       socket.off('spirit_layer.style_changed', handleSpiritStyleChanged);
     };
   }, [socket, updateCampaignSpiritLayer, campaign?.spiritLayerEnabled, playEtherealTransition]);
-
-  // ============================================
-  // Vibe Tracker WebSocket Listener
-  // ============================================
-
-  useEffect(() => {
-    if (!socket) return;
-
-    const handleVibeUpdated = (data: VibeUpdatedBroadcast) => {
-      updateVibe(data.period, data.hue, data.filter);
-    };
-
-    // Through the client's own table, so this survives a rebuilt socket.
-    socket.onVibeUpdated(handleVibeUpdated);
-    return () => {
-      socket.off('vibe.updated', handleVibeUpdated);
-    };
-  }, [socket, updateVibe]);
 
   // ============================================
   // Load Walls & Fog on Map Change

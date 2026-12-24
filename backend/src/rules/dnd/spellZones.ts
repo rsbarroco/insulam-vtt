@@ -298,9 +298,9 @@ const ROWS: Readonly<Record<string, ZoneSpell>> = {
  * keep as a zone, and why. The DM guide lists them.
  */
 export const TABLE_ZONES: Readonly<Record<string, string>> = {
-  'gust-of-wind': 'a Line that pushes, aimed anew each turn',
+  'gust-of-wind': 'a Line that pushes and is aimed anew each turn: spellTurns.ts asks its saves',
   'conjure-animals': 'the pack moves, and its caster chooses whether to force the save',
-  'conjure-celestial': 'the caster chooses healing or searing light for each creature',
+  'conjure-celestial': 'the caster chooses healing or searing light for each creature: actions of its running spell',
   'conjure-elemental': 'the spirit’s own effect, which its caster chooses to force',
   'flaming-sphere': 'a sphere its caster moves and rams, an object rather than an area',
   'guardian-of-faith': 'a guardian that ends after dealing 60 damage',

@@ -41,7 +41,13 @@ export interface Combatant {
   dangerSense?: boolean;
   /** A Rogue's or Monk's Evasion: no damage on a successful Dexterity save for half, half on a failed one, unless Incapacitated. */
   evasion?: boolean;
+  /** Half Cover a feature gives it, and which (Smite of Protection). */
+  shelter?: string | null;
 }
+
+/** The cover between two creatures, Half at least for one a feature shelters. */
+export const shelteredCover = <T extends { cover: Cover; by?: string | null }>(found: T, target: Pick<Combatant, 'shelter'>): T =>
+  target.shelter && found.cover === 'none' ? { ...found, cover: 'half', by: target.shelter } : found;
 
 export interface AttackRequest {
   attacker: Combatant;
@@ -171,7 +177,7 @@ export function resolveAttack(request: AttackRequest, roll: RollDie = rollDie): 
   if (!canAct(attackerState)) return refuse(`${attacker.name} is Incapacitated and cannot attack`);
 
   const distance = distanceFeet(attacker.standing, target.standing, board);
-  const { cover, by: coverBy } = coverWith(attacker.standing, target.standing, board);
+  const { cover, by: coverBy } = shelteredCover(coverWith(attacker.standing, target.standing, board), target);
   if (cover === 'total') return refuse(behindTotalCover(target.name, coverBy));
 
   // A Thrown weapon is a melee attack within its reach and a ranged one beyond it.

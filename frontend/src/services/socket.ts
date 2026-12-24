@@ -58,6 +58,7 @@ import type {
   InitiativeReorderEvent,
   MapPingEvent,
   MapPingedBroadcast,
+  MetamagicChoice,
 } from '@/types';
 
 // ============================================
@@ -810,7 +811,7 @@ class SocketClient {
     feature: CombatFeatureName,
     amount?: number,
     touch?: { targetId: string; cure?: LayOnHandsCure },
-    turn?: { as?: 'Dash' | 'Disengage'; focus?: true; form?: string; slotLevel?: number; create?: number; convert?: number }
+    turn?: { as?: 'Attack' | 'Dash' | 'Disengage' | 'Hide' | 'Utilize'; focus?: true; form?: string; slotLevel?: number; create?: number; convert?: number }
   ): Promise<CombatFeatureAck> {
     const payload = {
       tokenId,
@@ -850,6 +851,7 @@ class SocketClient {
     targetIds?: string[];
     skill?: string;
     damageType?: string;
+    metamagic?: MetamagicChoice;
   }): Promise<CombatHealAck> {
     return this.askFor<CombatHealAck>('combat.heal', cast, REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');
   }
@@ -857,7 +859,7 @@ class SocketClient {
   /** Cast a spell the server lists with `cast`, on creatures or a square; or `end` one its caster keeps going. */
   castSpell(
     cast:
-      | { casterId: string; action: number; slotLevel?: number; targetIds?: string[]; point?: { x: number; y: number }; choice?: string; ritual?: true }
+      | { casterId: string; action: number; slotLevel?: number; targetIds?: string[]; point?: { x: number; y: number }; choice?: string; ritual?: true; metamagic?: MetamagicChoice }
       | { casterId: string; end: string }
   ): Promise<CombatHealAck> {
     return this.askFor<CombatHealAck>('combat.cast', cast, REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');

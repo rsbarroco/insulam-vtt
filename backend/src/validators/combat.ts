@@ -3,12 +3,23 @@
 // ============================================
 
 import { z } from 'zod';
+import { BRUTAL_EFFECTS } from '../rules/dnd/brutalStrike';
 import { CUNNING_EFFECTS } from '../rules/dnd/cunningStrike';
 
 const tokenId = z.string().uuid('A creature is named by its token id');
 
 /** The damage types Transmuted Spell changes a spell's damage to. */
 const TRANSMUTED = z.enum(['acid', 'cold', 'fire', 'lightning', 'poison', 'thunder']);
+
+/** A Sorcerer's Metamagic, chosen as the spell is cast; `targetIds` are the creatures Careful or Heightened Spell picks, `damageType` what Transmuted Spell deals instead. */
+const METAMAGIC_OPTION = {
+  option: z.enum(['careful', 'distant', 'extended', 'heightened', 'quickened', 'subtle', 'transmuted', 'twinned']),
+  targetIds: z.array(z.string().min(1).max(100)).min(1).max(30).optional(),
+  damageType: TRANSMUTED.optional(),
+};
+/** `also`: the second option on the same spell, while Sorcery Incarnate allows two. */
+const METAMAGIC = z.object({ ...METAMAGIC_OPTION, also: z.object(METAMAGIC_OPTION).strict().optional() }).strict();
+export type MetamagicChoice = z.infer<typeof METAMAGIC>;
 
 /** `combat.actions`: whose actions to list. */
 export const CombatActionsSchema = z.object({ tokenId }).strict();
@@ -35,11 +46,13 @@ export const CombatAttackSchema = z
     /** A Barbarian's Reckless Attack, decided with the first attack roll of its turn. */
     reckless: z.literal(true).optional(),
     /** Brutal Strike on a Reckless Attack turn: give up Advantage on this Strength attack for an extra die and this effect on a hit. */
-    brutal: z.enum(['forceful', 'hamstring']).optional(),
+    brutal: z.union([z.enum(BRUTAL_EFFECTS), z.array(z.enum(BRUTAL_EFFECTS)).min(1).max(2)]).optional(),
+    /** Tactical Master: the mastery this attack uses in place of the weapon's own. */
+    mastery: z.enum(['Push', 'Sap', 'Slow']).optional(),
     /** Cunning Strike: forgo Sneak Attack dice for this effect, or these two with Improved Cunning Strike, if Sneak Attack is dealt. */
     cunning: z.union([z.enum(CUNNING_EFFECTS), z.array(z.enum(CUNNING_EFFECTS)).min(1).max(2)]).optional(),
     /** A Sorcerer's Metamagic for a spell attack, chosen as it is cast. */
-    metamagic: z.object({ option: z.enum(['distant', 'quickened', 'transmuted']), damageType: TRANSMUTED.optional() }).strict().optional(),
+    metamagic: METAMAGIC.optional(),
     /** A Paladin's Sacred Weapon, used as it takes the Attack action: a use of Channel Divinity imbues this Melee weapon for 10 minutes. */
     sacredWeapon: z.literal(true).optional(),
     /** With a Sacred Weapon: a hit deals Radiant damage instead of the weapon's own type. */
@@ -69,15 +82,7 @@ export const CombatSaveSchema = z
     /** The empty square an area is aimed at: it must be within the action's range. */
     point: z.object({ x: z.number().int().min(0).max(1000), y: z.number().int().min(0).max(1000) }).strict().optional(),
     /** A Sorcerer's Metamagic, chosen as the spell is cast; `targetIds` are the creatures Careful or Heightened Spell picks. */
-    metamagic: z
-      .object({
-        option: z.enum(['careful', 'distant', 'heightened', 'quickened', 'transmuted']),
-        targetIds: z.array(tokenId).min(1).max(30).optional(),
-        /** Transmuted Spell: the damage type the spell deals instead. */
-        damageType: TRANSMUTED.optional(),
-      })
-      .strict()
-      .optional(),
+    metamagic: METAMAGIC.optional(),
     /** Land's Aid: the creature in the area that regains Hit Points. */
     healId: tokenId.optional(),
     /** An Evoker's Sculpt Spells: the other creatures of an Evocation spell that succeed on the save and take no damage. */
@@ -214,6 +219,7 @@ export const CombatFeatureSchema = z
       'Flurry of Blows',
       'Patient Defense',
       'Step of the Wind',
+      'Adrenaline Rush',
       'End Wild Shape',
       'Wholeness of Body',
       'Steady Aim',
@@ -227,13 +233,14 @@ export const CombatFeatureSchema = z
       'Fiendish Vigor',
       'Heroic Inspiration',
       'Spend Heroic Inspiration',
+      'Haste',
     ]),
     /** Font of Magic: the level of the spell slot created from Sorcery Points (a Bonus Action). */
     create: z.number().int().min(1).max(5).optional(),
     /** Font of Magic: the level of the spell slot converted into Sorcery Points (no action). */
     convert: z.number().int().min(1).max(9).optional(),
-    /** Cunning Action: the action it takes as a Bonus Action (Hide is `combat.check` with `bonusAction`). */
-    as: z.enum(['Dash', 'Disengage']).optional(),
+    /** Cunning Action: the action it takes as a Bonus Action (Hide is `combat.check` with `bonusAction`). Haste: what its additional action is; the attack or the Hide itself comes next, with `combat.attack` or `combat.check`. */
+    as: z.enum(['Dash', 'Disengage', 'Attack', 'Hide', 'Utilize']).optional(),
     /** Patient Defense, Step of the Wind: spend a Focus Point for the stronger use. */
     focus: z.literal(true).optional(),
     /** How many points of Focus Points, Sorcery Points or Lay on Hands; other features spend one use. */
@@ -296,6 +303,7 @@ export const CombatHealSchema = z
     targetIds: z.array(tokenId).max(20).optional(),
     skill: z.string().min(1).max(40).optional(),
     damageType: z.string().min(1).max(20).optional(),
+    metamagic: METAMAGIC.optional(),
   })
   .strict()
   .refine(
@@ -317,6 +325,7 @@ export const CombatCastSchema = z
     point: z.object({ x: z.number().int().min(0).max(10000), y: z.number().int().min(0).max(10000) }).strict().optional(),
     choice: z.string().min(1).max(60).optional(),
     ritual: z.boolean().optional(),
+    metamagic: METAMAGIC.optional(),
     end: z.string().min(1).max(64).optional(),
   })
   .strict()

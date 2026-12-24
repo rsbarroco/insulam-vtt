@@ -49,6 +49,7 @@ import WildShapeExtras from './WildShapeExtras';
 import BardicInspiration from './BardicInspiration';
 import SorceryControl from './SorceryControl';
 import HeroicInspiration from './HeroicInspiration';
+import HasteAction from './HasteAction';
 import TurnFeatures from './TurnFeatures';
 import SpellZoneList from './SpellZoneList';
 import TurnMore from './TurnMore';
@@ -268,7 +269,7 @@ export default function TurnBar() {
       return showToast('Choose the creature with the Bardic Inspiration button', 'info');
     }
     // Steady Aim is the server's to apply: Advantage on the next attack roll, Speed 0.
-    if (feature.name === 'Steady Aim') return void applyOnServer('Steady Aim');
+    if (feature.name === 'Steady Aim' || feature.name === 'Adrenaline Rush') return void applyOnServer(feature.name);
     if (feature.name === 'Innate Sorcery' && resource('Innate Sorcery')) return void applyOnServer('Innate Sorcery');
     const counted = COUNTED_FEATURES.find((name) => name === feature.name);
     const healing = feature.name === 'Second Wind' || feature.name === 'Wholeness of Body';
@@ -330,7 +331,7 @@ export default function TurnBar() {
   };
 
   const baseSpeed = acting ? movingSpeed(acting, down) : null;
-  const speed = baseSpeed === null ? null : steadiedSpeed(fightSpeed(baseSpeed, combat.marks, actingId), turn);
+  const speed = baseSpeed === null ? null : steadiedSpeed(fightSpeed(baseSpeed, combat.marks, actingId, acting?.metadata), turn);
   // Prone: it crawls, or gets up for half its Speed.
   const prone = acting !== null && isProne(acting);
   const standCost = speed === null ? 0 : standUpCost(speed);
@@ -608,6 +609,7 @@ export default function TurnBar() {
       })}
 
       {canAct && concentrating && concentration}
+      {canAct && <HasteAction socket={socket} combat={combat} onResult={(message, ok) => showToast(message, ok ? 'success' : 'error')} />}
 
       {canAct && (
         <TurnMore key={`more:${actingId}`} name={actingName}>

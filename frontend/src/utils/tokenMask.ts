@@ -115,7 +115,8 @@ export function maskObscuredToken<T extends MaskableToken>(token: T): T {
  * until it is added here. Of these, `hp` goes only to the controller or with
  * the bar on, and `sightRadius` and `creatureTemplateId` only to the
  * controller. Left out: `notes` and `statBlock`, the DM's. `metadata` is
- * sent: only the DM writes it, and a player who may see the token may read it.
+ * sent: only the DM writes it, and a player who may see the token may read it,
+ * less OWN_METADATA.
  */
 export const PLAYER_TOKEN_FIELDS = [
   'id',
@@ -144,6 +145,12 @@ export const PLAYER_TOKEN_FIELDS = [
 ] as const satisfies readonly (keyof MaskableToken)[];
 
 /**
+ * What a token keeps that is its controller's to know: the creature a Monk has
+ * set imperceptible vibrations in, and the spell a Cleric is about to ask for.
+ */
+export const OWN_METADATA = ['vibrations', 'divineIntervention'] as const;
+
+/**
  * The token as a recipient who does or does not control it is sent it: the
  * fields in PLAYER_TOKEN_FIELDS, so never the DM's notes or the stat block,
  * hit points only for their own token or one whose bar is on, darkvision and
@@ -157,6 +164,10 @@ export function tokenSentTo<T extends MaskableToken>(token: T, own: boolean): T 
   const sent = Object.fromEntries(listed) as T;
   if (!(own || token.showHpBar === true)) delete sent.hp;
   if (!own) {
+    if (OWN_METADATA.some((key) => sent.metadata?.[key] !== undefined)) {
+      sent.metadata = { ...sent.metadata };
+      for (const key of OWN_METADATA) delete sent.metadata[key];
+    }
     delete sent.sightRadius;
     // The link resolves to a library entry, whose stat block and true name
     // the DM may have renamed the token to hide.

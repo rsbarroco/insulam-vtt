@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type socketService from '@/services/socket';
-import type { CampaignMap, DiceRolledEvent } from '@/types';
+import type { CampaignMap, ChatSystemBroadcast, DiceRolledEvent } from '@/types';
 import type { MotionLevel } from '@/utils/motionSetting';
 import type { IsoToken } from './drawFigures';
 import { isLively, motionPainter, type MotionPainter, type MotionScene } from './drawMotion';
@@ -43,7 +43,8 @@ export function useCombatNews(
   const { socket } = latest.current;
   useEffect(() => {
     if (!socket) return;
-    const onRoll = ({ play }: DiceRolledEvent) => {
+    // A roll, or a line of the chat for a spell or a feature that rolls nothing.
+    const onRoll = ({ play }: Pick<DiceRolledEvent | ChatSystemBroadcast, 'play'>) => {
       const { map, tokens } = latest.current;
       if (!play || !map) return;
       const board = { cols: map.width, rows: map.height, feetPerSquare: map.feetPerSquare };
@@ -56,9 +57,11 @@ export function useCombatNews(
       wake();
     };
     socket.on('dice.rolled', onRoll);
+    socket.on('chat.system', onRoll);
     socket.on('map.changed', onMapChanged);
     return () => {
       socket.off('dice.rolled', onRoll);
+      socket.off('chat.system', onRoll);
       socket.off('map.changed', onMapChanged);
     };
   }, [socket, latest, motion, wake]);

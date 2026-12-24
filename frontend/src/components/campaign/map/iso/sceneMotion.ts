@@ -559,7 +559,7 @@ export class SceneMotion {
           strong,
           soft: !strong || !this.mayFlash(at),
         });
-    } else if (outcome === 'failed' && !inArea && play.move !== 'melee')
+    } else if (outcome === 'touched' || (outcome === 'failed' && !inArea && play.move !== 'melee'))
       // A spell with no damage takes hold.
       this.add({ kind: 'impact', from: at, ms: 620, at: spot, look, strong: false, soft: true });
     if (struck && !token.stiff) this.acts.push({ id: token.id, motion: 'hit', from: at });
@@ -588,7 +588,7 @@ export class SceneMotion {
       gains = true;
       return { ...entry, at: at + 220 };
     });
-    if (already) return;
+    if (already || outcome === 'touched') return;
     if (outcome === 'miss') this.say(token, 'Miss', 'miss', at);
     else if (heals) this.say(token, `+${amount ?? 0}`, 'heal', at);
     else {

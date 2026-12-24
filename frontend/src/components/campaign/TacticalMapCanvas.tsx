@@ -262,7 +262,7 @@ interface TacticalMapCanvasProps {
 }
 
 export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: TacticalMapCanvasProps = {}) {
-  const { currentMap, setCurrentMap, userRole, campaign } = useCampaign();
+  const { currentMap, setCurrentMap, userRole, campaign, updateCampaignSpiritLayer } = useCampaign();
   const { socket } = useWebSocket();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -577,6 +577,22 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     };
   }, [socket, setCurrentMap]);
 
+  // The DM opened or closed the spirit realm, or changed its look. The top-down
+  // view hears it for itself, with its fade; without this the DM's own switch,
+  // which waits for the answer, stayed as it was on this view.
+  const spiritOpen = campaign?.spiritLayerEnabled ?? false;
+  useEffect(() => {
+    if (!socket) return;
+    const onToggled = ({ visible }: { visible: boolean }) => updateCampaignSpiritLayer(visible);
+    const onStyle = ({ style }: { style: string }) => updateCampaignSpiritLayer(spiritOpen, style);
+    socket.on('spirit_layer.toggled', onToggled);
+    socket.on('spirit_layer.style_changed', onStyle);
+    return () => {
+      socket.off('spirit_layer.toggled', onToggled);
+      socket.off('spirit_layer.style_changed', onStyle);
+    };
+  }, [socket, updateCampaignSpiritLayer, spiritOpen]);
+
   // On a lit map, tokens coming into and leaving sight. Moves are taken
   // below, where the token is also set walking.
   const shownMapId = currentMap?.id;
@@ -739,7 +755,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
       )
     : null;
   // A Slow mastery on the creature takes 10 feet off; Haste doubles it, Slow halves it.
-  const fullSpeed = ownSpeed === null || !reachToken ? ownSpeed : fightSpeed(ownSpeed, combat.marks, reachToken.id);
+  const fullSpeed = ownSpeed === null || !reachToken ? ownSpeed : fightSpeed(ownSpeed, combat.marks, reachToken.id, reachToken.metadata);
   // On its own turn in combat a token has what is left of its movement.
   const actingTurn =
     reachToken && combat.active && combat.currentTokenId === reachToken.id ? combat.turn : null;

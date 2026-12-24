@@ -44,7 +44,6 @@ vi.mock('@/contexts/CampaignContext', () => {
       playerSpiritVisible: false,
       setPlayerSpiritVisible: noop,
       activeVibeEffect: null,
-      updateVibe: noop,
       activeAtmosphereEffect: null,
     }),
   };

@@ -1,4 +1,5 @@
 import { Router, Response, NextFunction } from 'express';
+import { keenSightFeet } from '../rules/dnd/senses';
 import { darkvisionFeet, sheetSpeed } from '../rules/dnd/species';
 import { devilsSightFeet } from '../rules/dnd/warlock';
 import { randomUUID } from 'crypto';
@@ -1706,7 +1707,8 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
       // A Warlock's Devil's Sight sees in Darkness within 120 feet, farther than any species' Darkvision.
       const feet = Math.max(
         darkvisionFeet((character.data ?? {}) as Record<string, unknown>),
-        devilsSightFeet((character.data ?? {}) as Record<string, unknown>)
+        devilsSightFeet((character.data ?? {}) as Record<string, unknown>),
+        keenSightFeet((character.data ?? {}) as Record<string, unknown>)
       );
       if (feet > 0) speciesSight = Math.floor(feet / (map.feetPerSquare || 5));
     }

@@ -16,7 +16,7 @@ import type { CombatAction } from './actions';
 import { canAct, readConditions, saveModifiers, type Ability } from './conditions';
 import { coverBonus, rollDie, rollMode, savingThrow, type RollDie, type SaveInput, type SaveOutcome } from './d20';
 import { adjustedDamage, applyDamage, halfDamage, rollDamage, type DamageType, type HitPoints, type RolledDamage } from './damage';
-import { behindTotalCover } from './resolveAttack';
+import { behindTotalCover, shelteredCover } from './resolveAttack';
 import type { AttackRefusal, AttackRequest, Combatant } from './resolveAttack';
 
 export interface SaveTarget extends Combatant {
@@ -126,7 +126,7 @@ export function resolveSave(request: SaveRequest, roll: RollDie = rollDie): Save
     if (farthest !== null && farthest > 0 && distance > farthest) {
       return refuse(`${target.name} is ${distance} ft away, beyond what ${action.name} can reach (${farthest} ft)`);
     }
-    const found = coverWith((board.scenery && request.origin) || source.standing, target.standing, board);
+    const found = shelteredCover(coverWith((board.scenery && request.origin) || source.standing, target.standing, board), target);
     // A single target behind total cover cannot be chosen. Whom an area leaves
     // out is settled before (clearPath.ts), where the scene counts in the rules;
     // elsewhere ground between them is the table's to judge.

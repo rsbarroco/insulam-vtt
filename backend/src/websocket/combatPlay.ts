@@ -25,7 +25,7 @@ import { bestEffort, campaignSockets, stillInCampaign } from './utils';
 
 export interface PlayTarget {
   id: string;
-  outcome: 'hit' | 'crit' | 'miss' | 'saved' | 'failed' | 'healed';
+  outcome: 'hit' | 'crit' | 'miss' | 'saved' | 'failed' | 'healed' | 'touched';
   /** Hit Points lost, or regained when healed, as the log gives them. */
   amount?: number;
 }
@@ -108,6 +108,15 @@ export const healPlay = (mapId: string, by: string | null, healed: ReadonlyArray
   targets: healed.filter(([, amount]) => amount > 0).map(([id, amount]) => ({ id, outcome: 'healed', amount })),
 });
 
+/** A spell or a feature with no roll of its own: who cast it, and whom it is on. */
+export const castPlay = (mapId: string, by: string, targets: readonly string[], types: string[] = []): CombatPlay => ({
+  mapId,
+  by,
+  move: 'cast',
+  types,
+  targets: targets.map((id) => ({ id, outcome: 'touched' })),
+});
+
 /** The areas that start at whoever makes them, and so say where that is. */
 const fromTheCaster = (area: AreaOfEffect) =>
   area.shape === 'cone' || area.shape === 'line' || area.shape === 'emanation' || area.fromCaster === true;
@@ -125,12 +134,13 @@ export function playSeenBy(play: CombatPlay, sent: ReadonlySet<string>): CombatP
   return { mapId, ...(actor ? { by, move } : {}), types, ...(placed ? { area } : {}), targets };
 }
 
-/** Send a line of the dice log to everyone in the campaign, each with as much of its play as they may see. */
+/** Send a line of the dice log (or, by `event`, of the chat) to everyone in the campaign, each with as much of its play as they may see. */
 export async function sendRollWithPlay(
   io: Server,
   campaignId: string,
   roll: Record<string, unknown>,
-  play: CombatPlay
+  play: CombatPlay,
+  event: 'dice.rolled' | 'chat.system' = 'dice.rolled'
 ): Promise<void> {
   const members = stillInCampaign(await campaignSockets(io, campaignId), campaignId);
   const fields = members.map((member) => member as unknown as AuthenticatedSocket);
@@ -153,6 +163,8 @@ export async function sendRollWithPlay(
   });
   members.forEach((member, index) => {
     const theirs = fields[index].role === 'DM' ? play : seen.get(keyOf(fields[index]));
-    member.emit('dice.rolled', theirs ? { ...roll, play: theirs } : roll);
+    const line = theirs ? { ...roll, play: theirs } : roll;
+    if (event === 'chat.system') member.emit('chat.system', line);
+    else member.emit('dice.rolled', line);
   });
 }

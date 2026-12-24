@@ -4,12 +4,14 @@
 
 import type {
   AttackMode,
+  BrutalEffect,
   CastingMetamagic,
   CombatActionsAck,
   CombatActionSummary,
   CombatExtraAttack,
   CunningEffect,
   PactDamageType,
+  TacticalMastery,
   TransmutedType,
 } from '@/types';
 import type { WallPlan } from '../WallPicker';
@@ -25,7 +27,10 @@ export interface Choices {
   /** What a readied attack waits for. */
   trigger: string;
   reckless: boolean;
-  brutal: '' | 'forceful' | 'hamstring';
+  brutal: '' | BrutalEffect;
+  brutalSecond: '' | BrutalEffect;
+  /** Tactical Master: the mastery used in place of the weapon's own. */
+  mastery: '' | TacticalMastery;
   cunning: '' | CunningEffect;
   cunningSecond: '' | CunningEffect;
   /** Imbue the weapon with Sacred Weapon as this attack is made, and deal Radiant damage with it. */
@@ -33,6 +38,8 @@ export interface Choices {
   radiant: boolean;
   pactDamage: '' | PactDamageType;
   meta: '' | CastingMetamagic;
+  /** A second option on the same spell, with Sorcery Incarnate. */
+  metaSecond: '' | CastingMetamagic;
   transmuteTo: TransmutedType;
   overchannel: boolean;
   /** The other creatures an action that chooses several is also aimed at. */
@@ -64,12 +71,15 @@ export const FRESH: Choices = {
   trigger: '',
   reckless: false,
   brutal: '',
+  brutalSecond: '',
+  mastery: '',
   cunning: '',
   cunningSecond: '',
   imbue: false,
   radiant: false,
   pactDamage: '',
   meta: '',
+  metaSecond: '',
   transmuteTo: 'fire',
   overchannel: false,
   alsoAt: [],
@@ -96,11 +106,17 @@ const levelsAbove = (action: CombatActionSummary, slot: number | undefined) =>
   Math.max(0, (slot ?? action.spell?.level ?? 0) - (action.spell?.level ?? 0));
 
 /** How many creatures besides the one aimed at a spell or a feature can choose, cast with this slot. */
-export function extraTargets(action: CombatActionSummary, slot: number | undefined): number {
+export function extraTargets(
+  action: CombatActionSummary,
+  slot: number | undefined,
+  /** Effective levels over the slot's: Twinned Spell's one. */
+  raised = 0
+): number {
+  const above = levelsAbove(action, slot) + raised;
   if (action.buff) {
     return action.buff.self
       ? 0
-      : action.buff.maxTargets - 1 + action.buff.perSlotLevel * levelsAbove(action, slot);
+      : action.buff.maxTargets - 1 + action.buff.perSlotLevel * above;
   }
   // Eldritch Blast's beams, Scorching Ray's rays and Magic Missile's darts can each strike another creature.
   if (action.darts) return dartsOf(action, slot) - 1;
@@ -108,13 +124,9 @@ export function extraTargets(action: CombatActionSummary, slot: number | undefin
   if (action.cast) {
     const { self, point, maxTargets, perSlotLevel } = action.cast;
     // At a square, everyone it takes is another creature: Dimension Door's companion.
-    return self ? 0 : maxTargets - (point ? 0 : 1) + perSlotLevel * levelsAbove(action, slot);
+    return self ? 0 : maxTargets - (point ? 0 : 1) + perSlotLevel * above;
   }
-  return (
-    (action.save?.maxTargets ?? 1) -
-    1 +
-    (action.save?.targetsPerSlot ? levelsAbove(action, slot) : 0)
-  );
+  return (action.save?.maxTargets ?? 1) - 1 + (action.save?.targetsPerSlot ? above : 0);
 }
 
 /** How many creatures Sculpt Spells can spare: 1 + the level of the slot. */

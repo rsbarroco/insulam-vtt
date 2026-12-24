@@ -2,8 +2,7 @@
   {
     "of": "Barbarian",
     "name": "Rage",
-    "in": "rules/dnd/barbarian.ts",
-    "table": "its end when the Barbarian is Incapacitated"
+    "in": "rules/dnd/barbarian.ts"
   },
   {
     "of": "Barbarian",
@@ -59,13 +58,12 @@
   {
     "of": "Barbarian",
     "name": "Instinctive Pounce",
-    "table": "a move of half the Speed as Rage starts"
+    "in": "websocket/handlers/martialFeatures.ts"
   },
   {
     "of": "Barbarian",
     "name": "Brutal Strike",
-    "in": "rules/dnd/barbarian.ts",
-    "table": "Forceful Blow’s free move"
+    "in": "rules/dnd/barbarian.ts"
   },
   {
     "of": "Barbarian",
@@ -75,14 +73,12 @@
   {
     "of": "Barbarian",
     "name": "Improved Brutal Strike",
-    "in": "rules/dnd/brutalStrike.ts",
-    "table": "Staggering Blow and Sundering Blow, and two effects at once"
+    "in": "rules/dnd/brutalStrike.ts"
   },
   {
     "of": "Barbarian",
     "name": "Persistent Rage",
-    "in": "rules/dnd/barbarian.ts",
-    "table": "that Rages come back as Initiative is rolled: its button is not tied to the roll"
+    "in": "rules/dnd/barbarian.ts"
   },
   {
     "of": "Barbarian",
@@ -181,7 +177,7 @@
   {
     "of": "Bard",
     "name": "Words of Creation",
-    "table": "the second target of Power Word Heal and Power Word Kill: cast it again without a slot at the DM’s word"
+    "in": "rules/dnd/bard.ts"
   },
   {
     "of": "College of Lore",
@@ -243,13 +239,12 @@
   {
     "of": "Cleric",
     "name": "Divine Intervention",
-    "table": "the spell is cast without a slot at the DM’s word"
+    "in": "rules/dnd/divineIntervention.ts"
   },
   {
     "of": "Cleric",
     "name": "Improved Blessed Strikes",
-    "in": "rules/dnd/cleric.ts",
-    "table": "the Temporary Hit Points of Potent Spellcasting"
+    "in": "rules/dnd/cleric.ts"
   },
   {
     "of": "Cleric",
@@ -259,7 +254,7 @@
   {
     "of": "Cleric",
     "name": "Greater Divine Intervention",
-    "table": "Wish, at the DM’s word, and the 2d4 Long Rests before the next"
+    "in": "rules/dnd/divineIntervention.ts"
   },
   {
     "of": "Life Domain",
@@ -308,7 +303,7 @@
     "of": "Druid",
     "name": "Wild Shape",
     "in": "rules/dnd/wildShape.ts",
-    "table": "how long the form lasts, its end when Incapacitated, and the forms known"
+    "table": "how long the form lasts, and the forms known"
   },
   {
     "of": "Druid",
@@ -340,8 +335,7 @@
   {
     "of": "Druid",
     "name": "Improved Elemental Fury",
-    "in": "rules/dnd/druid.ts",
-    "table": "the 300 feet of a cantrip of Potent Spellcasting"
+    "in": "rules/dnd/druid.ts"
   },
   {
     "of": "Druid",
@@ -357,7 +351,7 @@
   {
     "of": "Druid",
     "name": "Archdruid",
-    "table": "the Wild Shape use as Initiative is rolled, and turning uses into a spell slot"
+    "in": "rules/dnd/initiativeFeatures.ts"
   },
   {
     "of": "Circle of the Land",
@@ -372,8 +366,7 @@
   {
     "of": "Circle of the Land",
     "name": "Natural Recovery",
-    "in": "rules/dnd/druid.ts",
-    "table": "the Circle spell cast without a slot"
+    "in": "rules/dnd/bookCasts.ts"
   },
   {
     "of": "Circle of the Land",
@@ -429,7 +422,7 @@
   {
     "of": "Fighter",
     "name": "Tactical Shift",
-    "table": "the move of half the Speed without Opportunity Attacks: take Disengage first"
+    "in": "websocket/handlers/martialFeatures.ts"
   },
   {
     "of": "Fighter",
@@ -440,7 +433,7 @@
   {
     "of": "Fighter",
     "name": "Tactical Master",
-    "table": "the mastery changed to Push, Sap or Slow for one attack"
+    "in": "websocket/handlers/combat.ts"
   },
   {
     "of": "Fighter",
@@ -470,8 +463,7 @@
   {
     "of": "Champion",
     "name": "Remarkable Athlete",
-    "in": "websocket/handlers/combat.ts",
-    "table": "the move of half the Speed after a Critical Hit"
+    "in": "websocket/handlers/combat.ts"
   },
   {
     "of": "Champion",
@@ -518,7 +510,7 @@
   {
     "of": "Monk",
     "name": "Uncanny Metabolism",
-    "table": "the Focus Points and healing as Initiative is rolled"
+    "in": "rules/dnd/initiativeFeatures.ts"
   },
   {
     "of": "Monk",
@@ -554,7 +546,7 @@
   {
     "of": "Monk",
     "name": "Empowered Strikes",
-    "table": "Force damage in place of the strike’s own: list a second Unarmed Strike on the sheet"
+    "in": "rules/dnd/monk.ts"
   },
   {
     "of": "Monk",
@@ -591,12 +583,12 @@
   {
     "of": "Monk",
     "name": "Perfect Focus",
-    "table": "Focus Points up to 4 as Initiative is rolled"
+    "in": "rules/dnd/initiativeFeatures.ts"
   },
   {
     "of": "Monk",
     "name": "Superior Defense",
-    "table": "Resistance to all damage but Force for 3 Focus Points: halve it by hand"
+    "in": "rules/dnd/timedFeatures.ts"
   },
   {
     "of": "Monk",
@@ -621,12 +613,12 @@
   {
     "of": "Warrior of the Open Hand",
     "name": "Fleet Step",
-    "table": "Step of the Wind after another Bonus Action"
+    "in": "websocket/handlers/combat.ts"
   },
   {
     "of": "Warrior of the Open Hand",
     "name": "Quivering Palm",
-    "table": "the vibrations, the save and the 10d12 Force damage"
+    "in": "rules/dnd/quiveringPalm.ts"
   },
   {
     "of": "Paladin",
@@ -677,7 +669,7 @@
   {
     "of": "Paladin",
     "name": "Faithful Steed",
-    "table": "Find Steed cast once without a slot: give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Paladin",
@@ -737,12 +729,13 @@
   {
     "of": "Oath of Devotion",
     "name": "Smite of Protection",
-    "table": "Half Cover in the aura after a Divine Smite"
+    "in": "websocket/handlers/martialFeatures.ts"
   },
   {
     "of": "Oath of Devotion",
     "name": "Holy Nimbus",
-    "table": "the ward, the Radiant damage and the sunlight of the aura"
+    "in": "rules/dnd/timedFeatures.ts",
+    "table": "the sunlight of the aura"
   },
   {
     "of": "Ranger",
@@ -820,7 +813,7 @@
   {
     "of": "Ranger",
     "name": "Feral Senses",
-    "table": "Blindsight, set as the token’s sight"
+    "in": "rules/dnd/senses.ts"
   },
   {
     "of": "Ranger",
@@ -904,8 +897,7 @@
   {
     "of": "Rogue",
     "name": "Cunning Strike",
-    "in": "websocket/handlers/combat.ts",
-    "table": "Withdraw’s move without Opportunity Attacks"
+    "in": "websocket/handlers/combat.ts"
   },
   {
     "of": "Rogue",
@@ -1020,8 +1012,7 @@
   {
     "of": "Sorcerer",
     "name": "Sorcery Incarnate",
-    "in": "rules/dnd/sorcery.ts",
-    "table": "two Metamagic options on one spell"
+    "in": "rules/dnd/sorcery.ts"
   },
   {
     "of": "Sorcerer",
@@ -1031,7 +1022,7 @@
   {
     "of": "Sorcerer",
     "name": "Arcane Apotheosis",
-    "table": "the free Metamagic option: give the Sorcery Points back"
+    "in": "websocket/handlers/metamagic.ts"
   },
   {
     "of": "Draconic Sorcery",
@@ -1051,12 +1042,12 @@
   {
     "of": "Draconic Sorcery",
     "name": "Dragon Wings",
-    "table": "the Fly Speed: set it on the token"
+    "in": "rules/dnd/timedFeatures.ts"
   },
   {
     "of": "Draconic Sorcery",
     "name": "Dragon Companion",
-    "table": "Summon Dragon without its Material component, cast once without a slot: give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Metamagic Options",
@@ -1076,7 +1067,7 @@
   {
     "of": "Metamagic Options",
     "name": "Extended Spell",
-    "table": "the doubled duration: spend the point with Sorcery Points"
+    "in": "rules/dnd/metamagic.ts"
   },
   {
     "of": "Metamagic Options",
@@ -1097,7 +1088,7 @@
   {
     "of": "Metamagic Options",
     "name": "Subtle Spell",
-    "table": "a spell no Counterspell can meet: spend the point with Sorcery Points"
+    "in": "rules/dnd/metamagic.ts"
   },
   {
     "of": "Metamagic Options",
@@ -1107,7 +1098,7 @@
   {
     "of": "Metamagic Options",
     "name": "Twinned Spell",
-    "table": "a second target for a spell that takes one more a slot level: spend the point with Sorcery Points"
+    "in": "rules/dnd/metamagic.ts"
   },
   {
     "of": "Warlock",
@@ -1137,7 +1128,8 @@
   {
     "of": "Warlock",
     "name": "Contact Patron",
-    "table": "Contact Other Plane without a slot, its save succeeding"
+    "in": "rules/dnd/featureCasts.ts",
+    "table": "the answers, which are the DM’s; its save succeeds"
   },
   {
     "of": "Warlock",
@@ -1179,8 +1171,7 @@
   {
     "of": "Fiend Patron",
     "name": "Hurl Through Hell",
-    "in": "rules/dnd/warlock.ts",
-    "table": "taking the token off the map meanwhile"
+    "in": "rules/dnd/warlock.ts"
   },
   {
     "of": "Eldritch Invocation Options",
@@ -1190,12 +1181,12 @@
   {
     "of": "Eldritch Invocation Options",
     "name": "Armor of Shadows",
-    "table": "the spell without a slot: cast it, and give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Eldritch Invocation Options",
     "name": "Ascendant Step",
-    "table": "the spell without a slot: cast it, and give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Eldritch Invocation Options",
@@ -1221,7 +1212,7 @@
   {
     "of": "Eldritch Invocation Options",
     "name": "Eldritch Spear",
-    "table": "the longer range of a cantrip"
+    "in": "rules/dnd/invocations.ts"
   },
   {
     "of": "Eldritch Invocation Options",
@@ -1236,12 +1227,13 @@
   {
     "of": "Eldritch Invocation Options",
     "name": "Gift of the Depths",
-    "table": "the Swim Speed and Water Breathing"
+    "in": "rules/dnd/featureCasts.ts",
+    "table": "the Swim Speed and breathing underwater"
   },
   {
     "of": "Eldritch Invocation Options",
     "name": "Gift of the Protectors",
-    "table": "a name in the book that drops to 1 Hit Point instead of 0"
+    "in": "rules/dnd/timedFeatures.ts"
   },
   {
     "of": "Eldritch Invocation Options",
@@ -1261,27 +1253,27 @@
   {
     "of": "Eldritch Invocation Options",
     "name": "Mask of Many Faces",
-    "table": "the spell without a slot: cast it, and give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Eldritch Invocation Options",
     "name": "Master of Myriad Forms",
-    "table": "the spell without a slot: cast it, and give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Eldritch Invocation Options",
     "name": "Misty Visions",
-    "table": "the spell without a slot: cast it, and give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Eldritch Invocation Options",
     "name": "One with Shadows",
-    "table": "Invisibility on itself in Dim Light or Darkness: cast it, and give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Eldritch Invocation Options",
     "name": "Otherworldly Leap",
-    "table": "the spell without a slot: cast it, and give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Eldritch Invocation Options",
@@ -1311,17 +1303,18 @@
   {
     "of": "Eldritch Invocation Options",
     "name": "Visions of Distant Realms",
-    "table": "the spell without a slot: cast it, and give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Eldritch Invocation Options",
     "name": "Whispers of the Grave",
-    "table": "the spell without a slot: cast it, and give the slot back"
+    "in": "rules/dnd/featureCasts.ts"
   },
   {
     "of": "Eldritch Invocation Options",
     "name": "Witch Sight",
-    "table": "Truesight, set as the token’s sight"
+    "in": "rules/dnd/senses.ts",
+    "table": "illusions, and the true form of a shape-shifter"
   },
   {
     "of": "Wizard",
@@ -1331,7 +1324,7 @@
   {
     "of": "Wizard",
     "name": "Ritual Adept",
-    "table": "a Ritual of the spellbook that is not prepared: mark it prepared to cast it"
+    "in": "rules/dnd/bookCasts.ts"
   },
   {
     "of": "Wizard",
@@ -1361,7 +1354,7 @@
   {
     "of": "Wizard",
     "name": "Spell Mastery",
-    "table": "the casting without a slot: give the slot back"
+    "in": "rules/dnd/featureChoices.ts"
   },
   {
     "of": "Wizard",
@@ -1371,7 +1364,7 @@
   {
     "of": "Wizard",
     "name": "Signature Spells",
-    "table": "the casting without a slot: give the slot back"
+    "in": "rules/dnd/featureChoices.ts"
   },
   {
     "of": "Evoker",
@@ -1407,7 +1400,7 @@
   {
     "of": "Dragonborn",
     "name": "Breath Weapon",
-    "table": "the exhalation in place of an attack: add it to the sheet’s attacks, or roll its damage and saves by hand"
+    "in": "rules/dnd/speciesActions.ts"
   },
   {
     "of": "Dragonborn",
@@ -1422,7 +1415,7 @@
   {
     "of": "Dragonborn",
     "name": "Draconic Flight",
-    "table": "the Fly Speed for 10 minutes"
+    "in": "rules/dnd/timedFeatures.ts"
   },
   {
     "of": "Dwarf",
@@ -1442,7 +1435,8 @@
   {
     "of": "Dwarf",
     "name": "Stonecunning",
-    "table": "Tremorsense on stone"
+    "in": "rules/dnd/timedFeatures.ts",
+    "table": "what the Tremorsense finds, and whether it stands on stone"
   },
   {
     "of": "Elf",
@@ -1490,17 +1484,19 @@
   {
     "of": "Goliath",
     "name": "Giant Ancestry",
-    "table": "the boon chosen: its damage, push, teleport or knockdown, and its uses"
+    "in": "rules/dnd/speciesActions.ts",
+    "table": "Stone’s Endurance against damage that is no attack’s"
   },
   {
     "of": "Goliath",
     "name": "Large Form",
-    "table": "the token’s size, the Speed and the Advantage on Strength checks for 10 minutes"
+    "in": "rules/dnd/timedFeatures.ts"
   },
   {
     "of": "Goliath",
     "name": "Powerful Build",
-    "table": "Advantage on the check that ends a grapple, and carrying"
+    "in": "rules/dnd/speciesActions.ts",
+    "table": "the weight it carries"
   },
   {
     "of": "Halfling",
@@ -1520,7 +1516,8 @@
   {
     "of": "Halfling",
     "name": "Naturally Stealthy",
-    "table": "hiding behind a larger creature"
+    "in": "rules/dnd/speciesActions.ts",
+    "table": "whether a larger creature hides it: the Hide roll is the server’s"
   },
   {
     "of": "Human",
@@ -1540,7 +1537,7 @@
   {
     "of": "Orc",
     "name": "Adrenaline Rush",
-    "table": "the Dash as a Bonus Action with its Temporary Hit Points, and its uses"
+    "in": "rules/dnd/bonusActions.ts"
   },
   {
     "of": "Orc",
@@ -1571,8 +1568,7 @@
   {
     "of": "Alert",
     "name": "Alert",
-    "in": "sheet",
-    "table": "Initiative Swap: set the two Initiative values in the tracker"
+    "in": "websocket/handlers/initiativeFeatures.ts"
   },
   {
     "of": "Magic Initiate",
@@ -1629,12 +1625,13 @@
   {
     "of": "Boon of Dimensional Travel",
     "name": "Boon of Dimensional Travel",
-    "table": "the teleport of 30 feet after an attack or a Magic action: move the token"
+    "in": "rules/dnd/timedFeatures.ts"
   },
   {
     "of": "Boon of Fate",
     "name": "Boon of Fate",
-    "table": "the 2d4 added to or taken off a D20 Test"
+    "in": "websocket/handlers/fate.ts",
+    "table": "the saves of a save action"
   },
   {
     "of": "Boon of Irresistible Offense",
@@ -1644,16 +1641,18 @@
   {
     "of": "Boon of Spell Recall",
     "name": "Boon of Spell Recall",
-    "table": "the d4 that keeps the slot: give it back"
+    "in": "websocket/handlers/combat.ts"
   },
   {
     "of": "Boon of the Night Spirit",
     "name": "Boon of the Night Spirit",
-    "table": "the Invisible condition and the Resistances in Dim Light or Darkness"
+    "in": "rules/dnd/timedFeatures.ts",
+    "table": "the Resistances in Dim Light or Darkness: Shadowy Form"
   },
   {
     "of": "Boon of Truesight",
     "name": "Boon of Truesight",
-    "table": "Truesight, set as the token’s sight"
+    "in": "rules/dnd/senses.ts",
+    "table": "illusions, and the true form of a shape-shifter"
   }
 ]

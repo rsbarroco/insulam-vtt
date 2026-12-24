@@ -100,7 +100,8 @@ export default function QuestionField({
   const one = max === 1;
   const repeat = question.repeat ?? 1;
   const long = options.length > LONG;
-  const groups = [...new Set(options.map(groupOf))];
+  // By level, cantrips first: "Cantrip" sorts before "Level 1".
+  const groups = [...new Set(options.map(groupOf))].sort();
   const grouped = groups.length > 0 && !groups.includes('');
   const chosen = options.find((option) => option.value === picked[0]);
   const wanted = search.trim().toLowerCase();

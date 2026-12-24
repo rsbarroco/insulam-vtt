@@ -14,6 +14,7 @@
 
 import type { Ability } from './conditions';
 import type { DamageType } from './damage';
+import { FEATURE_EFFECTS } from './timedFeatures';
 
 /** A choice made as the spell is cast, read from the entry's `detail`. */
 type Chosen = 'detail';
@@ -41,10 +42,17 @@ export interface CastEffect {
   /** Conditions its token carries while the spell lasts. */
   conditions?: readonly string[];
   /** The spell ends on the creature once it does one of these. */
-  endsOn?: ReadonlyArray<'attack' | 'cast' | 'damage'>;
-  speed?: { add?: number; fly?: number; climb?: true; swim?: true; walk?: number };
+  endsOn?: ReadonlyArray<'attack' | 'cast' | 'damage' | 'act'>;
+  /** `fly: 'own'`: a Fly Speed equal to its Speed. */
+  speed?: { add?: number; fly?: number | 'own'; climb?: true; swim?: true; walk?: number };
   /** It is not here: on another plane or shut away. It can be neither aimed at nor caught, and acts on nobody. */
   away?: string;
+  /** It is off the map with it: the players are not sent its token until it comes back where it was. */
+  vanishes?: true;
+  /** Its saves against effects of creatures of these types: Holy Nimbus. */
+  savesFrom?: { types: readonly string[]; mode: 'advantage' };
+  /** Its space becomes this many squares wide while it lasts: Large Form. */
+  grows?: number;
   /** Sees Invisible creatures. */
   seesInvisible?: true;
   /** Hit Points at the start of each of its turns: Regenerate. */
@@ -98,7 +106,8 @@ export const EVIL_AND_GOOD: readonly string[] = ['aberration', 'celestial', 'ele
 
 export const CAST_EFFECTS: Readonly<Record<string, CastEffect>> = {
   'aura-of-life': { resist: ['necrotic'] },
-  banishment: { away: 'in a harmless demiplane', conditions: ['Incapacitated'] },
+  banishment: { away: 'in a harmless demiplane', vanishes: true, conditions: ['Incapacitated'] },
+  blink: {},
   'beacon-of-hope': { saves: { mode: 'advantage', abilities: ['wis'] }, mostHealing: true },
   confusion: { confused: true, repeats: 'wis' },
   'conjure-minor-elementals': { near: { feet: 15, count: 2, sides: 8, perSlot: 1 } },
@@ -109,6 +118,7 @@ export const CAST_EFFECTS: Readonly<Record<string, CastEffect>> = {
   'divine-favor': { weaponDice: { count: 1, sides: 4, type: 'radiant' } },
   'enhance-ability': { checks: { mode: 'advantage', abilities: 'detail' } },
   'ensnaring-strike': { conditions: ['Restrained'], burns: { count: 1, sides: 6, type: 'piercing', perSlot: 1 } },
+  // It moves and sees the plane it left, so its token stays.
   etherealness: { away: 'on the Ethereal Plane' },
   'expeditious-retreat': {},
   'fire-shield': { resist: 'detail' },
@@ -126,7 +136,7 @@ export const CAST_EFFECTS: Readonly<Record<string, CastEffect>> = {
   levitate: { speed: { walk: 0 } },
   longstrider: { speed: { add: 10 } },
   'magic-weapon': {},
-  maze: { away: 'in a labyrinthine demiplane' },
+  maze: { away: 'in a labyrinthine demiplane', vanishes: true },
   'mind-blank': { immune: ['psychic'], wards: { conditions: ['Charmed'] } },
   mislead: { conditions: ['Invisible'], endsOn: ['attack', 'cast', 'damage'] },
   'mirror-image': {},
@@ -179,7 +189,7 @@ export function divineWordOn(hitPoints: number): { dies: true } | { conditions: 
 /** What a spell does to the creature it is on, with the choice made as it was cast; null when nothing the engine keeps. */
 export function castEffectOf(id: string | null | undefined, detail?: string): CastEffect | null {
   if (!id) return null;
-  return BY_CHOICE[id]?.[detail ?? ''] ?? CAST_EFFECTS[id] ?? null;
+  return BY_CHOICE[id]?.[detail ?? ''] ?? CAST_EFFECTS[id] ?? FEATURE_EFFECTS[id] ?? null;
 }
 
 /** Every spell id with an effect kept on a creature. */
@@ -204,7 +214,7 @@ export function abilityOfChoice(choice: string | undefined): Ability | null {
 
 /** The damage types an effect gives Resistance to, with the choice made as it was cast. */
 export function resistancesOf(id: string, detail?: string): readonly DamageType[] {
-  const row = CAST_EFFECTS[id];
+  const row = CAST_EFFECTS[id] ?? FEATURE_EFFECTS[id];
   if (!row?.resist) return [];
   if (row.resist !== 'detail') return row.resist;
   if (id === 'fire-shield') return detail && FIRE_SHIELDS[detail] ? [FIRE_SHIELDS[detail].resists] : [];

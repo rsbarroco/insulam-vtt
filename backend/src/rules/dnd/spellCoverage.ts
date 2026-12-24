@@ -13,6 +13,7 @@ import { spellConditionsOf } from './spellConditions';
 import { BUFF_SPELLS } from './spellEffects';
 import { FOLLOW_UPS } from './spellFollowUps';
 import { actionFromSpell, type Spell } from './spells';
+import { RELEASES } from './spellTurns';
 import { zoneSpellOf } from './spellZones';
 import { castAfterHit } from './weaponSpells';
 
@@ -53,8 +54,12 @@ const RIDERS: ReadonlySet<string> = new Set([
   'shocking-grasp', 'starry-wisp', 'telekinesis', 'vampiric-touch', 'vicious-mockery', 'vitriolic-sphere',
 ]);
 
+/** What they do on the turns after their cast is websocket/handlers/spellTurns.ts's. */
+const LATER: ReadonlySet<string> = new Set(['blink', 'command', 'gust-of-wind', 'haste']);
+
 const BY_KIND: Readonly<Record<ReturnType<typeof castProfileOf>['kind'], Resolved | null>> = {
   text: null,
+  feature: null,
   effect: 'effect',
   restore: 'healing',
   cure: 'cure',
@@ -83,9 +88,10 @@ export function resolvedBy(spell: Spell): Resolved[] {
   if (action && !action.cast && zoneSpellOf(spell)) does.add('area');
   if (PUSHES.has(spell.id)) does.add('push');
   if (RIDERS.has(spell.id)) does.add('rider');
-  if (spell.id in FOLLOW_UPS) does.add('later turns');
+  if (spell.id in FOLLOW_UPS || spell.id in RELEASES || LATER.has(spell.id)) does.add('later turns');
   if (spell.id === 'true-strike') does.add('attack').add('damage');
   const kind = action?.cast ? BY_KIND[castProfileOf(spell).kind] : null;
+  if (spell.id === 'goodberry') does.add('healing');
   if (kind) does.add(kind);
   // A save that leaves nothing the server keeps is still rolled; a cast with nothing at all is its text.
   return does.size > 0 ? [...does] : ['cast only'];

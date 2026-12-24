@@ -38,7 +38,7 @@ import { DAILY_USES } from '../rules/dnd/statBlockSpells';
 export interface CombatSnapshot {
   mapId: string;
   /** `dailyUses`: a stat block's uses a day spent, from the token's metadata (null when none). */
-  tokens: Array<{ id: string; hp: unknown; conditions: unknown; dailyUses?: unknown; spells?: Record<string, unknown> }>;
+  tokens: Array<{ id: string; hp: unknown; conditions: unknown; dailyUses?: unknown; spells?: Record<string, unknown>; size?: unknown }>;
   /** The tokens a spell put on the map (a summons), moved (a teleport, a push) or took off it. */
   created?: string[];
   moved?: Array<{ id: string; from: { x: number; y: number }; to: { x: number; y: number } }>;
@@ -51,7 +51,7 @@ export interface CombatSnapshot {
 }
 
 /** What spells keep on a token's metadata (runningSpells.ts, wildShape.ts), which goes back with the action. */
-const SPELL_KEYS = ['spellEffects', 'running', 'wildShape', 'polymorph'] as const;
+const SPELL_KEYS = ['spellEffects', 'running', 'wildShape', 'polymorph', 'goodberries', 'vibrations', 'divineIntervention', 'vanished'] as const;
 
 const KEPT = 5;
 const history = new Map<string, CombatSnapshot[]>();
@@ -79,6 +79,7 @@ export async function prepareUndo(
       hp: token.hp ?? null,
       conditions: token.conditions ?? [],
       dailyUses: token.metadata?.[DAILY_USES] ?? null,
+      size: token.size ?? null,
       spells: Object.fromEntries(SPELL_KEYS.map((key) => [key, token.metadata?.[key] ?? null])),
     })),
     characters: characters.map((character) => ({ id: character.id, data: character.data })),
@@ -141,9 +142,15 @@ export async function restoreSnapshot(campaignId: string, snapshot: CombatSnapsh
         if (value === null) delete metadata[key];
         else metadata[key] = value;
       }
+      // A size an effect gave or took off (Large Form) goes with the effect; one the DM changed since stays.
+      const sized = (kept: unknown) => JSON.stringify((Array.isArray(kept) ? kept : []).filter((entry) => entry?.size));
+      const size = was.size && sized(token.metadata?.spellEffects) !== sized(was.spells?.spellEffects) ? { size: was.size as typeof token.size } : {};
       // One the action moved goes back, unless it has moved since.
       const step = snapshot.moved?.find((entry) => entry.id === token.id && entry.to.x === token.position.x && entry.to.y === token.position.y);
-      return { ...token, ...(step ? { position: { ...token.position, ...step.from } } : {}), hp: was.hp as typeof token.hp, conditions: was.conditions as string[], metadata };
+      // A creature a spell took off the map comes back, or one it let go of goes again.
+      const [away, wasAway] = [token.metadata?.vanished as { visible?: boolean } | undefined, was.spells?.vanished];
+      const seen = !!away === !!wasAway ? {} : { visible: wasAway ? false : away?.visible !== false };
+      return { ...token, ...seen, ...(step ? { position: { ...token.position, ...step.from } } : {}), ...size, hp: was.hp as typeof token.hp, conditions: was.conditions as string[], metadata };
     });
     return tx.map.update({ where: { id: snapshot.mapId }, data: { tokens: toJson(list) } });
   });

@@ -14,17 +14,21 @@
 //         Disengage and the Dodge actions.
 //       - Step of the Wind: the Dash action; for 1 Focus Point, the Dash and
 //         the Disengage actions (and a doubled jump, the table's).
+//   • Adrenaline Rush (Orc): the Dash action, and Temporary Hit Points equal
+//     to the Proficiency Bonus; its own uses until a Short or Long Rest.
 //
 // Pure: what a feature does to the turn, and whether a sheet has it.
 // ============================================
 
 import { classLevel } from './resources';
+import { speciesUses } from './speciesActions';
 
 export type TurnFeature =
   | 'Cunning Action'
   | 'Flurry of Blows'
   | 'Patient Defense'
-  | 'Step of the Wind';
+  | 'Step of the Wind'
+  | 'Adrenaline Rush';
 
 type Sheet = Record<string, unknown>;
 
@@ -32,6 +36,7 @@ const hasLevel = (sheet: Sheet, name: string, level: number) => classLevel(sheet
 
 /** Whether a sheet's classes give the feature at its level. */
 export function hasTurnFeature(sheet: Sheet, feature: TurnFeature): boolean {
+  if (feature === 'Adrenaline Rush') return speciesUses(sheet).some((entry) => entry.name === feature);
   return feature === 'Cunning Action' ? hasLevel(sheet, 'Rogue', 2) : hasLevel(sheet, 'Monk', 2);
 }
 
@@ -63,6 +68,8 @@ export function turnFeatureEffect(
         strikes: 0,
         focus: options.focus ? 1 : 0,
       };
+    case 'Adrenaline Rush':
+      return { dash: true, disengage: false, dodge: false, strikes: 0, focus: 0 };
     case 'Step of the Wind':
       return {
         dash: true,

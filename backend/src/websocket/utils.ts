@@ -368,7 +368,9 @@ export async function endEveryLiveSocket(reason: string): Promise<number> {
 export async function sendSystemMessage(
   campaignId: string,
   content: string,
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>,
+  /** Sends the line itself, where not every member is sent the same (what it looks like on the board). */
+  send?: (line: Record<string, unknown>) => Promise<void>
 ): Promise<void> {
   try {
     // Save to database
@@ -388,13 +390,9 @@ export async function sendSystemMessage(
     });
 
     // Broadcast to campaign
-    const io = getSocketInstance();
-    io.to(campaignId).emit('chat.system', {
-      id: message.id,
-      content,
-      metadata: metadata || null,
-      timestamp: message.createdAt.toISOString(),
-    });
+    const line = { id: message.id, content, metadata: metadata || null, timestamp: message.createdAt.toISOString() };
+    if (send) await send(line);
+    else getSocketInstance().to(campaignId).emit('chat.system', line);
 
     logger.info(`📢 System message to campaign ${campaignId}: ${content}`);
   } catch (error) {

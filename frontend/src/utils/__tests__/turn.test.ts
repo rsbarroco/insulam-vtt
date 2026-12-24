@@ -149,3 +149,26 @@ describe('Speed with spells', () => {
     expect(fightSpeed(30, [pattern, spell('Haste')], 't')).toBe(0);
   });
 });
+
+describe('what features and lasting spells do to a Speed', () => {
+  const on = (...ids: string[]) => ({ spellEffects: ids.map((id) => ({ id })) });
+  const slowed = (action?: string) => ({ kind: 'slow' as const, attackerId: 'a', targetId: 't', turnEndsLeft: 1, ...(action ? { action } : {}) });
+
+  it('adds half the Speed for each move a feature gave', () => {
+    expect(movementBudget(25, { dashes: 1, halfMoves: 1 })).toBe(62);
+  });
+
+  it('counts the spells on the token as the server does', () => {
+    expect(fightSpeed(30, [], 't', on('longstrider'))).toBe(40);
+    expect(fightSpeed(30, [], 't', on('fly'))).toBe(60);
+    expect(fightSpeed(30, [], 't', on('gaseous-form'))).toBe(10);
+    expect(fightSpeed(30, [], 't', on('large-form', 'draconic-flight'))).toBe(40);
+    expect(fightSpeed(0, [], 't', on('fly', 'longstrider'))).toBe(0);
+    expect(fightSpeed(30, [], 't', { spellEffects: 'nonsense' })).toBe(30);
+  });
+
+  it('counts Frost’s Chill beside a Slow weapon', () => {
+    expect(fightSpeed(30, [slowed(), slowed("Frost's Chill")], 't')).toBe(10);
+    expect(fightSpeed(30, [slowed(), slowed()], 't')).toBe(20);
+  });
+});

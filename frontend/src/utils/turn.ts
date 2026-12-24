@@ -7,6 +7,7 @@
 // ============================================
 
 import type { CombatState, TurnState } from '@/types';
+import { castSpeed } from './castSpeed';
 
 /**
  * The actions the 2024 rules give every creature, by name. The name is what
@@ -32,15 +33,17 @@ export const STANDARD_ACTIONS = [
 
 export const DASH = 'Dash';
 
-/** Feet the combatant may move this turn: its speed, once more for each Dash. */
-export function movementBudget(speed: number, turn: Pick<TurnState, 'dashes'>): number {
-  return speed * (1 + turn.dashes);
+type Moving = Pick<TurnState, 'dashes' | 'halfMoves'>;
+
+/** Feet the combatant may move this turn: its speed, once more for each Dash, and half of it for each move a feature gave. */
+export function movementBudget(speed: number, turn: Moving): number {
+  return speed * (1 + turn.dashes) + Math.floor(speed / 2) * (turn.halfMoves ?? 0);
 }
 
 /** Feet of movement it has left this turn, never below 0. */
 export function movementLeft(
   speed: number,
-  turn: Pick<TurnState, 'dashes' | 'movementSpent'>
+  turn: Moving & Pick<TurnState, 'movementSpent'>
 ): number {
   return Math.max(0, movementBudget(speed, turn) - turn.movementSpent);
 }
@@ -60,7 +63,7 @@ export function actionChange(
   return { action, dashes: Math.max(0, dashes) };
 }
 
-/** What a Slow mastery takes from a creature's Speed: 10 feet, however many weapons slowed it. */
+/** What a Slow mastery takes from a creature's Speed: 10 feet, however many weapons slowed it. A Goliath's Frost's Chill takes as many of its own. */
 export const SLOW_FEET = 10;
 
 /** What a Barbarian's Hamstring Blow takes from a creature's Speed: 15 feet. */
@@ -71,14 +74,14 @@ export const HAMSTRING_FEET = 15;
  * below 0, and halved after a Stunning Strike it saved against.
  */
 export function slowedSpeed(speed: number, marks: CombatState['marks'], tokenId: string): number {
-  const slow = marks.some((mark) => mark.kind === 'slow' && mark.targetId === tokenId) ? SLOW_FEET : 0;
+  const slow = SLOW_FEET * new Set(marks.filter((mark) => mark.kind === 'slow' && mark.targetId === tokenId).map((mark) => mark.action ?? '')).size;
   const hamstring = marks.some((mark) => mark.kind === 'hamstring' && mark.targetId === tokenId) ? HAMSTRING_FEET : 0;
   const reduced = Math.max(0, speed - slow - hamstring);
   return marks.some((mark) => mark.kind === 'stunning' && mark.targetId === tokenId) ? Math.floor(reduced / 2) : reduced;
 }
 
 /** The spells whose condition leaves a creature with a Speed of 0: Haste's lethargy, Hypnotic Pattern. */
-export const SPEED_ZERO_SPELLS: readonly string[] = ['Haste', 'Hypnotic Pattern'];
+export const SPEED_ZERO_SPELLS: readonly string[] = ['Haste', 'Hypnotic Pattern', 'Power Word Stun (Speed 0)'];
 
 /**
  * A Speed with the spells on the creature, as the server's spellSpeed counts
@@ -95,10 +98,11 @@ export function spelledSpeed(speed: number, marks: CombatState['marks'], tokenId
 
 /**
  * A creature's Speed in the fight: the Slow mastery, Hamstring Blow and a
- * saved Stunning Strike (slowedSpeed), then its spells (spelledSpeed).
+ * saved Stunning Strike (slowedSpeed), then its spells (castSpeed, on its
+ * token's `metadata`; spelledSpeed).
  */
-export function fightSpeed(speed: number, marks: CombatState['marks'], tokenId: string): number {
-  return spelledSpeed(slowedSpeed(speed, marks, tokenId), marks, tokenId);
+export function fightSpeed(speed: number, marks: CombatState['marks'], tokenId: string, metadata?: Record<string, unknown> | null): number {
+  return spelledSpeed(castSpeed(slowedSpeed(speed, marks, tokenId), metadata), marks, tokenId);
 }
 
 /** A Speed on a turn the creature took Steady Aim: 0 until the turn ends. */
@@ -123,7 +127,7 @@ export function markLabels(marks: CombatState['marks'], tokenId: string): string
   if (marks.some((mark) => mark.kind === 'reckless' && mark.attackerId === tokenId)) labels.push('Reckless');
   // Bless, Bane, Haste and what a spell leaves for a turn (Guiding Bolt, Command), by name: nothing else on screen says who has one.
   for (const mark of marks) {
-    if ((mark.kind === 'spell' || mark.kind === 'rider') && mark.targetId === tokenId && mark.action && !labels.includes(mark.action)) labels.push(mark.action);
+    if ((mark.kind === 'spell' || mark.kind === 'rider' || mark.kind === 'feature') && mark.targetId === tokenId && mark.action && !labels.includes(mark.action)) labels.push(mark.action);
   }
   const held = marks.find((mark) => mark.kind === 'concentration' && mark.attackerId === tokenId);
   if (held) labels.push(`Concentrating (${held.action ?? 'a spell'})`);

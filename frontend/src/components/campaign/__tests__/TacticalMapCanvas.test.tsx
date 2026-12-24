@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   measure: [] as Array<() => void>,
   addToken: vi.fn(),
   map: null as unknown,
+  spiritLayer: vi.fn(),
   sent: null as null | Array<[string, unknown, unknown]>,
 }));
 
@@ -46,7 +47,13 @@ vi.mock('@/contexts/CampaignContext', () => {
   const campaign = { id: 'campaign-1', memberships: [], characters: [] };
   const setCurrentMap = () => undefined;
   return {
-    useCampaign: () => ({ campaign, currentMap: h.map, setCurrentMap, userRole: 'DM' }),
+    useCampaign: () => ({
+      campaign,
+      currentMap: h.map,
+      setCurrentMap,
+      userRole: 'DM',
+      updateCampaignSpiritLayer: h.spiritLayer,
+    }),
   };
 });
 vi.mock('@/contexts/WebSocketContext', () => {
@@ -167,6 +174,11 @@ describe('tokens other people move', () => {
     await tell('token:disappeared', { mapId: 'map-a', tokenId: 'ogre' });
     expect(Object.keys(drawn())).toEqual(['goblin']);
   });
+});
+
+it('takes the spirit realm opened or closed, which the DM’s own switch waits for', async () => {
+  await tell('spirit_layer.toggled', { visible: true });
+  expect(h.spiritLayer).toHaveBeenLastCalledWith(true);
 });
 
 describe('the camera', () => {

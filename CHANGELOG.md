@@ -31,6 +31,9 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **A fight survives a server restart.** The initiative order, round, turn, concentration, conditions, buffs and spell areas of a fight under way are saved as it goes and come back after a restart, an upgrade or a crash. A choice that was waiting for an answer is settled and the chat says how.
 - **Dead monsters' turns are skipped** in D&D 5e campaigns, and the DM can go back to one from the turn bar. A dead character's turn is skipped too; a dying one keeps it, for its death save.
 - **The DM is told when every hostile creature in a fight is down,** with a button to end the combat. It never ends by itself.
+- **More of the D&D 5e features players use at the table are resolved by the server.** Breath Weapon, Draconic Flight, the six Giant Ancestry boons, Large Form and Adrenaline Rush; Extended, Subtle and Twinned Spell, and two options at once with Sorcery Incarnate; the spells an invocation, Divine Intervention, Natural Recovery or Ritual Adept casts without a slot; Quivering Palm, Superior Defense, Uncanny Metabolism, Tactical Shift, Tactical Master, Improved Brutal Strike, Smite of Protection, Holy Nimbus, Archdruid, Alert's Initiative Swap and the Epic Boons. The DM guide's list says what is still the table's.
+- **Spells that go on do more by themselves.** Haste's extra action, Gust of Wind on later turns, Chromatic Orb's leap, Goodberry's berries, Healing Light, Command's Approach and Flee, and the action that ends Maze or Irresistible Dance. A creature under Banishment, Maze or Blink leaves the players' map and comes back where it was. Areas of spells ask their saves outside a fight too.
+- **Spells and features with no roll show on the tactical view:** the caster casts, and the creatures they are on are marked. Players see it only for tokens they can see.
 
 ### Changed
 
@@ -46,6 +49,13 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **A player cannot end a move on a creature they cannot see.** The map says only that the way is blocked, and the step costs nothing.
 - **A player cannot walk a D&D character that is at 0 hit points or dead.** The DM still can.
 - **Lists of whom to heal or help leave out the dead and the enemy,** such as those of Preserve Life and Lay on Hands.
+- **A click beside a creature lying down no longer lands on it.** In the tactical view a Prone or downed creature still took the clicks meant for whoever stood behind it.
+- **The Alert feat's swap waits until every ally has rolled.** It was asked at once, and offered an ally with no Initiative yet as "(null)".
+- **A Fighter/Rogue is proficient with every Martial weapon,** as the Fighter is. The Rogue's shorter list had won.
+- **Opening or closing the Spirit Layer, and changing its style, reach a page in the tactical view at once,** and so does a new time of day from the DM's settings. They needed a reload.
+- **The figure maker no longer scrolls out of its window** when you pick a colour far down the list.
+- **The guided character builder lists spells by level.**
+- **The offer of the sample adventure goes away once the campaign has a map.**
 
 ---
 

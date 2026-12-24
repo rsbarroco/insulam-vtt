@@ -628,6 +628,27 @@ export function creatureSees(
 }
 
 /**
+ * The light a creature stands in on a lit map, by the map's own lights and
+ * walls: Bright Light, Dim Light or Darkness. Null on a map without lighting,
+ * where nobody has said.
+ */
+export function lightAt(
+  map: { lightingEnabled: boolean; wallSegments: unknown; lights: unknown; width: number; height: number; gridSize: number; globalIllumination: boolean } & BuiltTerrain,
+  token: Pick<Token, 'position' | 'size'>
+): 'bright' | 'dim' | 'dark' | null {
+  if (!map.lightingEnabled) return null;
+  if (map.globalIllumination) return 'bright';
+  const { walls, lights } = sightOnMap(map.wallSegments, map.lights, map, map.height, map.gridSize);
+  const wallSegs = (Array.isArray(walls) ? walls : []) as unknown as WallSegment[];
+  const lightSources = (Array.isArray(lights) ? lights : []) as unknown as LightSource[];
+  const lits = litsFor(walls, lights, wallSegs, lightSources.filter((l) => l.enabled), map.width * map.gridSize, map.height * map.gridSize, map.gridSize);
+  const at = tokenCentre(token, map.gridSize, map.height);
+  const reached = lits.filter((lit) => Math.hypot(at.x - lit.cx, at.y - lit.cy) <= lit.dimPx && isPointVisible(at, lit.reach));
+  if (reached.some((lit) => Math.hypot(at.x - lit.cx, at.y - lit.cy) <= lit.brightPx)) return 'bright';
+  return reached.length > 0 ? 'dim' : 'dark';
+}
+
+/**
  * A wall as a member is sent it. Every wall reaches every member who may read
  * the map, since their browser works out its own sight from them, but a
  * door's lock is the DM's to reveal: anyone else is sent a locked door as a

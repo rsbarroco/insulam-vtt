@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   takeReadyCharacter: vi.fn(),
 }));
 const getMaps = vi.hoisted(() => vi.fn());
+const campaignMaps = vi.hoisted(() => ({ list: [] as { id: string }[] }));
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('@/services/api', () => ({ api, default: api }));
 vi.mock('@/services/map.service', () => ({ default: { getMaps } }));
@@ -21,7 +22,7 @@ vi.mock('@/contexts/WebSocketContext', () => ({
   useWebSocket: () => ({ socket: null, joinedEpoch: 0 }),
 }));
 vi.mock('@/contexts/CampaignContext', () => ({
-  useCampaign: () => ({ campaign: { id: 'camp' } }),
+  useCampaign: () => ({ campaign: { id: 'camp', maps: campaignMaps.list } }),
 }));
 
 import { challengeRoll, challengeText, rollChoice, rollOf } from '../challengeText';
@@ -78,6 +79,23 @@ it('offers the sample to a campaign with no map and no adventure only', async ()
   getMaps.mockResolvedValue([{ id: 'map' }]);
   show(<SampleAdventureOffer campaignId="camp" onAdded={onAdded} />);
   await vi.waitFor(() => expect(getMaps).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole('button', { name: 'Add the sample adventure' })).toBeNull();
+});
+
+it('takes the offer back once a map is made on the page', async () => {
+  api.listAdventures.mockResolvedValue([]);
+  getMaps.mockResolvedValue([]);
+  const client = new QueryClient();
+  const page = () => (
+    <QueryClientProvider client={client}>
+      <SampleAdventureOffer campaignId="camp" onAdded={vi.fn()} />
+    </QueryClientProvider>
+  );
+  const view = render(page());
+  await screen.findByRole('button', { name: 'Add the sample adventure' });
+  campaignMaps.list = [{ id: 'map' }];
+  view.rerender(page());
+  campaignMaps.list = [];
   expect(screen.queryByRole('button', { name: 'Add the sample adventure' })).toBeNull();
 });
 

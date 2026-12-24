@@ -76,6 +76,15 @@ describe('a resolved attack', () => {
     expect(doing('orc', all, LANDS + 20)).toBe('idle');
   });
 
+  it('shows a spell with no roll: its caster casts, it settles on each creature, and nothing is said', () => {
+    const touched = [{ id: 'orc', outcome: 'touched' as const }, { id: 'wolf', outcome: 'touched' as const }];
+    motion.play(strike({ move: 'cast', types: [], targets: touched }), all, BOARD, 0);
+    expect(doing('knight', all, 100)).toBe('cast');
+    expect(motion.effects.map(({ kind }) => kind).sort()).toEqual(['gather', 'impact', 'impact']);
+    expect(said()).toEqual([]);
+    expect(doing('orc', all, LANDS + 400)).toBe('idle');
+  });
+
   it('marks a critical hit', () => {
     motion.play(strike({ targets: [{ id: 'orc', outcome: 'crit', amount: 18 }] }), all, BOARD, 0);
     expect(said()).toEqual([['orc', '18', 'crit']]);

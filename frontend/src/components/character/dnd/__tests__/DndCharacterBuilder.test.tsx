@@ -145,11 +145,12 @@ it('puts each question the server asks in its part of the form, flags it while o
 
 it('lays spells out by level, searches a long list, and says why one cannot be taken', async () => {
   api.getDndRules.mockResolvedValue(catalogue());
-  const spells = Array.from({ length: 30 }, (_, at) => ({ value: `Spell ${at}`, label: `Spell ${at}`, hint: `Level ${at < 15 ? 1 : 2}, Evocation`, ...(at === 29 ? { disabled: 'Too many of that level' } : {}) }));
+  const spells = Array.from({ length: 30 }, (_, at) => ({ value: `Spell ${at}`, label: `Spell ${at}`, hint: `Level ${at > 0 && at < 15 ? 1 : 2}, Evocation`, ...(at === 29 ? { disabled: 'Too many of that level' } : {}) }));
   asking(() => [question({ id: 'spellbook:Wizard', title: 'Spellbook', min: 2, max: 2, section: 'spells', from: 'Wizard 3', options: spells })]);
   render(<Harness />);
   const book = await screen.findByRole('group', { name: /Spellbook/ });
-  expect(within(book).getByText('Level 1')).toBeInTheDocument();
+  // The list is alphabetical, so a level 2 spell can come first in it: the groups go by level all the same.
+  expect(within(book).getAllByText(/^Level \d$/).map((heading) => heading.textContent)).toEqual(['Level 1', 'Level 2']);
   expect(within(book).getByLabelText('Spell 29')).toBeDisabled();
   expect(book).toHaveTextContent('Too many of that level');
   await userEvent.click(within(book).getByLabelText('Spell 3'));

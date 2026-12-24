@@ -95,3 +95,13 @@ it('ignores a save for another campaign', async () => {
   expect(latest!.currentVibe).toBe('Dawn');
   expect(latest!.activeVibeEffect).toEqual({ hue: '#FFB347', filter: 'sepia(0.2)' });
 });
+
+// The top-down map used to be the one that heard it, so a page on the tactical view kept the old vibe until a reload.
+it('takes a change of vibe itself, whichever view of the map the page shows', async () => {
+  await open();
+  const handler = socketOn.mock.calls.filter(([event]) => event === 'vibe.updated').pop()?.[1] as (d: unknown) => void;
+  act(() => handler({ period: 'Dusk', hue: '#8E7CC3', filter: 'none' }));
+
+  expect(latest!.currentVibe).toBe('Dusk');
+  expect(latest!.activeVibeEffect).toEqual({ hue: '#8E7CC3', filter: 'none' });
+});

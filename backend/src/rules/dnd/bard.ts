@@ -164,6 +164,10 @@ export function countercharmMode(first: RollMode | undefined): RollMode {
   return first === 'disadvantage' ? 'normal' : 'advantage';
 }
 
+/** Words of Creation (Bard 20): Power Word Heal and Power Word Kill take a second creature, within 10 feet of the first. */
+export const wordsOfCreation = (sheet: Sheet | null, spellId: string | undefined): boolean =>
+  (spellId === 'power-word-heal' || spellId === 'power-word-kill') && sheet !== null && classLevel(sheet, 'Bard') >= 20;
+
 /**
  * Font of Inspiration: a sheet with one expended use of Bardic Inspiration
  * back, or why not. The spell slot is the caller's to spend.
