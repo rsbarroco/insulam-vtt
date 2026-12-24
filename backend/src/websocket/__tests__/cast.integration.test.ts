@@ -15,6 +15,7 @@ import { toJson } from '../../utils/prisma-json';
 import { blankScene, type SceneProp } from '../../utils/mapScene';
 import { wallToMap } from '../../utils/sceneStamp';
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { RateLimiter } from '../shared';
 import { clearState, getState, setState, type CombatantEntry } from '../initiativeState';
 import * as d20 from '../../rules/dnd/d20';
 
@@ -207,6 +208,8 @@ beforeEach(async () => {
   });
   // The dice come up as the test says: the d20 first, then each damage die.
   rolls = [];
+  // These tests ask faster than a person plays, over the ceilings that socketCeilings.integration.test.ts covers.
+  jest.spyOn(RateLimiter.prototype, 'checkAll').mockReturnValue(true);
   jest
     .spyOn(d20, 'rollDie')
     .mockImplementation((sides: number) => rolls.shift() ?? Math.ceil(sides / 2));
