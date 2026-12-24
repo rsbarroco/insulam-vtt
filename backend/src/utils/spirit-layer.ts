@@ -5,6 +5,7 @@ import { isSeen, type Viewer, type Lit, type InsideFn } from './visibilityRule';
 import { tokenCentre } from './tokenCentre';
 import type { WallSegment, LightSource } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
+import { filterTokensByFog, heightsKnown, knownSquares, lightsKnown, sceneKnown, wallsKnown, type KnownSquares } from './fogMask';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
 
@@ -45,6 +46,9 @@ export interface MapData {
   /** Players' explored areas are remembered and greyed in on this map. */
   explorationEnabled: boolean;
   lights: unknown;
+  /** The heights of its squares, and the scene built on it (utils/tileHeights.ts, utils/mapScene.ts). */
+  tileHeights?: unknown;
+  scene?: unknown;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -803,6 +807,74 @@ export function lightRemovalSentTo(
   return { event: 'light:removed', data: { mapId, lightId, ...extra } };
 }
 
+/** What a member is sent of a map's walls, lights, heights and scenery. */
+export interface SentTerrain {
+  wallSegments: WallSegment[];
+  lights: LightSource[];
+  tileHeights: unknown;
+  scene: unknown;
+}
+/** The columns of a map that `terrainSentTo` reads. */
+export type TerrainMap = Pick<
+  MapData,
+  'width' | 'height' | 'gridSize' | 'fogEnabled' | 'fogData' | 'lightingEnabled' | 'wallSegments' | 'lights' | 'tileHeights' | 'scene'
+>;
+
+/**
+ * A map's terrain cut for the players of one read of it, by which squares
+ * their own tokens open. Most players of a table know the same squares, and a
+ * map is sent to all of them at once. Nothing is kept once the read goes.
+ */
+const terrainCache = new WeakMap<object, Map<string, { from: TerrainMap; sent: SentTerrain }>>();
+
+/**
+ * A map's walls, lights, heights and scenery as a member is sent them. The DM
+ * is sent all of it, and so is everyone on a map without fog but for a door's
+ * lock and the lights that are off. Under fog a player is sent the heights,
+ * ground and scenery of the squares they know (utils/fogMask.ts), and the
+ * walls beside them and the lights on them. With dynamic lighting on as well
+ * the walls and lights go out whole: the player's page works out its own
+ * sight, and what it has explored, from them.
+ *
+ * `tokens` are those the member may have at all (`filterTokensByRole`), whose
+ * own are read for the squares they open, and `viewer` is `viewerIdFor`.
+ */
+export function terrainSentTo(role: string | undefined, map: TerrainMap, tokens: readonly Token[], viewer: string | undefined): SentTerrain {
+  const known = role === 'DM' ? null : knownSquares(map, tokens, viewer);
+  if (!known) {
+    return {
+      wallSegments: wallsSentTo(role, map.wallSegments), lights: lightsSentTo(role, map.lights),
+      tileHeights: map.tileHeights ?? null, scene: map.scene ?? null,
+    };
+  }
+  const read = map.fogData as object | null;
+  const kept = read ? terrainCache.get(read) : undefined;
+  const hit = kept?.get(known.own);
+  if (hit && TERRAIN_FIELDS.every((field) => hit.from[field] === map[field])) return hit.sent;
+  const sent = cutTerrain(role, map, known);
+  if (read) {
+    const entries = kept ?? new Map<string, { from: TerrainMap; sent: SentTerrain }>();
+    const from = Object.fromEntries(TERRAIN_FIELDS.map((field) => [field, map[field]])) as unknown as TerrainMap;
+    entries.set(known.own, { from, sent });
+    terrainCache.set(read, entries);
+  }
+  return sent;
+}
+const TERRAIN_FIELDS = [
+  'width', 'height', 'gridSize', 'fogEnabled', 'lightingEnabled', 'wallSegments', 'lights', 'tileHeights', 'scene',
+] as const satisfies ReadonlyArray<keyof TerrainMap>;
+
+function cutTerrain(role: string | undefined, map: TerrainMap, known: KnownSquares): SentTerrain {
+  const walls = wallsSentTo(role, map.wallSegments);
+  const lights = lightsSentTo(role, map.lights);
+  return {
+    wallSegments: map.lightingEnabled ? walls : wallsKnown(walls, known, map.gridSize),
+    lights: map.lightingEnabled ? lights : lightsKnown(lights, known, map.gridSize),
+    tileHeights: heightsKnown(map.tileHeights, known),
+    scene: sceneKnown(map.scene, known),
+  };
+}
+
 /**
  * Filter entire map data based on user role and spirit layer visibility.
  *
@@ -833,7 +905,11 @@ export function filterMapData(
    */
   userId: string | undefined
 ): MapData & { tokens: Token[] } {
-  let filteredTokens = filterTokensByRole(mapData.tokens, userRole, spiritVisible, userId);
+  const forRole = filterTokensByRole(mapData.tokens, userRole, spiritVisible, userId);
+  const viewer = viewerIdFor(userRole, userId);
+  // Under manual fog, nobody but the DM is sent a creature standing on a
+  // hidden square, nor the terrain there.
+  let filteredTokens = userRole === 'DM' ? forRole : filterTokensByFog(forRole, viewer, mapData);
 
   // Apply dynamic lighting filter for non-DM members when lighting is enabled.
   // A spectator has no viewpoint (`viewerIdFor`), so a lit map sends them
@@ -841,7 +917,7 @@ export function filterMapData(
   if (userRole !== 'DM' && mapData.lightingEnabled && userId) {
     filteredTokens = filterTokensByLighting(
       filteredTokens,
-      viewerIdFor(userRole, userId),
+      viewer,
       mapData.wallSegments,
       mapData.width,
       mapData.height,
@@ -859,10 +935,12 @@ export function filterMapData(
     spiritLayerUrl: (userRole === 'DM' || spiritVisible) ? mapData.spiritLayerUrl : null,
     // Wall segments are sent to all roles (players need them for visibility
     // rendering), a locked door to anyone but the DM as a closed one
-    wallSegments: wallsSentTo(userRole, mapData.wallSegments),
     // Light sources that are on are sent to all roles (players need them for
-    // visibility rendering); the DM also gets those that are off
-    lights: lightsSentTo(userRole, mapData.lights),
+    // visibility rendering); the DM also gets those that are off. Under fog
+    // both, and the heights and scenery, are cut to what the player knows.
+    ...terrainSentTo(userRole, mapData, forRole, viewer),
+    // Notes on the map itself, which nothing draws yet: not a player's to read under fog.
+    annotations: userRole !== 'DM' && mapData.fogEnabled ? [] : mapData.annotations,
     // Fog data is DM-only (full state); players receive derived revealed-cells via WebSocket
     fogData: userRole === 'DM' ? mapData.fogData : null,
     lightingEnabled: mapData.lightingEnabled,

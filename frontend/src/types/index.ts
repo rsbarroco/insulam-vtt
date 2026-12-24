@@ -1706,7 +1706,7 @@ export interface SpellZone {
   endsRound?: number;
   /** A damage type its caster chose in place of the spell's first (Spirit Guardians' Necrotic). */
   damageType?: string;
-  /** A wall's squares (Wall of Fire, Blade Barrier, Wall of Force…). */
+  /** A wall's squares (Wall of Fire, Blade Barrier, Wall of Force…), or, of any area partly under fog, those a player is told of. */
   cells?: Array<{ x: number; y: number }>;
   /** The squares within 10 feet of Wall of Fire's burning side. */
   hot?: Array<{ x: number; y: number }>;

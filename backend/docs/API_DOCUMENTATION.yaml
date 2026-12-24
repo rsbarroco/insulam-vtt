@@ -7418,6 +7418,14 @@ paths:
         `door-locked` door sent as `door-closed`; and only the lights whose
         `enabled` is true. Annotations are sent to everyone.
 
+        On a map with manual fog (`fogEnabled`) what it hides is left out for
+        anyone but the DM: tokens whose centre is not on a revealed square,
+        other than their own; heights, ground and scenery of squares neither
+        revealed nor under a token of theirs; without dynamic lighting, the
+        walls and lights there too (a wall is cut to the stretches they know);
+        and all annotations. The routes that answer one of these alone (walls,
+        lights, heights, scene) do the same.
+
 
         A player or spectator may fetch only the campaign's current map; any
         other map of the campaign answers 404 for them, as does everything
@@ -8527,8 +8535,9 @@ paths:
         Returns the ground and scenery the DM built on the map, or `null` when
         there is none. Available to the DM for any map, and to other members
         for the campaign's current map only (404 otherwise). The same value is
-        the `scene` field of the map itself. It is the same for every role:
-        like the map's picture, it is not cut to what fog has revealed.
+        the `scene` field of the map itself. On a map with manual fog, anyone
+        but the DM is sent only the ground and scenery of squares they know
+        (see `getMapById`).
       operationId: getMapScene
       security:
         - cookieAuth: []

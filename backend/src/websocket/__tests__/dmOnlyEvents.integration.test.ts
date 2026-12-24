@@ -157,7 +157,7 @@ beforeAll(async () => {
   mapId = (await prisma.map.create({
     data: {
       campaignId, name: 'DM only', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 20, height: 20, gridSize: 50, annotations: [], fogEnabled: true,
+      width: 20, height: 20, gridSize: 50, annotations: [], fogEnabled: false,
       ...MAP_CONTENTS,
     },
   })).id;
@@ -235,6 +235,8 @@ describe('the DM, sending the same payloads', () => {
   });
 
   it.each(Object.entries(REACHES_TABLE_AS))('%s reaches the table as %s, with no error', async (event, broadcast) => {
+    // Under fog the table hears only of what is revealed, not of each edit.
+    await prisma.map.update({ where: { id: mapId }, data: { fogEnabled: event === 'fog:operation' } });
     // Whichever comes first: the table hearing it, or the DM being told no.
     const outcome = new Promise<string>((resolve) => {
       const timer = setTimeout(() => resolve('neither'), 3000);

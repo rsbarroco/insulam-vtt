@@ -90,6 +90,11 @@ const SOURCES: Array<[string, string, string, (mapId: string) => Promise<unknown
 describe.each(SOURCES)('%s', (_source, event, dmEvent, act) => {
   const dmHears = dmEvent === 'DM' ? event : dmEvent;
 
+  // With fog on a player is sent the walls and lights they know of, not each edit (playerFog.integration.test.ts).
+  beforeEach(async () => {
+    await prisma.map.updateMany({ where: { campaignId }, data: { fogEnabled: event.startsWith('fog:') } });
+  });
+
   it('reaches no player for a prepared map, and reaches the DM', async () => {
     const quiet = expectNoEvent(player, event, 800);
     const heard = waitForEvent<{ mapId: string }>(dm, dmHears);

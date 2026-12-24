@@ -134,6 +134,28 @@ export function stillInCampaign<T>(sockets: readonly T[], campaignId: string): T
 }
 
 /**
+ * A map's walls, lights, heights and scenery, by the event each edit of them
+ * is told with. On a map with manual fog these go to the DM alone: a player is
+ * sent what an edit changed of the squares they know (websocket/playerFog.ts,
+ * which every such edit is followed by), never the edit as it was made.
+ */
+const TERRAIN_EVENTS: ReadonlySet<string> = new Set([
+  'wall:added', 'wall:updated', 'wall:removed', 'walls:replaced',
+  'light:added', 'light:updated', 'light:removed', 'lights:replaced',
+  'heights:replaced', 'scene:replaced',
+]);
+export const isTerrainEvent = (event: string): boolean => TERRAIN_EVENTS.has(event);
+
+/** The map on screen, and whether the map being edited hides its terrain from players. */
+async function readersOf(campaignId: string, mapId: string, event: string): Promise<{ currentMapId: string | null; dmOnly: boolean }> {
+  const [campaign, map] = await Promise.all([
+    prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
+    isTerrainEvent(event) ? prisma.map.findUnique({ where: { id: mapId }, select: { fogEnabled: true } }) : null,
+  ]);
+  return { currentMapId: campaign?.currentMapId ?? null, dmOnly: map?.fogEnabled === true };
+}
+
+/**
  * Send one of a map's live edits (its walls, lights, fog, settings, pings,
  * the explored-memory reset) to everyone who may read that map
  * (canReadMap): the whole campaign while it is the map on screen, the DM's
@@ -153,16 +175,16 @@ export async function emitToMapReaders(
   // Every caller has saved its change by now: failing to tell the table is
   // logged, never turned into a reply that the change failed.
   try {
-    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-    const currentMapId = campaign?.currentMapId ?? null;
-    if (currentMapId === mapId) {
+    const { currentMapId, dmOnly } = await readersOf(campaignId, mapId, event);
+    if (currentMapId === mapId && !dmOnly) {
       const room = io.to(campaignId);
       (exceptSocketId ? room.except(exceptSocketId) : room).emit(event, data);
       return;
     }
     for (const s of await campaignSockets(io, campaignId)) {
       if (s.id === exceptSocketId) continue;
-      if (canReadMap((s as unknown as AuthenticatedFields).role, mapId, currentMapId)) s.emit(event, data);
+      const role = (s as unknown as AuthenticatedFields).role;
+      if (canReadMap(role, mapId, currentMapId) && !(dmOnly && role !== 'DM')) s.emit(event, data);
     }
   } catch (error) {
     logger.warn(`${event} not broadcast; the change stands`, { err: error, mapId });
@@ -183,11 +205,10 @@ export async function emitToMapReadersAs(
   sendFor: (role: string | undefined) => { event: string; data: unknown } | null
 ): Promise<void> {
   try {
-    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-    const currentMapId = campaign?.currentMapId ?? null;
+    const { currentMapId, dmOnly } = await readersOf(campaignId, mapId, what);
     for (const s of await campaignSockets(io, campaignId)) {
       const role = (s as unknown as AuthenticatedFields).role;
-      if (!canReadMap(role, mapId, currentMapId)) continue;
+      if (!canReadMap(role, mapId, currentMapId) || (dmOnly && role !== 'DM')) continue;
       const send = sendFor(role);
       if (send) s.emit(send.event, send.data);
     }

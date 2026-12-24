@@ -11,10 +11,10 @@ import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
 import type { Facing, Figure } from '../figures/types';
-import { getSpiritVisibilityBatch, filterMapData, type MapData } from '../utils/spirit-layer';
+import { getSpiritVisibilityBatch, filterMapData, lightsSentTo, wallsSentTo, type MapData } from '../utils/spirit-layer';
+import { forgetTerrain, noteTerrainSent, syncPlayers } from './playerFog';
 import { campaignSockets, stillInCampaign } from './utils';
 import { prisma } from '../config/database';
-import { canReadMap } from '../services/permissions';
 import logger from '../utils/logger';
 import { MAP_LIMITS, MAX_FOG_CELLS } from '../validators/maps';
 
@@ -420,30 +420,24 @@ export function applyWsFogOperation(fog: FogState, operation: FogOperation): voi
 }
 
 /**
- * Send a map's fog to every socket in the campaign, by role: the DM gets the
- * full grid, everyone else their revealed cells. The socket handler and the
- * REST route both go through this, so a reveal reaches the table the same
- * way whichever path made it.
+ * Tell the table a map's fog changed: the DM the full grid at once, every
+ * player, once worked out for them, the terrain and creatures that came out
+ * of it or went under it and then the squares now revealed
+ * (websocket/playerFog.ts). The socket handler and the REST route both go
+ * through this, so a reveal reaches the table the same way whichever path
+ * made it. `squares` are those the change touched (squaresChanged).
  */
-export async function broadcastFogState(io: Server, campaignId: string, mapId: string, fog: FogState): Promise<void> {
-  // A prepared map's fog is the DM's until they switch to it (canReadMap).
-  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  const sockets = await campaignSockets(io, campaignId);
-  for (const s of sockets) {
-    const role = (s as unknown as AuthenticatedSocket).role;
-    if (!canReadMap(role, mapId, campaign?.currentMapId)) continue;
-    if (role === 'DM') {
-      s.emit('fog:updated', { mapId, fogState: fog });
-    } else {
-      s.emit('fog:cells', {
-        mapId,
-        revealedCells: revealedCellIndices(fog),
-        fogCols: fog.fogCols,
-        fogRows: fog.fogRows,
-        cellPx: fog.cellPx,
-      });
-    }
+export async function broadcastFogState(
+  io: Server,
+  campaignId: string,
+  mapId: string,
+  fog: FogState,
+  squares: ReadonlyMap<number, boolean>
+): Promise<void> {
+  for (const s of await campaignSockets(io, campaignId)) {
+    if ((s as unknown as AuthenticatedSocket).role === 'DM') s.emit('fog:updated', { mapId, fogState: fog });
   }
+  await syncPlayers(io, campaignId, mapId, { squares });
 }
 
 /**
@@ -510,7 +504,17 @@ export async function broadcastMapData(
     const spiritVisible = member.role === 'DM' ? true : member.userId ? (visibility.get(member.userId) ?? false) : false;
     const mapData = filterMapData(map, member.role || 'PLAYER', spiritVisible, member.userId);
     s.emit('map.changed', { mapId: map.id, mapData, spiritVisible });
+    // A page takes the heights and scenery from this, but keeps the walls and
+    // lights it has of a map it is on already.
+    if (member.role !== 'DM' && map.fogEnabled) {
+      noteTerrainSent(member.id, map.id, { tileHeights: mapData.tileHeights, scene: mapData.scene });
+    } else if (forgetTerrain(member.id, map.id) && member.role === 'DM') {
+      // A player until now, so their page has only the walls and lights they knew.
+      s.emit('walls:replaced', { mapId: map.id, segments: wallsSentTo('DM', map.wallSegments) });
+      s.emit('lights:replaced', { mapId: map.id, lights: lightsSentTo('DM', map.lights) });
+    }
   }
+  if (map.fogEnabled) await syncPlayers(io, campaignId, map.id);
 }
 
 /**
@@ -535,6 +539,9 @@ const SIGHT_RESEND_MS = 150;
 const pendingSightResends = new Map<string, ReturnType<typeof setTimeout>>();
 
 export function resendSightAfterChange(io: Server, campaignId: string, mapId: string): void {
+  // Under fog the change itself went to the DM alone; what it changed of the
+  // squares each player knows is sent now, lit map or not.
+  void syncPlayers(io, campaignId, mapId);
   const key = `${campaignId}:${mapId}`;
   const pending = pendingSightResends.get(key);
   if (pending) clearTimeout(pending);

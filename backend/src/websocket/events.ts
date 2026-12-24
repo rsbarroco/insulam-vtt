@@ -11,6 +11,7 @@ import { countRequests } from './fightWork';
 import { tellDM } from './fightRestore';
 import { sendOpenPrompts } from './reactionPrompts';
 import { stateRequestAllowed, withinCeiling, MAX_SOCKETS_PER_USER, TOO_MANY_SOCKETS } from './shared';
+import { forgetTerrain } from './playerFog';
 import { registerTokenHandlers } from './handlers/tokens';
 import { registerDiceHandlers } from './handlers/dice';
 import { registerChatHandlers } from './handlers/chat';
@@ -289,6 +290,7 @@ export function registerEventHandlers(io: Server): void {
     // ============================================
     socket.on('disconnect', async (reason: string) => {
       logger.debug('ws disconnected', { socketId: socket.id, reason });
+      forgetTerrain(socket.id);
 
       // Notify campaign members if user was in a campaign
       if (socket.campaignId) {

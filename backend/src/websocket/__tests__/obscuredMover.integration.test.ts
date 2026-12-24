@@ -88,6 +88,7 @@ beforeAll(async () => {
       height: 20,
       tokens: [token(VEILED, ownerId, true), token(PLAIN, ownerId, false)],
       annotations: [],
+      fogEnabled: false,
     },
   });
   mapId = map.id;

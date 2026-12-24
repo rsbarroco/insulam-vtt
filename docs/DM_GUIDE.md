@@ -1051,7 +1051,7 @@ The **Tactical view** button at the top of the map draws the current map on a di
 - A token's reach, and the hints, say nothing of squares the player does not know: they are counted as open ground, level with the nearest known square. A player who steps into an unseen pit is not made to fall; that is yours to settle.
 - An area effect a player aims catches the creatures that player sees. Add any hidden ones yourself.
 
-**What the server holds back.** On a map with dynamic lighting, creatures a player cannot see are not sent to that player. Under fog alone they are sent, and hidden by the page, in both views; so are the map's picture, heights, ground, scenery, walls, lights and spell areas on every map. A player who reads what their browser receives can find them. Hide a token (rather than leave it in the fog) when its presence must be secret.
+**What the server holds back.** What fog hides from a player is not sent to them, so reading what their browser receives does not find it: the creatures standing there, and the heights, ground, scenery, walls, lights and spell areas of squares you have not revealed. It is sent the moment you reveal the square, and taken back when you cover it. On a map with dynamic lighting, creatures a player cannot see are not sent either. What still arrives: the map's **picture**, whole, as it is one image; with dynamic lighting on, every wall and every light that is on, fog or no fog, and, where there is no fog, all heights, ground and scenery; and the turn order and dice log, which name creatures a player cannot see. [What players' browsers receive](#what-players-browsers-receive) has the whole list.
 
 **What it does not do yet.** Drawing walls, lights and fog, and the ruler, are in the top-down view only. The plan is in [TACTICAL_MODE.md](TACTICAL_MODE.md).
 
@@ -1180,26 +1180,30 @@ A token standing in an unrevealed area is hidden from players entirely, even if 
 
 **Entirely** means the details panel too. Pointing at an unrevealed square tells a player nothing — no name, no picture, no hit points, no conditions. A player's own token is the one exception, and is always shown to them wherever it stands.
 
-Worth knowing what fog does *not* do: it hides tokens from view, but the map still sends them to the player's browser, because revealing a square has to be instant. A token you want kept secret from a determined player should be set **hidden** rather than merely left in the dark — a hidden token is never sent at all.
+A creature under fog is not sent to players' browsers at all, so there is nothing there for a determined player to find. It appears the moment you reveal its square, and is gone the moment you cover it again. When it walks out of the fog it simply appears, with no line showing where it came from. **The turn order and the dice log are different:** a creature you add to the initiative is listed for players by name even while it stands in fog, as on a map with dynamic lighting, and its rolls are logged. Set it **hidden** to keep it out of both.
+
+What a player may do goes by the same line. They cannot attack or target a creature under fog, and are told no more than if it were not on the map, and they are not offered an opportunity attack on one that leaves from under it. You can act on any creature. The rules themselves (cover, impassable squares, the creatures an area catches as they walk into it) go by the whole map, so a player may now and then meet a result they cannot see the reason for: that is yours to explain, or not.
 
 ### What players' browsers receive
 
-Fog is drawn over the map in each player's browser, so everything under it has already arrived there. A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
+A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
 
 | What | What they receive |
 |---|---|
 | **The map picture** | The whole picture, fogged areas included. |
-| **Tokens** | Every token on the plane they are on that is not **hidden**, fog or no fog. With dynamic lighting on, only the tokens their own characters can see. Never your token notes or stat blocks, a creature's hit points only when its HP bar is on, and an obscured token only as a shape. |
-| **Walls, windows and doors** | Every one, because their browser works out what their characters can see from them. Each door arrives open or closed. A **locked** door arrives as an ordinary closed door, so the lock is not given away, and locking or unlocking a closed door sends them nothing at all, whether you change one door or a whole selection with **Change type**; a player who tries it is told it is locked. |
-| **Lights** | Every light that is on: where it is, how far it reaches and its colour. A light you have switched off is not sent until you switch it on, and adding, moving or deleting one that is off sends them nothing at all, **Clear All** included when every light left is off. |
+| **Tokens** | Their own, and every token on the plane they are on that is not **hidden** and stands on a revealed square (the square under its middle). Without fog of war, wherever it stands. With dynamic lighting on, only the tokens their own characters can see; with both, only where the fog is clear and they can see it. Never your token notes or stat blocks, a creature's hit points only when its HP bar is on, and an obscured token only as a shape. |
+| **Heights, ground and scenery** | On a map with fog of war, those of the squares you have revealed, and of the square each of their own tokens stands on; a piece of scenery when any square it stands on is one of those. Without fog of war, all of them, dynamic lighting or not. A map built only of ground and scenery has no picture, so under fog nothing of it is given away. |
+| **Walls, windows and doors** | With dynamic lighting on, every one, fog or no fog, because their browser works out what their characters can see from them. With fog of war alone, only the stretches of wall beside a square they know, and the doors beside one. With neither, every one. Each door arrives open or closed. A **locked** door arrives as an ordinary closed door, so the lock is not given away, and locking or unlocking a closed door sends them nothing at all, whether you change one door or a whole selection with **Change type**; a player who tries it is told it is locked. |
+| **Lights** | Every light that is on: where it is, how far it reaches and its colour; with fog of war and no dynamic lighting, only those on squares they know. A light you have switched off is not sent until you switch it on, and adding, moving or deleting one that is off sends them nothing at all, **Clear All** included when every light left is off. |
 | **Fog** | Only which squares are revealed to them. |
+| **Spell areas** | On a map with fog of war, the squares of an area that they know, an aura while they can see who it surrounds, and the whole of what their own character cast. Without fog of war, every one. |
 
 With dynamic lighting on, a change to a wall, door or light also sends each player the tokens their characters can now see. A change that sends them nothing in the table above, such as locking a closed door, does not, so nothing reaches their browser to say that anything happened.
 
 A map you have prepared but not switched to sends them nothing at all. So, for anything that must stay secret:
 
-- a creature or object: set its token **hidden**;
-- a whole area: keep it on a separate map until the party gets there, since a map's picture arrives whole;
+- a creature or object: leave it under fog, or set its token **hidden**, which also keeps its name out of the turn order and the dice log;
+- a whole area drawn in the map's picture: keep it on a separate map until the party gets there, since a map's picture arrives whole (an area built of ground and scenery is safe under fog);
 - a lit room: switch its lights off until it matters.
 
 ---

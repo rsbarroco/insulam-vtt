@@ -35,6 +35,15 @@ describe('areaSquares', () => {
     expect(areaSquares({ shape: 'emanation', sizeFeet: 15, center: null }, null, board)).toEqual([]);
   });
 
+  it('takes the squares it is given over the shape, for an area partly under fog', () => {
+    const cells = [
+      { x: 3, y: 4 },
+      { x: 3, y: 5 },
+    ];
+    const zone = { shape: 'sphere' as const, sizeFeet: 20, center: { x: 3, y: 4 }, cells };
+    expect(areaSquares(zone, null, board)).toEqual(cells);
+  });
+
   it('leaves out squares off the map', () => {
     expect(
       areaSquares({ shape: 'cylinder', sizeFeet: 5, center: { x: 0, y: 0 } }, null, board)

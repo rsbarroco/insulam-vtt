@@ -12,7 +12,7 @@ import logger from '../../utils/logger';
 import { emitToMapReadersAs } from '../utils';
 import {
   lightChangeReachesPlayers, lightChangeSentTo, lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo,
-  lightsReplacedSentTo, lightsSentTo,
+  lightsReplacedSentTo,
 } from '../../utils/spirit-layer';
 import { mapEditLimiter, limiterKey, stateRequestAllowed, resendSightAfterChange } from '../shared';
 import { toJson } from '../../utils/prisma-json';
@@ -20,6 +20,7 @@ import { canReadMap } from '../../services/permissions';
 import { lightOutsideMap, LIGHT_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { echoedOpId } from '../opId';
+import { noteTerrainSent, TERRAIN_COLUMNS, terrainForMember } from '../playerFog';
 
 /** What a light edit reads of the map to check it: whose it is, and its extent. */
 const EXTENT = { campaignId: true, width: true, height: true, gridSize: true } as const;
@@ -247,15 +248,18 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const map = await prisma.map.findUnique({
         where: { id: mapId },
-        select: { campaignId: true, lights: true, campaign: { select: { currentMapId: true } } },
+        select: { campaignId: true, ...TERRAIN_COLUMNS, campaign: { select: { currentMapId: true } } },
       });
       if (!map || map.campaignId !== socket.campaignId) return;
       // A prepared map is the DM's alone; a player is answered only about
       // the map the campaign is showing.
       if (!canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
 
-      // A light that is off goes to the DM alone.
-      socket.emit('lights:replaced', { mapId, lights: lightsSentTo(socket.role, map.lights) });
+      // A light that is off goes to the DM alone, and under fog a player is
+      // sent only those on squares they know.
+      const { lights } = await terrainForMember(socket, map);
+      if (map.fogEnabled && socket.role !== 'DM') noteTerrainSent(socket.id, mapId, { lights });
+      socket.emit('lights:replaced', { mapId, lights });
     } catch (error) {
       logger.error('lights:request failed', { err: error });
     }

@@ -12,10 +12,10 @@ import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middlewar
 import { prisma } from '../config/database';
 import {
   canActOnTokenPlane, filterMapData, filterTokensByRole, getSpiritVisibility, lightChangeReachesPlayers, lightChangeSentTo,
-  lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo,
-  wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
+  lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo,
+  wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo,
 } from '../utils/spirit-layer';
-import { emitToMapReaders, emitToMapReadersAs, getSocketInstance } from '../websocket/utils';
+import { emitToMapReaders, emitToMapReadersAs, getSocketInstance, isTerrainEvent } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId } from '../utils/asset-urls';
 import { readFigure, storableFigure, FIGURE_PICTURE_REFUSAL } from '../services/figures';
 import { canReadAssetById, canReferenceAsset, isMapPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
@@ -49,7 +49,8 @@ import { heightsWithBlocked, releaseOpened, resizeScene, settleBlocking } from '
 import { errorMessage } from '../utils/errors';
 import { ensureFight } from '../websocket/fightStore';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
-import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
+import { squaresChanged, syncPlayers, terrainForMember } from '../websocket/playerFog';
+import { sendInitiativeState, resendInitiative, resendZonesOn } from '../websocket/handlers/initiative';
 import { readTokens, toJson } from '../utils/prisma-json';
 import { Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
@@ -183,13 +184,16 @@ function usable(schema: typeof GridSizeSchema | typeof FeetPerSquareSchema, valu
 
 /**
  * Tell those who may read a map of a change to it (emitToMapReaders): the
- * whole campaign for the map on screen, the DM for a prepared one. The write
+ * whole campaign for the map on screen, the DM for a prepared one, and for
+ * the terrain of one with fog, whose players are then sent what it changed of
+ * the squares they know (syncPlayers). The write
  * has already happened, so a failure to tell anyone is logged and the
  * request still succeeds.
  */
 async function tellMapReaders(campaignId: string, mapId: string, event: string, data: unknown): Promise<void> {
   try {
     await emitToMapReaders(getSocketInstance(), campaignId, mapId, event, data);
+    if (isTerrainEvent(event)) await syncPlayers(getSocketInstance(), campaignId, mapId);
   } catch (err) {
     logger.warn('Map change not broadcast', { err, event, mapId });
   }
@@ -207,6 +211,7 @@ async function tellMapReadersAs(
 ): Promise<void> {
   try {
     await emitToMapReadersAs(getSocketInstance(), campaignId, mapId, what, sendFor);
+    if (isTerrainEvent(what)) await syncPlayers(getSocketInstance(), campaignId, mapId);
   } catch (err) {
     logger.warn('Map change not broadcast', { err, event: what, mapId });
   }
@@ -1268,11 +1273,11 @@ router.put('/:id', campaignDM, async (req: AuthenticatedRequest, res: Response) 
     // sent before this row was written, and the server had nothing to answer.
     if (updatedMap.fogEnabled && !existingMap.fogEnabled) {
       try {
-        await broadcastFogState(getSocketInstance(), campaignId, id, loadFogState(updatedMap, updatedMap.fogData as FogState | null));
+        await broadcastFogState(getSocketInstance(), campaignId, id, loadFogState(updatedMap, updatedMap.fogData as FogState | null), new Map());
       } catch { /* non-fatal */ }
     }
 
-    // Lighting and Global Illumination decide which tokens each player is
+    // Fog, lighting and Global Illumination decide which tokens each player is
     // sent, so when either changes every client gets the map again as they
     // can now see it. The flags alone would leave a player holding a token the
     // server would no longer send, or missing one it now would. So does a
@@ -1280,10 +1285,19 @@ router.put('/:id', campaignDM, async (req: AuthenticatedRequest, res: Response) 
     // size, the grid and its scale, the name and the spirit layer.
     const drawn = ['name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize', 'feetPerSquare', 'diagonalRule', 'spiritLayerUrl'] as const;
     const drawnChanged = drawn.some((key) => updatedMap[key] !== existingMap[key]);
-    if (drawnChanged || updatedMap.lightingEnabled !== existingMap.lightingEnabled || updatedMap.globalIllumination !== existingMap.globalIllumination) {
+    const fogFlipped = updatedMap.fogEnabled !== existingMap.fogEnabled;
+    if (drawnChanged || fogFlipped || updatedMap.lightingEnabled !== existingMap.lightingEnabled || updatedMap.globalIllumination !== existingMap.globalIllumination) {
       // Only for the map the table is on. A map being edited in the library is
       // nobody's canvas, and map.changed would put every client onto it.
       await resendIfCurrent(campaignId, updatedMap);
+    }
+    // A page keeps the walls and lights it has of the map it is on, which
+    // fog going on or off changes for every player.
+    if (fogFlipped) {
+      try {
+        await syncPlayers(getSocketInstance(), campaignId, id, { whole: true });
+        await resendZonesOn(getSocketInstance(), campaignId, id);
+      } catch { /* no socket server (some tests): nobody to tell */ }
     }
 
     return res.status(200).json({ map: updatedMap });
@@ -2201,6 +2215,11 @@ async function findMapInCampaign(
 type LockedEdit<T> = { status: number; error: string; message: string } | { done: T };
 
 const MAP_GONE = { status: 404, error: 'Not Found', message: 'Map not found' } as const;
+/** Who is asking, as what they are sent of a map depends on it. */
+const memberOf = (req: AuthenticatedRequest) => ({
+  role: req.campaignMembership!.role, userId: req.session.userId, campaignId: req.params.campaignId,
+});
+
 const GEOMETRY = { width: true, height: true, gridSize: true } as const;
 const TILE_HEIGHTS_TOO_LARGE_MESSAGE = 'This map has too many squares to store tile heights';
 const SCENE_TOO_LARGE_MESSAGE = 'This map has too many squares to build a scene on';
@@ -2218,8 +2237,10 @@ router.get('/:id/walls', campaignMember, async (req: AuthenticatedRequest, res: 
     const { campaignId, id } = req.params;
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
-    // A locked door goes to anyone but the DM as a closed one.
-    return res.status(200).json({ segments: wallsSentTo(req.campaignMembership!.role, map.wallSegments) });
+    // A locked door goes to anyone but the DM as a closed one, and under fog
+    // a player is answered with the walls beside squares they know.
+    const { wallSegments } = await terrainForMember(memberOf(req), map);
+    return res.status(200).json({ segments: wallSegments });
   } catch (error) {
     logger.error('Error fetching wall segments', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch wall segments' });
@@ -2402,8 +2423,9 @@ router.get('/:id/lights', campaignMember, async (req: AuthenticatedRequest, res:
     const { campaignId, id } = req.params;
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
-    // A light that is off goes to the DM alone.
-    return res.status(200).json({ lights: lightsSentTo(req.campaignMembership!.role, map.lights) });
+    // A light that is off goes to the DM alone, as does one under fog.
+    const { lights } = await terrainForMember(memberOf(req), map);
+    return res.status(200).json({ lights });
   } catch (error) {
     logger.error('Error fetching light sources:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch light sources' });
@@ -2597,14 +2619,16 @@ router.delete('/:id/lights/:lightId', campaignDM, async (req: AuthenticatedReque
 
 /**
  * GET /api/campaigns/:campaignId/maps/:id/heights
- * Return the map's tile heights, or null for a flat board (all campaign members).
+ * Return the map's tile heights, or null for a flat board (all campaign members;
+ * under fog a player's have every square they do not know level).
  */
 router.get('/:id/heights', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
-    return res.status(200).json({ tileHeights: readTileHeights(map.tileHeights) });
+    const { tileHeights } = await terrainForMember(memberOf(req), map);
+    return res.status(200).json({ tileHeights: readTileHeights(tileHeights) });
   } catch (error) {
     logger.error('Error fetching tile heights:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch tile heights' });
@@ -2691,14 +2715,16 @@ router.put('/:id/heights', campaignDM, async (req: AuthenticatedRequest, res: Re
 
 /**
  * GET /api/campaigns/:campaignId/maps/:id/scene
- * Return the map's built scene, or null when it has none (all campaign members).
+ * Return the map's built scene, or null when it has none (all campaign members;
+ * under fog a player's has only the squares they know).
  */
 router.get('/:id/scene', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
-    return res.status(200).json({ scene: readScene(map.scene) });
+    const { scene } = await terrainForMember(memberOf(req), map);
+    return res.status(200).json({ scene: readScene(scene) });
   } catch (error) {
     logger.error('Error fetching scene:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch scene' });
@@ -2804,7 +2830,7 @@ router.post('/:id/fog/operation', campaignDM, async (req: AuthenticatedRequest, 
     }
 
     const op = parsed.data;
-    const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<FogState>> => {
+    const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<{ fog: FogState; squares: Map<number, boolean> }>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, fogEnabled: true, fogData: true } });
       if (!fresh) return MAP_GONE;
       // The map's flag is the single source of truth, here as on the socket.
@@ -2812,17 +2838,19 @@ router.post('/:id/fog/operation', campaignDM, async (req: AuthenticatedRequest, 
         return { status: 409, error: 'Conflict', message: 'Fog of war is off for this map' };
       }
       const fog: FogState = loadFogState(fresh, fresh.fogData as FogState | null);
+      const squares = squaresChanged(fog, op);
       applyWsFogOperation(fog, op);
       await tx.map.update({ where: { id }, data: { fogData: toJson(fog) } });
-      return { done: fog };
+      return { done: { fog, squares } };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
-    const fog = outcome.done;
+    const { fog, squares } = outcome.done;
 
     // Same broadcast as the socket path, so a reveal made here reaches the
     // table at once. No socket server (some tests) means nobody to tell.
     try {
-      await broadcastFogState(getSocketInstance(), campaignId, id, fog);
+      await broadcastFogState(getSocketInstance(), campaignId, id, fog, squares);
+      await resendZonesOn(getSocketInstance(), campaignId, id);
     } catch { /* non-fatal */ }
 
     return res.status(200).json({ fogState: fog });

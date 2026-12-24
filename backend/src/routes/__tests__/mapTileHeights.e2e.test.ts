@@ -46,7 +46,7 @@ async function newMap(shown = true) {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Heights', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: COLS, height: ROWS, gridSize: 50, tokens: [], annotations: [],
+      width: COLS, height: ROWS, gridSize: 50, tokens: [], annotations: [], fogEnabled: false,
     },
   });
   if (shown) await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: map.id } });

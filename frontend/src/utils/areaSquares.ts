@@ -56,7 +56,8 @@ export function areaSquares(
   const reach = Math.floor(zone.sizeFeet / per);
   const inside = (cell: Cell) =>
     cell.x >= 0 && cell.y >= 0 && cell.x < board.cols && cell.y < board.rows;
-  if (zone.shape === 'wall') return (zone.cells ?? []).filter(inside);
+  // A wall's squares; or, of any area partly under fog, those the server says this player knows.
+  if (zone.cells || zone.shape === 'wall') return (zone.cells ?? []).filter(inside);
   const cells: Cell[] = [];
   if (zone.shape === 'emanation') {
     if (!caster) return [];

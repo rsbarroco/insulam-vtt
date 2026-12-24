@@ -13,12 +13,14 @@ import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { bestEffort } from '../utils';
 import { withMapsLocked } from '../../utils/mapTokens';
+import { squaresChanged } from '../playerFog';
+import { resendZonesOn } from './initiative';
 
 export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
    * fog:operation — DM applies a fog operation (reveal/hide cells).
    * Throttled to 10 operations/second per user, across all their sockets.
-   * DM receives full fogState; players receive only revealed cell indices.
+   * DM receives full fogState; players receive only revealed cell indices, after the terrain and creatures the change uncovered or covered.
    */
   socket.on('fog:operation', async (data: { mapId: string; operation: unknown }) => {
     try {
@@ -48,7 +50,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // writing the earlier one's cells away.
       const campaignId = socket.campaignId;
       const op = parsed.data;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { fog: FogState }> => {
+      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { fog: FogState; squares: Map<number, boolean> }> => {
         const map = await tx.map.findUnique({
           where: { id: mapId },
           select: { campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true },
@@ -58,9 +60,10 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         if (!map.fogEnabled) return { refused: 'Fog of war is off for this map' };
 
         const fog: FogState = loadFogState(map, map.fogData as FogState | null);
+        const squares = squaresChanged(fog, op);
         applyWsFogOperation(fog, op);
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
-        return { fog };
+        return { fog, squares };
       });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
@@ -68,7 +71,8 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       }
 
       // Saved: failing to tell the table is logged, not reported as failed.
-      await bestEffort('fog:cells', () => broadcastFogState(io, campaignId, mapId, outcome.fog));
+      await bestEffort('fog:cells', () => broadcastFogState(io, campaignId, mapId, outcome.fog, outcome.squares));
+      await resendZonesOn(io, campaignId, mapId);
     } catch (error) {
       if (error instanceof FogTooLargeError) {
         socket.emit('error', { message: error.message });
