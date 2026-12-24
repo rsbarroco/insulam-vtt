@@ -18,7 +18,7 @@ import campaignService from '@/services/campaign.service';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGameStore } from '@/stores/gameStore';
-import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, DmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast } from '@/types';
+import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, DmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, VibeUpdatedBroadcast, CampaignSettingsUpdatedBroadcast } from '@/types';
 import socketClient from '@/services/socket';
 import { apiErrorMessage, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { withMemberRole } from '@/utils/campaignRoles';
@@ -92,8 +92,6 @@ interface CampaignContextState {
   currentVibe: string | null;
   /** Cached hue + CSS filter for the current vibe — used by MapCanvas for the overlay */
   activeVibeEffect: { hue: string; filter: string } | null;
-  /** Called when vibe.updated WebSocket arrives — updates currentVibe + activeVibeEffect */
-  updateVibe: (period: string, hue: string, filter: string) => void;
   /** The vibe periods as saved, and the vibe they leave in force (null for none) */
   updateVibeSettings: (settings: VibeSettings, currentVibe: string | null) => void;
   /** Current open session (id, sessionNumber, startedAt) — null when no active session */
@@ -361,10 +359,17 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     }
   }, [campaign?.id, currentMap?.id, applyCampaignEffects]);
 
-  // Update currentVibe + activeVibeEffect when vibe.updated WS event arrives
-  const updateVibe = useCallback((period: string, hue: string, filter: string) => {
-    setCampaign((prev) => (prev ? { ...prev, currentVibe: period } : null));
-    setActiveVibeEffect({ hue, filter });
+  // The DM set the vibe. Heard here and not by a view of the map: whichever
+  // view a page shows, its header, its tracker and its map take the vibe.
+  useEffect(() => {
+    const handleVibeUpdated = ({ period, hue, filter }: VibeUpdatedBroadcast) => {
+      setCampaign((prev) => (prev ? { ...prev, currentVibe: period } : null));
+      setActiveVibeEffect({ hue, filter });
+    };
+    socketClient.on('vibe.updated', handleVibeUpdated);
+    return () => {
+      socketClient.off('vibe.updated', handleVibeUpdated);
+    };
   }, []);
 
   // The vibe periods as saved, and the vibe they leave in force: from the
@@ -609,7 +614,6 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     setPlayerSpiritVisible,
     currentVibe,
     activeVibeEffect,
-    updateVibe,
     updateVibeSettings,
     activeSession,
     setActiveSession,
@@ -636,7 +640,6 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     playerSpiritVisible,
     currentVibe,
     activeVibeEffect,
-    updateVibe,
     updateVibeSettings,
     activeSession,
     updateCampaignStatus,

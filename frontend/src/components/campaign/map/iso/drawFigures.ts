@@ -666,7 +666,6 @@ function drawHead(
   }
 }
 
-/** Whether a point, in iso pixels, is on a token's body. */
 /** Whether a point is on a body on the ground: its picture where that can be read, or the ground it covers. */
 function onLyingBody(at: Point, token: IsoToken, foot: Point, view: IsoView): boolean {
   if (token.figure?.kind === 'made') {
@@ -684,6 +683,13 @@ function onLyingBody(at: Point, token: IsoToken, foot: Point, view: IsoView): bo
   return Math.abs(at.x - foot.x) < cells * 0.65 && at.y < foot.y + cells * 0.25 && at.y > foot.y - cells * 0.5;
 }
 
+/** The token as it is drawn once it lies still: only the painter gives `motion`, and the pointer asks without it. */
+const asItLies = (token: IsoToken): IsoToken =>
+  token.lies && !token.motion && !token.stiff
+    ? { ...token, motion: { name: token.lies, index: 0, share: 0 } }
+    : token;
+
+/** Whether a point, in iso pixels, is on a token's body. */
 function onBody(at: Point, token: IsoToken, ground: Ground): boolean {
   const foot = tokenFoot(token, ground);
   if (isLying(token)) return onLyingBody(at, token, foot, ground.view);
@@ -718,7 +724,7 @@ export function pickToken(
   let foundDepth = -Infinity;
   for (const token of tokens) {
     const depth = cellDepth(standAnchor(token, ground), view);
-    if (depth < foundDepth || !onBody({ x: isoX, y: isoY }, token, ground)) continue;
+    if (depth < foundDepth || !onBody({ x: isoX, y: isoY }, asItLies(token), ground)) continue;
     found = token;
     foundDepth = depth;
   }

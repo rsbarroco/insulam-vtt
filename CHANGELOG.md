@@ -49,6 +49,13 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **A player cannot end a move on a creature they cannot see.** The map says only that the way is blocked, and the step costs nothing.
 - **A player cannot walk a D&D character that is at 0 hit points or dead.** The DM still can.
 - **Lists of whom to heal or help leave out the dead and the enemy,** such as those of Preserve Life and Lay on Hands.
+- **A click beside a creature lying down no longer lands on it.** In the tactical view a Prone or downed creature still took the clicks meant for whoever stood behind it.
+- **The Alert feat's swap waits until every ally has rolled.** It was asked at once, and offered an ally with no Initiative yet as "(null)".
+- **A Fighter/Rogue is proficient with every Martial weapon,** as the Fighter is. The Rogue's shorter list had won.
+- **Opening or closing the Spirit Layer, and changing its style, reach a page in the tactical view at once,** and so does a new time of day from the DM's settings. They needed a reload.
+- **The figure maker no longer scrolls out of its window** when you pick a colour far down the list.
+- **The guided character builder lists spells by level.**
+- **The offer of the sample adventure goes away once the campaign has a map.**
 
 ---
 

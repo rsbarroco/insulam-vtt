@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Button from '@/components/ui/Button';
+import { useCampaign } from '@/contexts/CampaignContext';
 import { useToast } from '@/contexts/ToastContext';
 import { adventuresKey, useAdventures } from '@/hooks/useAdventures';
 import { api } from '@/services/api';
@@ -20,6 +21,8 @@ export default function SampleAdventureOffer({
   onAdded: () => void;
 }) {
   const adventures = useAdventures(campaignId);
+  // The maps made since the page was opened: the query below was asked before them.
+  const { campaign } = useCampaign();
   const maps = useQuery({
     queryKey: ['adventure-maps', campaignId],
     queryFn: () => mapService.getMaps(campaignId),
@@ -29,7 +32,8 @@ export default function SampleAdventureOffer({
   const [dismissed, setDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  if (dismissed || adventures.data?.length !== 0 || maps.data?.length !== 0) return null;
+  if (dismissed || adventures.data?.length !== 0 || maps.data?.length !== 0 || campaign?.maps?.length)
+    return null;
 
   const add = async () => {
     setBusy(true);

@@ -81,6 +81,12 @@ describe('FigureMaker', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
   });
 
+  it('scrolls its choices inside their own box, so choosing one far down does not scroll the dialog away', () => {
+    open();
+    // The radio buttons are placed absolutely; without a positioned scroller they lengthen the whole dialog.
+    expect(screen.getByRole('tabpanel')).toHaveClass('relative', 'overflow-y-auto');
+  });
+
   it('moves between tabs with the arrow keys', async () => {
     const { user } = open();
     tab('Body').focus();

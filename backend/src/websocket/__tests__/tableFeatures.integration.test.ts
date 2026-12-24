@@ -679,6 +679,26 @@ it('Alert: the Initiative rolled is swapped with a willing ally’s', async () =
   expect(asked[0]).toContain(`rolls Initiative: ${order.find((combatant) => combatant.tokenId === ALLY)!.initiative}.`);
 });
 
+it('Alert waits for an ally that has not rolled, and offers its number once it has', async () => {
+  await hero({ level: 1, ...features('Alert') });
+  fight();
+  const state = getState(campaignId);
+  setState(campaignId, { ...state, active: false, combatants: state.combatants.map((combatant) => ({ ...combatant, initiative: null })) });
+  const asked = answering('Ally (3)');
+  rolls = [20];
+  dm.emit('initiative.roll', { tokenId: HERO, mapId });
+  await settled();
+  await settled();
+  expect(asked).toEqual([]);
+  dm.emit('initiative.set', { tokenId: ALLY, mapId, value: 3 });
+  await settled();
+  await settled();
+  expect(asked).toHaveLength(1);
+  const order = getState(campaignId).combatants;
+  expect(order.find((combatant) => combatant.tokenId === HERO)!.initiative).toBe(3);
+  expect(asked[0]).toContain(`rolls Initiative: ${order.find((combatant) => combatant.tokenId === ALLY)!.initiative}.`);
+});
+
 it('Words of Creation: Power Word Kill on two creatures within 10 feet of each other', async () => {
   await caster([['Power Word Kill', 9]], { '9': 2 }, { class: 'Bard', level: 20 });
   expect((await cast('Power Word Kill', { targetIds: [OGRE, FAR] })).error).toContain('more than 10 feet');

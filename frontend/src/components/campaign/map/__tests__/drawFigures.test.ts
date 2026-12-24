@@ -277,6 +277,18 @@ describe('pickToken', () => {
     }
   });
 
+  it('finds one lying on the ground where it lies, and the one standing behind above it', () => {
+    const far = token({ id: 'far', cell: { x: 3, y: 3 }, figure: picture() });
+    for (const lies of ['down', 'prone'] as const) {
+      const fallen = token({ id: 'fallen', cell: { x: 4, y: 2 }, figure: picture(), lies });
+      const foot = tokenFoot(fallen, ground);
+      const pick = (dx: number, dy: number) =>
+        pickToken(foot.x + dx, foot.y + dy, [far, fallen], null, view())?.id;
+      expect(pick(0, -45)).toBe('far');
+      expect(pick(25, -5)).toBe('fallen');
+    }
+  });
+
   it('finds a walking token where it is drawn', () => {
     const walking = token({
       figure: picture(),

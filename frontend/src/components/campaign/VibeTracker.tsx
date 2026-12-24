@@ -51,7 +51,7 @@ export default function VibeTracker() {
     setIsSwitching(true);
     try {
       // Emit via WebSocket — backend validates, broadcasts vibe.updated to all clients
-      // MapCanvas listens for vibe.updated and calls updateVibe() in CampaignContext
+      // CampaignContext hears vibe.updated and keeps the vibe for the whole page
       socket.emitVibeUpdate({ period: periodName });
     } finally {
       // Allow another switch after a brief debounce

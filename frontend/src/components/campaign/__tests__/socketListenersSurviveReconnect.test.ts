@@ -112,7 +112,7 @@ vi.mock('@/contexts/CampaignContext', () => {
   const value = {
     currentMap: MAP, setCurrentMap: noop, userRole: 'PLAYER', campaign, updateCampaignSpiritLayer: noop,
     dmViewBothPlanes: false, playerSpiritVisible: false, setPlayerSpiritVisible: noop, activeVibeEffect: null,
-    updateVibe: noop, activeAtmosphereEffect: null, characterHpCache: {},
+    activeAtmosphereEffect: null, characterHpCache: {},
   };
   return { useCampaign: () => value };
 });
@@ -191,7 +191,7 @@ beforeEach(() => {
 
 describe('after a reconnect, the page still hears every event it listened for', () => {
   it.each([
-    ['the map', () => createElement(MapCanvas), ['map.changed', 'token.moved', 'map.pinged', 'spirit_layer.toggled', 'vibe.updated']],
+    ['the map', () => createElement(MapCanvas), ['map.changed', 'token.moved', 'map.pinged', 'spirit_layer.toggled']],
     ['the initiative tracker', () => createElement(InitiativeTracker), []],
     ['the initiative order the page keeps', () => createElement(InitiativeSync), ['initiative.state']],
     ['the dice roller', () => createElement(DiceRoller), ['dice.rolled']],

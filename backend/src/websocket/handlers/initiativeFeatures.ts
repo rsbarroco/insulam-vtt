@@ -37,7 +37,13 @@ async function change(campaignId: string, characterId: string, by: (sheet: Sheet
   return done.line;
 }
 
+/** What rolling Initiative does for the creature that rolled, and the Alert swaps that waited for this roll. */
 export async function featuresAtInitiative(io: Server, campaignId: string, token: Token): Promise<void> {
+  await ownFeatures(io, campaignId, token);
+  await waitingSwaps(io, campaignId);
+}
+
+async function ownFeatures(io: Server, campaignId: string, token: Token): Promise<void> {
   const { characterId } = token;
   const sheet = characterId ? await sheetOf(token, campaignId) : null;
   if (!characterId || !sheet) return;
@@ -73,19 +79,46 @@ export async function featuresAtInitiative(io: Server, campaignId: string, token
   if (lines.length > 0) await tellTable(io, campaignId, `${token.name} rolls Initiative and regains: ${lines.join('; ')}`, hiddenFromPlayers(token));
 }
 
-/** Alert: "Immediately after you roll Initiative, you can swap your Initiative with the Initiative of one willing ally in the same combat." */
+/** Creatures with Alert whose question waits for an ally's Initiative, by campaign. */
+const waiting = new Map<string, Set<string>>();
+
+/** Ask the swaps held back in this campaign again: each one is asked, or goes on waiting. Dropped once the fight is on. */
+export async function waitingSwaps(io: Server, campaignId: string): Promise<void> {
+  const held = [...(waiting.get(campaignId) ?? [])];
+  waiting.delete(campaignId);
+  if (getState(campaignId).active) return;
+  for (const tokenId of held) {
+    const entry = getState(campaignId).combatants.find((combatant) => combatant.tokenId === tokenId);
+    const map = entry ? await prisma.map.findUnique({ where: { id: entry.mapId }, select: { tokens: true } }) : null;
+    const token = map && readTokens(map.tokens).find((found) => found.id === tokenId);
+    const sheet = token ? await sheetOf(token, campaignId) : null;
+    if (token && sheet) await initiativeSwap(io, campaignId, token, sheet);
+  }
+}
+
+/** Alert: "Immediately after you roll Initiative, you can swap your Initiative with the Initiative of one willing ally in the same combat."
+ * An ally that has not rolled has nothing to swap: before the fight starts the question waits until every ally has. */
 async function initiativeSwap(io: Server, campaignId: string, token: Token, sheet: Sheet): Promise<void> {
   if (!hasFeat(readFeatures(sheet), 'Alert') || !canAct(readConditions(token.conditions ?? []))) return;
   const own = getState(campaignId).combatants.find((entry) => entry.tokenId === token.id);
   const map = own ? await prisma.map.findUnique({ where: { id: own.mapId } }) : null;
-  if (!own || !map) return;
+  if (!own || own.initiative === null || !map) return;
+  let unrolled = false;
   const side = (other: Token) => sideOf({ type: other.type ?? 'npc', disposition: other.disposition ?? null });
   const byLabel = new Map<string, string>();
   for (const entry of getState(campaignId).combatants) {
     const other = readTokens(map.tokens).find((found) => found.id === entry.tokenId);
     if (!other || other.id === token.id || side(other) === null || side(other) !== side(token)) continue;
     if (hiddenFromPlayers(other) || fogHides(map, other, token.controlledBy) || !canAct(readConditions(other.conditions ?? []))) continue;
+    if (entry.initiative === null) {
+      unrolled = true;
+      continue;
+    }
     byLabel.set(`${other.name.slice(0, 50)} (${entry.initiative})`, other.id);
+  }
+  if (unrolled && !getState(campaignId).active) {
+    waiting.set(campaignId, (waiting.get(campaignId) ?? new Set<string>()).add(token.id));
+    return;
   }
   if (byLabel.size === 0) return;
   const choice = await askReaction(io, campaignId, {

@@ -68,6 +68,14 @@ describe('proficientWith', () => {
     expect(proficientWith(weapon('Longsword'), rogue)).toBe(false);
   });
 
+  it('reads all Martial weapons beside a limited kind, as two classes together give', () => {
+    const both = 'Simple and Martial weapons; Simple weapons and Martial weapons that have the Finesse or Light property';
+    expect(proficientWith(weapon('Greatsword'), both)).toBe(true);
+    const monkRogue = 'Martial weapons that have the Light property; Martial weapons that have the Finesse or Light property';
+    expect(proficientWith(weapon('Rapier'), monkRogue)).toBe(true);
+    expect(proficientWith(weapon('Greatsword'), monkRogue)).toBe(false);
+  });
+
   it('reads weapons named one by one, and nothing from nothing', () => {
     expect(proficientWith(weapon('Longsword'), 'Daggers, Longswords')).toBe(true);
     expect(proficientWith(weapon('Rapier'), 'Daggers, Longswords')).toBe(false);

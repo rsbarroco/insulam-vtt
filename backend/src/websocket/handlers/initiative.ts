@@ -5,7 +5,7 @@
 // request_state
 // ============================================
 
-import { featuresAtInitiative } from './initiativeFeatures';
+import { featuresAtInitiative, waitingSwaps } from './initiativeFeatures';
 import { Server } from 'socket.io';
 import { AuthenticatedSocket, type AuthenticatedFields } from '../auth';
 import { prisma } from '../../config/database';
@@ -507,6 +507,9 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       }
 
       await broadcastInitiativeState(socket.campaignId);
+      // A number set by hand can be the last one an Alert swap waits for.
+      const { campaignId } = socket;
+      await bestEffort('Alert after initiative.set', () => waitingSwaps(io, campaignId));
       logger.debug('initiative.set', { tokenId, value, campaignId: socket.campaignId });
     } catch (error) {
       logger.error('initiative.set failed', { err: error });

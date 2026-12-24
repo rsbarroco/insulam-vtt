@@ -354,7 +354,7 @@ export default function FigureMaker({
             role="tabpanel"
             id={`${uid}-panel`}
             aria-labelledby={`${uid}-tab-${tab.id}`}
-            className="mt-3 max-h-[40vh] space-y-5 overflow-y-auto overflow-x-hidden pr-1 md:max-h-[56vh]"
+            className="relative mt-3 max-h-[40vh] space-y-5 overflow-y-auto overflow-x-hidden pr-1 md:max-h-[56vh]"
           >
             {groups.map((group) => (
               <PartChoices
