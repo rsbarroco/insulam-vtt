@@ -95,7 +95,7 @@ export function toBoard(x: number, y: number, view: IsoView): { u: number; v: nu
 }
 
 /** Board space back to cell space. */
-function fromBoard(u: number, v: number, view: IsoView): Point {
+export function fromBoard(u: number, v: number, view: IsoView): Point {
   switch (view.rotation) {
     case 0:
       return { x: u, y: view.rows - v };

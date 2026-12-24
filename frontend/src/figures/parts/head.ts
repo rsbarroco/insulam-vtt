@@ -170,7 +170,39 @@ export function drawHumanHead(f: Frame): void {
   const dark = shadeOf(skin, 0.42);
   const path = hp(f.front ? HEAD_FRONT : HEAD_BACK);
   pen.on('head').solid(path, skin, { shade: 6 * u, light: 0.3 });
-  if (!f.front) return;
+  if (!f.front) {
+    pen.within(path, (b) => {
+      // The round of the skull, the hollow of the nape and the folds under it.
+      b.fill(hp(ellipse(-9, -21, 15, 11, -0.4)), lightOf(skin, 0.2), 0.55);
+      b.fill(hp(ellipse(0, 33, 25, 13)), shadeOf(skin, 0.3), 0.55);
+      for (const [y, w, alpha] of [
+        [19, 15, 0.7],
+        [26, 11, 0.5],
+      ])
+        b.stroke(
+          hp([
+            [-w, y - 2],
+            [0, y + 1.6],
+            [w, y - 2],
+          ]),
+          2 * u,
+          line,
+          alpha
+        );
+      for (const side of [-1, 1])
+        b.stroke(
+          hp([
+            [side * 7, 28],
+            [side * 8, 34],
+            [side * 11, 40],
+          ]),
+          1.7 * u,
+          line,
+          0.4
+        );
+    });
+    return;
+  }
 
   const face = FACES[f.part('face')] ?? FACES.calm;
   const lips = mix(skin, '#a03a4c', luminance(skin) < 0.35 ? 0.42 : 0.5);

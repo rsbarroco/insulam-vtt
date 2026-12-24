@@ -13,16 +13,19 @@ vi.mock('@/services/api', () => ({ default: { setMapScene: h.setMapScene } }));
 import { blankScene, type MapScene, type SceneProp } from '@/utils/mapScene';
 import type { WallSegment } from '@/types/walls';
 import { editWalls } from '../iso/sceneEdits';
+import { projectPoint, type IsoView } from '../iso/projection';
 import { useSceneEditor } from '../iso/useSceneEditor';
 
 const COLS = 6;
 const ROWS = 4;
+const VIEW: IsoView = { cols: COLS, rows: ROWS, gridSize: 50, rotation: 0 };
 const IRRELEVANT = { x: -999, y: -999 };
 const crate: SceneProp = { id: 'a', kind: 'crate', x: 1, y: 1, turn: 0 };
 
 function setup(
   stored: MapScene | null = blankScene(COLS, ROWS, 'grass'),
-  walls?: () => WallSegment[]
+  walls?: () => WallSegment[],
+  seen: IsoView | null = null
 ) {
   const onError = vi.fn();
   const onSaved = vi.fn();
@@ -35,7 +38,7 @@ function setup(
         rows: ROWS,
         stored: props.stored,
         heights: null,
-        view: null,
+        view: seen,
         walls,
         onError,
         onSaved,
@@ -218,7 +221,7 @@ describe('scenery', () => {
 
 describe('walls, areas and the rules', () => {
   /** A server that keeps the walls, and a page that has them from it. */
-  function withServer(stored = blankScene(COLS, ROWS, 'grass')) {
+  function withServer(stored = blankScene(COLS, ROWS, 'grass'), seen: IsoView | null = null) {
     const kept = { walls: [] as WallSegment[], heights: null as number[] | null };
     h.setMapScene.mockImplementation(async (_c, _m, ground, props, more) => {
       if (more?.walls) {
@@ -226,12 +229,20 @@ describe('walls, areas and the rules', () => {
         kept.walls = editWalls(kept.walls, { add: more.walls.add, remove });
       }
       return {
-        scene: { cols: COLS, rows: ROWS, ground, props, ...(more?.rules ? { rules: true } : {}) },
+        scene: {
+          cols: COLS,
+          rows: ROWS,
+          ground,
+          props,
+          ...(more?.rules ? { rules: true } : {}),
+          ...(more?.wallMaterial ? { wallMaterial: more.wallMaterial } : {}),
+          ...(more?.backdrop ? { backdrop: more.backdrop } : {}),
+        },
         tileHeights: null,
         ...(more?.walls ? { walls: kept.walls } : {}),
       };
     });
-    return { kept, t: setup(stored, () => kept.walls) };
+    return { kept, t: setup(stored, () => kept.walls, seen) };
   }
   const house: SceneProp = { id: 'h', kind: 'houseSmall', x: 0, y: 0, turn: 0, blocks: true };
 
@@ -285,6 +296,56 @@ describe('walls, areas and the rules', () => {
     expect(t.now().props).toEqual([crate]);
   });
 
+  it('gives new walls, and those painted, the chosen material, each undone and redone', async () => {
+    const { kept, t } = withServer(undefined, VIEW);
+    const made = () => kept.walls.map(({ material }) => material ?? null);
+    act(() => t.result.current.setTool('wall'));
+    act(() => t.result.current.setWallMode('room'));
+    act(() => t.result.current.setMaterial('brick'));
+    const drag = async (from: [number, number], to: [number, number]) => {
+      const iso = ([x, y]: [number, number]) => projectPoint(x, y, 0, VIEW);
+      act(() => void t.result.current.pointerDown({ x: 0, y: 0 }, iso(from)));
+      act(() => t.result.current.pointerMove({ x: 0, y: 0 }, iso(to)));
+      await t.lift();
+    };
+    await drag([1, 1], [4, 3]);
+    expect(made()).toEqual(['brick', 'brick', 'brick', 'brick']);
+
+    act(() => t.result.current.setWallMode('paint'));
+    act(() => t.result.current.setMaterial('stone'));
+    await drag([2.5, 1], [2.6, 1]);
+    expect(made().filter((material) => material === 'stone')).toHaveLength(1);
+    expect(kept.walls).toHaveLength(4);
+    await act(async () => t.result.current.undo());
+    expect(made()).toEqual(['brick', 'brick', 'brick', 'brick']);
+    await act(async () => t.result.current.redo());
+    expect(made().filter((material) => material === 'stone')).toHaveLength(1);
+    // Back to what the map says.
+    act(() => t.result.current.setMaterial(null));
+    await drag([2.5, 1], [2.6, 1]);
+    expect(made().filter((material) => material === null)).toHaveLength(1);
+  });
+
+  it('gives the map a look, kept by later edits, undone and cleared', async () => {
+    const { t } = withServer();
+    await act(async () => t.result.current.setLook({ wallMaterial: 'palisade' }));
+    await act(async () => t.result.current.setLook({ backdrop: 'sea' }));
+    expect(t.now()).toMatchObject({ wallMaterial: 'palisade', backdrop: 'sea' });
+    act(() => t.result.current.setGround('water'));
+    t.press(3, 3);
+    await t.lift();
+    expect(h.setMapScene.mock.lastCall![4]).toMatchObject({
+      wallMaterial: 'palisade',
+      backdrop: 'sea',
+    });
+    await act(async () => t.result.current.undo());
+    await act(async () => t.result.current.undo());
+    expect(t.now()).not.toHaveProperty('backdrop');
+    await act(async () => t.result.current.setLook({ wallMaterial: null }));
+    expect(t.now()).not.toHaveProperty('wallMaterial');
+    expect(h.setMapScene.mock.lastCall![4]).toMatchObject({ wallMaterial: null, backdrop: null });
+  });
+
   it('switches the rules for the map, and says so to the server with every save', async () => {
     const { rules: _on, ...old } = { ...blankScene(COLS, ROWS, 'grass'), props: [crate] };
     const { t } = withServer(old);
@@ -292,10 +353,10 @@ describe('walls, areas and the rules', () => {
     act(() => t.result.current.setGround('water'));
     t.press(3, 3);
     await t.lift();
-    expect(h.setMapScene.mock.lastCall![4]).toEqual({ rules: false });
+    expect(h.setMapScene.mock.lastCall![4]).toMatchObject({ rules: false });
     await act(async () => t.result.current.setRules(true));
     expect(t.result.current.rules).toBe(true);
-    expect(h.setMapScene.mock.lastCall![4]).toEqual({ rules: true });
+    expect(h.setMapScene.mock.lastCall![4]).toMatchObject({ rules: true });
     await act(async () => t.result.current.undo());
     expect(t.result.current.rules).toBe(false);
   });

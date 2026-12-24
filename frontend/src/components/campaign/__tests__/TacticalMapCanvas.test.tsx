@@ -26,6 +26,10 @@ const h = vi.hoisted(() => ({
   map: null as unknown,
 }));
 
+vi.mock('../map/iso/backdrop', async (original) => ({
+  ...(await original<typeof import('../map/iso/backdrop')>()),
+  drawBackdrop: vi.fn(),
+}));
 vi.mock('../map/iso/drawIsoScene', async (original) => ({
   ...(await original<typeof import('../map/iso/drawIsoScene')>()),
   drawIsoScene: (_ctx: unknown, scene: unknown, camera: unknown) => {

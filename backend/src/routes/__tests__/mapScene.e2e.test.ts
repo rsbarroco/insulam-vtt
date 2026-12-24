@@ -314,6 +314,49 @@ describe('counting in the rules', () => {
   });
 });
 
+describe('the look of the walls and of what lies round the board', () => {
+  const put = (mapId: string, body: object) => dmRest.put(url(mapId)).send({ ground: grass(), props: [], ...body });
+
+  it('is kept by a save that says nothing of it, cleared by null, and refused when unknown', async () => {
+    const mapId = await newMap();
+    expect((await put(mapId, { wallMaterial: 'brick', backdrop: 'sea' }).expect(200)).body.scene).toMatchObject({ wallMaterial: 'brick', backdrop: 'sea' });
+    expect((await put(mapId, {}).expect(200)).body.scene).toMatchObject({ wallMaterial: 'brick', backdrop: 'sea' });
+    const { body } = await put(mapId, { wallMaterial: null }).expect(200);
+    expect(body.scene).not.toHaveProperty('wallMaterial');
+    expect(body.scene.backdrop).toBe('sea');
+    await put(mapId, { wallMaterial: 'jelly' }).expect(400);
+    await put(mapId, { backdrop: 'constructor' }).expect(400);
+    expect((await stored(mapId)).scene).toEqual(body.scene);
+  });
+
+  it('can be chosen over a picture with nothing built on it', async () => {
+    const mapId = await newMap();
+    await put(mapId, { ground: bare(), wallMaterial: 'stone' }).expect(200);
+    expect((await stored(mapId)).scene?.wallMaterial).toBe('stone');
+  });
+
+  it('stays with the map and with each wall when the map is resized', async () => {
+    const own = { id: randomUUID(), x1: 50, y1: 0, x2: 50, y2: 100, type: 'wall', material: 'palisade' };
+    const mapId = await newMap(true, { wallSegments: [own] });
+    await put(mapId, { wallMaterial: 'brick', backdrop: 'snow' }).expect(200);
+    await dmRest.put(`/api/campaigns/${campaignId}/maps/${mapId}`).send({ width: 6, height: 5, gridSize: 100 }).expect(200);
+    const map = await prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+    expect(map.scene).toMatchObject({ cols: 6, rows: 5, wallMaterial: 'brick', backdrop: 'snow' });
+    expect(map.wallSegments).toMatchObject([{ id: own.id, material: 'palisade' }]);
+  });
+
+  it('is one of a wall\'s own fields, however the wall is saved', async () => {
+    const own = { id: randomUUID(), x1: 50, y1: 0, x2: 50, y2: 100, type: 'wall', material: 'rock' };
+    const mapId = await newMap();
+    const walls = `/api/campaigns/${campaignId}/maps/${mapId}/walls`;
+    expect((await put(mapId, { walls: { add: [own] } }).expect(200)).body.walls).toEqual([own]);
+    await dmRest.put(walls).send({ segments: [{ ...own, material: 'brick' }] }).expect(200);
+    expect((await dmRest.get(walls)).body.segments[0].material).toBe('brick');
+    await dmRest.put(walls).send({ segments: [{ ...own, material: 'jelly' }] }).expect(400);
+    await put(mapId, { walls: { add: [{ ...own, id: randomUUID(), material: 'jelly' }] } }).expect(400);
+  });
+});
+
 describe('walls and heights saved with the scene', () => {
   const wall = (id: string, x: number, type = 'wall') => ({ id, x1: x, y1: 0, x2: x, y2: 100, type });
   const [first, second] = [randomUUID(), randomUUID()];

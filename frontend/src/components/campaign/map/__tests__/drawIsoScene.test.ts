@@ -50,6 +50,7 @@ function recordingContext() {
     setLineDash: noop,
     drawImage: () => calls.push('image'),
     ellipse: noop,
+    quadraticCurveTo: noop,
     arc: (x: number, y: number) => calls.push(`arc:${Math.round(x)},${Math.round(y)}`),
     fill: () => calls.push(`fill:${fillStyle}`),
     lineWidth: 1,

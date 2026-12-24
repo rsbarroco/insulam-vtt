@@ -369,9 +369,9 @@ export function drawBird(c: Clay): void {
     leg(-1);
     leg(1);
     body();
-    head();
     wing(true);
     tail();
+    head();
   }
 }
 

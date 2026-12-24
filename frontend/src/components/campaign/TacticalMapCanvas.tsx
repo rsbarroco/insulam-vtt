@@ -77,6 +77,9 @@ import { usePinch } from './map/iso/usePinch';
 import { useMapSight } from './map/iso/useMapSight';
 import { cellSight, isKnown, SEEN, zonesInSight } from './map/iso/sceneSight';
 import { wallPieces } from './map/iso/drawMapWalls';
+import { drawBackdrop, surroundings } from './map/iso/backdrop';
+import { topOfBoard } from './map/iso/fitBoard';
+import { UNKNOWN } from './map/iso/sceneSight';
 import SceneTools from './map/iso/SceneTools';
 import { readScene } from '@/utils/mapScene';
 import { withRoughGround } from './map/iso/sceneMoves';
@@ -125,6 +128,8 @@ const MOVE_THROTTLE_MS = 16;
 const CLICK_SLOP_PX = 4;
 /** Room the panel of the scene tools takes: its width on a wide view, its height on a narrow one. */
 const SCENE_PANEL = { width: 336, height: 240 } as const;
+/** How dark the ground round the board is on a map lit only by its lights. */
+const NIGHT_BACKDROP = 0.74;
 const NO_SQUARES: ReadonlySet<number> = new Set();
 const TURN_RING = '#facc15';
 const PEEK_RING = '#60a5fa';
@@ -174,27 +179,36 @@ export function footprintOriginAt(
   };
 }
 
-/** The camera that shows the whole board, centred, with a margin. */
+/**
+ * The camera that shows the whole board, centred, with a margin. `more.top` is
+ * the highest point anything on it reaches, in iso pixels, and `more.inset`
+ * the pixels the toolbar covers at the top.
+ */
 export function fitCamera(
   view: IsoView,
   canvas: { width: number; height: number },
-  tallest: number
+  tallest: number,
+  more: { top?: number; inset?: number } = {}
 ): IsoCamera {
   const board = isoBoardSize(view);
   // The box leaves room above the board for the tallest possible tile; only
   // the part this board's own tallest tile reaches needs to fit.
-  const unused = (MAX_TILE_HEIGHT - tallest) * isoMetrics(view.gridSize).stepH;
+  const above = (MAX_TILE_HEIGHT - tallest) * isoMetrics(view.gridSize).stepH;
+  const unused = Math.min(above, more.top ?? above);
+  // A toolbar grown over much of a small view would leave the board no room.
+  const inset = Math.min(more.inset ?? 0, canvas.height * 0.3);
+  const height = canvas.height - inset;
   const usedH = board.h - unused;
   const margin = 32;
   const zoom = Math.max(
     MIN_ZOOM,
-    Math.min(MAX_ZOOM, (canvas.width - margin * 2) / board.w, (canvas.height - margin * 2) / usedH)
+    Math.min(MAX_ZOOM, (canvas.width - margin * 2) / board.w, (height - margin * 2) / usedH)
   );
   return {
     zoom,
     pan: {
       x: (canvas.width - board.w * zoom) / 2,
-      y: (canvas.height - usedH * zoom) / 2 - unused * zoom,
+      y: inset + (height - usedH * zoom) / 2 - unused * zoom,
     },
   };
 }
@@ -441,13 +455,19 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
   const panelBottom = building && !wide ? SCENE_PANEL.height : 0;
   /** The camera the last fit gave: while it stands, nobody has moved the view. */
   const fittedCameraRef = useRef<IsoCamera | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  /** How far up what is on the board reaches, as it is when the view is fitted. */
+  const topRef = useRef<() => number | undefined>(() => undefined);
   const fit = useCallback(() => {
     if (!view || canvasSize.width === 0 || canvasSize.height === 0) return;
     const room = {
       width: canvasSize.width - panelLeft,
       height: canvasSize.height - panelBottom,
     };
-    const { zoom, pan } = fitCamera(view, room, tallest);
+    const { zoom, pan } = fitCamera(view, room, tallest, {
+      top: topRef.current(),
+      inset: toolbarRef.current ? toolbarRef.current.offsetHeight + 8 : 0,
+    });
     fittedCameraRef.current = { zoom, pan: { x: pan.x + panelLeft, y: pan.y } };
     setCamera(fittedCameraRef.current);
   }, [view, canvasSize, tallest, panelLeft, panelBottom]);
@@ -934,9 +954,41 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     [spellZones, known]
   );
   const walls = useMemo(
-    () => (view ? wallPieces(look.walls, view, boardHeights, known) : null),
-    [look.walls, view, boardHeights, known]
+    () => (view ? wallPieces(look.walls, view, boardHeights, known, look.wallLooks) : null),
+    [look.walls, look.wallLooks, view, boardHeights, known]
   );
+
+  topRef.current = () =>
+    view
+      ? topOfBoard(view, boardHeights, {
+          scene: built?.scene ?? null,
+          hidden: built?.hidden,
+          walls: look.walls,
+          figures: visibleTokens.map(({ position, size }) => ({ cell: cellOf(position), size })),
+        })
+      : undefined;
+
+  // ── Round the board ────────────────────────────────────────────────────
+  const backdropRef = useRef<HTMLCanvasElement>(null);
+  const around = surroundings(
+    built?.scene ?? null,
+    known !== null && known.cells.includes(UNKNOWN)
+  );
+  const night = known?.night ? NIGHT_BACKDROP : 0;
+  useEffect(() => {
+    const canvas = backdropRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || !view || canvasSize.width === 0) return;
+    const frame = requestAnimationFrame(() => {
+      // Soft all over, so one pixel for each of the page is enough.
+      if (canvas.width !== canvasSize.width || canvas.height !== canvasSize.height) {
+        canvas.width = canvasSize.width;
+        canvas.height = canvasSize.height;
+      }
+      drawBackdrop(ctx, view, camera, canvasSize, around, night);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [view, camera, canvasSize, around, night]);
 
   const attackerCell = attacker ? cellOf(attacker.position) : null;
   const silenced =
@@ -1272,7 +1324,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         openTokenMenu(pointed, event);
         return;
       }
-      const door = look.doorUnder(iso, view, 12 / camera.zoom);
+      const door = look.doorUnder(iso, view, walls, 12 / camera.zoom);
       if (door?.type === 'door-locked') showToast('This door is locked.', 'info');
       else if (door) look.toggleDoor(door);
       return;
@@ -1494,7 +1546,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     );
 
     setPointedDoorId(
-      body || held || brushMode ? null : (look.doorUnder(iso, view, 12 / camera.zoom)?.id ?? null)
+      body || held || brushMode ? null : (look.doorUnder(iso, view, walls, 12 / camera.zoom)?.id ?? null)
     );
 
     if (held && cell && canEmit()) {
@@ -1619,6 +1671,11 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
       onDrop={(event) => void placeCharacter(event)}
     >
       <canvas
+        ref={backdropRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+      />
+      <canvas
         ref={canvasRef}
         className={`absolute inset-0 h-full w-full touch-none ${held ? 'cursor-grabbing' : pointedDoorId ? 'cursor-pointer' : 'cursor-default'}`}
         data-token-board
@@ -1663,7 +1720,10 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           building ? (combat.active ? 'bottom-28' : 'bottom-4') : ''
         }`}
       >
-        <div className="glass-panel p-2 max-sm:p-1 flex flex-wrap items-center gap-1 max-sm:gap-0 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
+        <div
+          ref={toolbarRef}
+          className="glass-panel p-2 max-sm:p-1 flex flex-wrap items-center gap-1 max-sm:gap-0 bg-parchment/90 backdrop-blur-xs pointer-events-auto"
+        >
           <Button
             variant="ghost"
             size="sm"

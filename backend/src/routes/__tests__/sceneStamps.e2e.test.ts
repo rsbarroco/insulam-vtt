@@ -111,6 +111,9 @@ it('goes into the campaign archive with its maps, and comes back out of it', asy
   await dm.post(url()).send({ name: 'First', stamp }).expect(201);
   await dm.post(url()).send({ name: 'Second', stamp: { ...stamp, props: [] } }).expect(201);
   const made = (await dm.post(`/api/campaigns/${campaignId}/maps`).send({ name: 'Tavern', readyScene: 'tavernInside' }).expect(201)).body.map;
+  // One wall is of something else than the map's.
+  made.wallSegments[0].material = 'brick';
+  await prisma.map.update({ where: { id: made.id }, data: { wallSegments: made.wallSegments } });
 
   const exported = await dm.get(`/api/campaigns/${campaignId}/export`).buffer(true).parse((res, done) => {
     const chunks: Buffer[] = [];
@@ -128,7 +131,8 @@ it('goes into the campaign archive with its maps, and comes back out of it', asy
     include: { maps: true, sceneStamps: { orderBy: { createdAt: 'asc' } } },
   });
   expect(copy.sceneStamps.map(({ name, data }) => [name, data])).toEqual([['First', stamp], ['Second', { ...stamp, props: [] }]]);
-  const place = ({ x1, y1, x2, y2, type }: Record<string, unknown>) => [x1, y1, x2, y2, type];
+  const place = ({ x1, y1, x2, y2, type, material }: Record<string, unknown>) => [x1, y1, x2, y2, type, material];
+  expect(made.scene.wallMaterial).toBe('plaster');
   expect(copy.maps[0].scene).toEqual(made.scene);
   expect((copy.maps[0].wallSegments as Record<string, unknown>[]).map(place)).toEqual(made.wallSegments.map(place));
 });

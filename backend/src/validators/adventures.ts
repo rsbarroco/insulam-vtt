@@ -203,7 +203,7 @@ const FileMapSchema = z
     globalIllumination: z.boolean(),
     explorationEnabled: z.boolean(),
     /** Ground and scenery (utils/mapScene.ts), checked against the map's size. */
-    scene: z.object({ ground: z.array(z.number()), props: z.array(z.unknown()), rules: z.boolean().optional() }).strict().nullable(),
+    scene: z.object({ ground: z.array(z.number()), props: z.array(z.unknown()), rules: z.boolean().optional(), wallMaterial: z.string().optional(), backdrop: z.string().optional() }).strict().nullable(),
     /** Heights and marks, a number for each square from the bottom-left. */
     heights: z.array(z.number()).optional(),
     difficult: z.array(z.number()).optional(),

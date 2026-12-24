@@ -22,6 +22,14 @@ function nearEar(f: Frame, path: Path, inner: Path): void {
 }
 
 export const roundEars: Draw = (f) => {
+  if (!f.front && bare(f))
+    farEar(f, [
+      [33, 0],
+      [38, -5],
+      [42, 2],
+      [40, 11],
+      [34, 15],
+    ]);
   nearEar(
     f,
     [
@@ -44,7 +52,7 @@ export const roundEars: Draw = (f) => {
 };
 
 export const pointedEars: Draw = (f) => {
-  if (f.front)
+  if (f.front || bare(f))
     farEar(f, [
       [33, -4],
       [39, -10],
@@ -76,7 +84,7 @@ export const pointedEars: Draw = (f) => {
 };
 
 export const longEars: Draw = (f) => {
-  if (f.front)
+  if (f.front || bare(f))
     farEar(f, [
       [33, -4],
       [42, -13],
@@ -108,7 +116,7 @@ export const longEars: Draw = (f) => {
 };
 
 export const largeEars: Draw = (f) => {
-  if (f.front)
+  if (f.front || bare(f))
     farEar(f, [
       [34, -4],
       [43, -13],
@@ -138,6 +146,10 @@ export const largeEars: Draw = (f) => {
     ]
   );
 };
+
+/** No hair or hat over the far ear, which then shows from behind as well. */
+const bare = (f: Frame): boolean =>
+  f.part('hair') === 'bald' && ['none', 'circlet', 'headband'].includes(f.part('headwear'));
 
 function farEar(f: Frame, path: Path): void {
   const skin = f.colour('skin');

@@ -6,6 +6,8 @@
  * systems. Any changes here must be mirrored in the frontend type file.
  */
 
+import type { WallMaterial } from '../utils/mapScene';
+
 // ── Wall Segments ─────────────────────────────────────────────────────────────
 
 export type WallType = 'wall' | 'door-closed' | 'door-open' | 'door-locked' | 'window';
@@ -17,6 +19,8 @@ export interface WallSegment {
   x2: number;
   y2: number;
   type: WallType;
+  /** What it is made of in the tactical view; absent, as the map says or its surroundings suggest. */
+  material?: WallMaterial;
 }
 
 // ── Fog of War ────────────────────────────────────────────────────────────────

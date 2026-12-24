@@ -9446,10 +9446,12 @@ paths:
         a piece of an unknown kind, off the board or with an id used twice
         answers 400 and changes nothing. A scene with no ground and no scenery
         is stored as none on a map that has a picture, unless it is sent with
-        `rules: true`.
+        `rules: true`, a `wallMaterial` or a `backdrop`.
 
-        `rules` says whether the scenery counts in the rules; left out, it
-        stays as stored. `walls` and `heights` change the map's walls and tile
+        `rules` says whether the scenery counts in the rules, `wallMaterial`
+        what the map's walls are made of and `backdrop` what lies round the
+        board; each stays as stored when left out, and null clears the last
+        two. `walls` and `heights` change the map's walls and tile
         heights in the same step, and nothing is stored when either is refused.
 
         A piece with `blocks` makes the open squares it covers impassable: they
@@ -9487,6 +9489,14 @@ paths:
                   maxItems: 1000
                   items:
                     $ref: '#/components/schemas/SceneProp'
+                wallMaterial:
+                  type: string
+                  nullable: true
+                  enum: [plaster, stone, brick, planks, rock, palisade, low, null]
+                backdrop:
+                  type: string
+                  nullable: true
+                  enum: [none, meadow, sand, snow, sea, stone, null]
                 rules:
                   type: boolean
                 walls:
@@ -15345,6 +15355,13 @@ components:
             * `door-open` — does not block vision.
             * `door-locked` — blocks vision; only DM can unlock.
             * `window` — does not block vision.
+        material:
+          type: string
+          enum: [plaster, stone, brick, planks, rock, palisade, low]
+          description: >
+            What it is made of in the tactical view; `low` is a low, see-through
+            screen. Absent, the scene's `wallMaterial`, or what the ground beside
+            the wall suggests.
       required: [id, x1, y1, x2, y2, type]
 
     WallInput:
@@ -15362,6 +15379,9 @@ components:
         type:
           type: string
           enum: [wall, door-closed, door-open, door-locked, window]
+        material:
+          type: string
+          enum: [plaster, stone, brick, planks, rock, palisade, low]
       required: [x1, y1, x2, y2, type]
 
     SceneProp:
@@ -15447,6 +15467,14 @@ components:
           description: >
             True when the scenery counts in the rules: cover, sight and
             Difficult Terrain. Absent when it does not.
+        wallMaterial:
+          type: string
+          enum: [plaster, stone, brick, planks, rock, palisade, low]
+          description: What the map's walls are made of in the tactical view, but for those with a `material` of their own.
+        backdrop:
+          type: string
+          enum: [none, meadow, sand, snow, sea, stone]
+          description: What lies round the board in the tactical view. Absent, what the ground at its edge suggests.
       required: [cols, rows, ground, props]
     SavedSceneStamp:
       type: object
@@ -15501,6 +15529,9 @@ components:
               type:
                 type: string
                 enum: [wall, door-closed, door-open, door-locked, window]
+              material:
+                type: string
+                enum: [plaster, stone, brick, planks, rock, palisade, low]
             required: [x1, y1, x2, y2, type]
       required: [cols, rows, ground, props, walls]
     TileHeights:

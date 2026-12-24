@@ -12,10 +12,11 @@
 
 import type { WallSegment, WallType } from '@/types/walls';
 import { wallToMap, wallToSquares, type StampWall, type WallEdit } from '@/utils/sceneStamp';
+import type { WallMaterial } from '@/utils/mapScene';
 import type { Point } from './projection';
 
 /** What the wall tool does on the board. */
-export type WallMode = 'line' | 'room' | 'door' | 'locked' | 'window' | 'erase';
+export type WallMode = 'line' | 'room' | 'door' | 'locked' | 'window' | 'paint' | 'erase';
 
 export type WallChange = WallEdit<WallSegment>;
 
@@ -73,13 +74,15 @@ export function addLines(
   lines: readonly StampWall[],
   walls: readonly WallSegment[],
   board: WallBoard,
-  newId: () => string
+  newId: () => string,
+  /** What they are made of; absent, as the map says. */
+  material?: WallMaterial
 ): WallChange | null {
   const there = walls.map((wall) => inSquares(wall, board));
   const add = lines
     .filter((line) => line.x1 !== line.x2 || line.y1 !== line.y2)
     .filter((line) => !there.some((wall) => samePlace(wall, line)))
-    .map((line) => wallToMap(line, board, newId()));
+    .map((line) => wallToMap({ ...line, ...(material ? { material } : {}) }, board, newId()));
   return add.length > 0 ? { add, remove: [] } : null;
 }
 
@@ -127,17 +130,21 @@ export function putInWall(
   type: WallType,
   walls: readonly WallSegment[],
   board: WallBoard,
-  newId: () => string
+  newId: () => string,
+  /** What it is made of when it stands by itself; in a wall it is of that wall. */
+  material?: WallMaterial
 ): WallChange | null {
   const wall = wallNear(at, walls, board);
   if (!wall) {
-    const edge = { ...nearestEdge(at, board), type };
+    const edge = { ...nearestEdge(at, board), type, ...(material ? { material } : {}) };
     return { add: [wallToMap(edge, board, newId())], remove: [] };
   }
   if (wall.type === type) return null;
   const line = inSquares(wall, board);
   const { t, long } = along(at, line);
-  const whole = (ends: Ends, kind: WallType) => wallToMap({ ...ends, type: kind }, board, newId());
+  const own = line.material ? { material: line.material } : {};
+  const whole = (ends: Ends, kind: WallType) =>
+    wallToMap({ ...ends, ...own, type: kind }, board, newId());
   // Another kind of opening, or a wall no longer than one: all of it changes.
   if (wall.type !== 'wall' || long <= 1.01) return { add: [whole(line, type)], remove: [wall] };
   const [ux, uy] = [(line.x2 - line.x1) / long, (line.y2 - line.y1) / long];
@@ -164,4 +171,15 @@ export function putInWall(
     ],
     remove: [wall],
   };
+}
+
+/** A wall made of something else, or again of what the map says. Null when it is already. */
+export function withMaterial(
+  wall: WallSegment,
+  material: WallMaterial | undefined,
+  newId: () => string
+): WallChange | null {
+  if (wall.material === material) return null;
+  const { material: _was, ...rest } = wall;
+  return { add: [{ ...rest, id: newId(), ...(material ? { material } : {}) }], remove: [wall] };
 }

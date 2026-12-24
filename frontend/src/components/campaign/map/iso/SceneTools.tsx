@@ -36,6 +36,7 @@ import { PROP_ART } from './propArt';
 import { BRUSH_SIZES } from './sceneBrush';
 import { DENSITIES, SCATTERS, type Density, type ScatterTheme } from './sceneScatter';
 import type { WallMode } from './sceneWalls';
+import { BackdropPicker, WallMaterials } from './LookTools';
 import StampTools from './StampTools';
 import type { SceneEditor, SceneTool } from './useSceneEditor';
 
@@ -190,13 +191,14 @@ const WALL_MODES: [WallMode, string, string][] = [
   ['door', 'Door', 'Click a wall to put a door in it, or the edge of a square.'],
   ['locked', 'Locked', 'Click a wall, or a door to lock it.'],
   ['window', 'Window', 'Click a wall. A window can be seen and shot through.'],
+  ['paint', 'Material', 'Click a wall, or drag over several, to make it of what is chosen below.'],
   ['erase', 'Erase', 'Click a wall, a door or a window, or drag over several.'],
 ];
 
 function WallTools({ editor }: { editor: SceneEditor }) {
   return (
     <div className="min-h-0 space-y-2 overflow-y-auto p-0.5">
-      <div className="grid grid-cols-3 gap-1" role="group" aria-label="Walls and doors">
+      <div className="grid grid-cols-4 gap-1" role="group" aria-label="Walls and doors">
         {WALL_MODES.map(([mode, label]) => (
           <Button
             key={mode}
@@ -213,6 +215,7 @@ function WallTools({ editor }: { editor: SceneEditor }) {
       <p className="text-sm text-ink-muted">
         {WALL_MODES.find(([mode]) => mode === editor.wallMode)?.[2]}
       </p>
+      <WallMaterials editor={editor} />
       <p className="text-xs text-ink-muted max-sm:hidden">
         These are the map’s own walls: the top-down view has the same ones.
       </p>
@@ -473,6 +476,7 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
               onClick={() => editor.setTool('fill')}
             />
           </div>
+          <BackdropPicker editor={editor} />
         </div>
       )}
       {onScenery && (

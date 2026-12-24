@@ -82,6 +82,8 @@ describe('terrain', () => {
     // Whether the scenery counts in the rules is told as well: a player's own hints go by it.
     expect(sent).not.toHaveProperty('rules');
     expect(sceneKnown({ ...scene, rules: true }, known(mapWith([1, 1])))!.rules).toBe(true);
+    // So is the look of the whole map, which is the same whatever is hidden.
+    expect(sceneKnown({ ...scene, wallMaterial: 'brick', backdrop: 'sea' }, known(mapWith([1, 1])))).toMatchObject({ wallMaterial: 'brick', backdrop: 'sea' });
   });
 
   it('sends a light by the square it stands on', () => {
@@ -101,6 +103,11 @@ describe('walls', () => {
       { ...long, id: 'w~1', x1: 200, x2: 250 },
     ]);
     expect(wallsKnown([long], known(mapWith([1, 0])), 50)).toEqual([]);
+  });
+
+  it('leaves each length what the wall is made of', () => {
+    const long = { ...wall(0, 50, 300, 50), material: 'brick' as const };
+    expect(wallsKnown([long], known(mapWith([1, 3], [4, 2])), 50).map(({ material }) => material)).toEqual(['brick', 'brick']);
   });
 
   it('keeps a wall drawn the other way running the way it did', () => {

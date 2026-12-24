@@ -106,3 +106,15 @@ it.each<[string, (stamp: Record<string, unknown>) => unknown]>([
 ])('refuses a stamp with %s', (_what, spoil) => {
   expect(checkStamp(spoil({ ...cut() })).ok).toBe(false);
 });
+
+it('keeps what a wall is made of, taking the map\'s own along to another map', () => {
+  const { scene, walls } = built();
+  const brick = { ...walls[0], material: 'brick' as const };
+  const stamp = cutStamp({ ...scene, wallMaterial: 'plaster' }, null, [brick, ...walls.slice(1)], G, area);
+  expect(stamp.walls.map(({ material }) => material)).toEqual(['brick', ...walls.slice(1, -1).map(() => 'plaster')]);
+  expect(turnStamp(stamp).walls.map(({ material }) => material)).toEqual(stamp.walls.map(({ material }) => material));
+  expect(checkStamp(stamp)).toMatchObject({ ok: true, value: { walls: stamp.walls } });
+  expect(checkStamp({ ...stamp, walls: [{ ...stamp.walls[0], material: 'jelly' }] }).ok).toBe(false);
+  const pasted = pasteStamp(blankScene(COLS, ROWS, 'grass'), null, [], G, { x: 0, y: 0 }, stamp, ids());
+  expect(new Set(pasted.walls.add.map(({ material }) => material))).toEqual(new Set(['brick', 'plaster']));
+});
