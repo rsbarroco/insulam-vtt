@@ -91,4 +91,11 @@ describe('Toast timing', () => {
     vi.advanceTimersByTime(2100);
     expect(closed).toHaveBeenCalledTimes(1);
   });
+
+  it('is solid, and below the top bar on a phone', () => {
+    render(<Toast show message="Tobin Reed finishes a Short Rest" onClose={noop} />);
+    const place = screen.getByRole('alert').parentElement;
+    expect(place).toHaveClass('bg-surface-light', 'max-sm:top-24');
+    expect(screen.getByRole('alert')).not.toHaveClass('glass-panel');
+  });
 });

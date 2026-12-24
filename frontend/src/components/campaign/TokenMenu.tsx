@@ -20,6 +20,7 @@ import CharacterRollPicker from '@/components/campaign/CharacterRollPicker';
 import NpcRollPicker from '@/components/campaign/NpcRollPicker';
 import RemoveTokenDialog from '@/components/campaign/RemoveTokenDialog';
 import type { TokenMenuState } from './map/useTokenMenu';
+import { useGameStore } from '@/stores/gameStore';
 
 const ROW = 'w-full px-4 py-2 text-left text-sm transition-colors';
 const TONES = {
@@ -257,6 +258,8 @@ function DmItems({ menu, open }: OpenMenuProps) {
   const { campaign, currentMap } = menu;
   const type = token.type ?? (token.characterId ? TokenType.PLAYER : TokenType.NPC);
   const controls = dmTokenControls(type);
+  // The server refuses a second place in the order.
+  const inOrder = useGameStore((s) => s.combat.combatants.some((c) => c.tokenId === token.id));
   const otherMaps = (campaign?.maps ?? []).filter((m) => m.id !== currentMap?.id);
   const divider = <div className="h-px bg-moss-green/20 my-1 shrink-0" />;
   return (
@@ -277,7 +280,7 @@ function DmItems({ menu, open }: OpenMenuProps) {
         Edit Token
       </TokenMenuItem>
 
-      {currentMap && (
+      {currentMap && !inOrder && (
         <TokenMenuItem tone="accent" onClick={() => menu.addToInitiative(token)}>
           Add to Initiative
         </TokenMenuItem>

@@ -629,7 +629,7 @@ describe('combat.check', () => {
 
   it('refuses a player another creature, a check of nothing and a check of two things', async () => {
     expect((await ask(player, 'combat.check', { tokenId: OGRE, ability: 'str' })).error).toBe('You can only act for your own token');
-    expect((await ask(dm, 'combat.check', { tokenId: OGRE })).error).toBe('A check names one skill, one ability, or the Hide action');
+    expect((await ask(dm, 'combat.check', { tokenId: OGRE })).error).toBe('A check names one skill, one ability, the Hide action, or a creature to give first aid to');
     expect((await ask(dm, 'combat.check', { tokenId: OGRE, skill: 'stealth', ability: 'dex' })).ok).toBe(false);
     expect((await ask(dm, 'combat.check', { tokenId: OGRE, hide: true, dc: 5 })).error).toBe('The Hide action has its own DC');
   });

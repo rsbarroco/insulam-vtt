@@ -88,6 +88,40 @@ describe('AttackMenu extra attacks', () => {
     });
   });
 
+  it('gives a dying creature first aid, before anything else in the list', async () => {
+    const onResolved = vi.fn();
+    const socket = {
+      listCombatActions: vi.fn().mockResolvedValue({ ok: true, actions: [greataxe] }),
+      firstAid: vi.fn().mockResolvedValue({ ok: true, summary: 'Mira is Stable', success: true }),
+    } as unknown as typeof socketService;
+    const menuFor = (dying: boolean) => (
+      <AttackMenu
+        key={String(dying)}
+        socket={socket}
+        attacker={{ id: 'hero', name: 'Hero' }}
+        target={{ id: 'mira', name: 'Mira', dying }}
+        situation={null}
+        style={{}}
+        caughtBy={() => []}
+        onAim={() => {}}
+        onResolved={onResolved}
+        onClose={() => {}}
+      />
+    );
+    const { rerender } = render(menuFor(false));
+    await screen.findByRole('button', { name: 'Attack with Greataxe' });
+    expect(screen.queryByRole('button', { name: /Give first aid/ })).toBeNull();
+    rerender(menuFor(true));
+    const row = await screen.findByRole('button', { name: /Give first aid/ });
+    const attack = screen.getByRole('button', { name: 'Attack with Greataxe' });
+    expect(row.compareDocumentPosition(attack) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(onResolved).toHaveBeenCalledWith({ ok: true, summary: 'Mira is Stable', landed: true })
+    );
+    expect(socket.firstAid).toHaveBeenCalledWith('hero', 'mira');
+  });
+
   it('readies an attack for the trigger written', async () => {
     const { socket } = renderMenu();
     await openAction('Greataxe');

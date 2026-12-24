@@ -5,7 +5,8 @@ import CharacterMakerPanel from '@/integrations/insulam/CharacterMakerPanel';
 // Character library management for players
 // ============================================
 
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
@@ -29,7 +30,7 @@ import type { CharacterData } from '@/types';
 import { firstFigure } from '@/figures/characterFigure';
 import type { Figure } from '@/figures/types';
 
-const LevelUpDialog = lazy(() => import('@/components/character/dnd/LevelUpDialog'));
+const LevelUpDialog = lazyPart(() => import('@/components/character/dnd/LevelUpDialog'));
 
 export default function CharactersPage() {
   const { logout, user } = useAuth();

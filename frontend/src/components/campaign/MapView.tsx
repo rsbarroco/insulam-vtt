@@ -7,7 +7,8 @@
 // viewer picks their own view, starting in the tactical one.
 // ============================================
 
-import { lazy, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { Box, Map as MapIcon } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
@@ -20,8 +21,8 @@ import TurnBar from './TurnBar';
 import SceneBanner from '@/components/campaign/adventure/SceneBanner';
 import ReactionPrompt from '@/components/campaign/ReactionPrompt';
 
-const MapCanvas = lazy(() => import('@/components/campaign/MapCanvas'));
-const TacticalMapCanvas = lazy(() => import('@/components/campaign/TacticalMapCanvas'));
+const MapCanvas = lazyPart(() => import('@/components/campaign/MapCanvas'));
+const TacticalMapCanvas = lazyPart(() => import('@/components/campaign/TacticalMapCanvas'));
 
 interface MapViewProps {
   onEditToken?: (token: Token) => void;

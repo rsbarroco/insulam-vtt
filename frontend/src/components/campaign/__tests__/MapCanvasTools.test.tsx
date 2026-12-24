@@ -726,6 +726,15 @@ describe('the ruler and the AoE template', () => {
     expect(sentOf('token.move.end')).toEqual([]);
   });
 
+  it('take a size typed a digit at a time, 20 and not 50', () => {
+    render(<MapCanvas />);
+    fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));
+    const size = screen.getByLabelText(/Radius|Length/) as HTMLInputElement;
+    for (const value of ['', '2', '20']) fireEvent.change(size, { target: { value } });
+    fireEvent.blur(size);
+    expect(size.value).toBe('20');
+  });
+
   it('stay armed while a wall is half-drawn: Escape drops the wall first', () => {
     render(<MapCanvas />);
     fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));

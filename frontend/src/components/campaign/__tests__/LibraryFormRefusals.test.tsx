@@ -33,6 +33,7 @@ const api = vi.hoisted(() => ({
   updateCreature: vi.fn(),
   duplicateCreature: vi.fn(),
   deleteCreature: vi.fn(),
+  readDndActions: vi.fn(),
   listTokenTemplates: vi.fn(),
   listCampaigns: vi.fn(),
   createTokenTemplate: vi.fn(),
@@ -69,6 +70,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.listCreatures.mockResolvedValue({ creatures: [bat], total: 1 });
   api.getSeedStatus.mockResolvedValue({ srdCount: 0 });
+  api.readDndActions.mockImplementation(async (_campaign: string, lists: Record<string, unknown[]>) =>
+    Object.fromEntries(Object.entries(lists).map(([list, entries]) => [list, entries.map(() => ({ resolved: true, summary: 'read', left: [] }))]))
+  );
   api.listCreatureFavorites.mockResolvedValue({ favoriteIds: [], creatures: [] });
   api.listTokenTemplates.mockResolvedValue({ templates: [goblin], total: 1, limit: 100, offset: 0 });
   api.listCampaigns.mockResolvedValue({ campaigns: [] });
@@ -128,10 +132,35 @@ describe('the Creature Library', () => {
     for (const placeholder of ['fire', 'cold, bludgeoning', 'poison', 'charmed, frightened', 'darkvision 60 ft.', 'Common, Goblin']) {
       expect(maxLength(screen.getByPlaceholderText(placeholder))).toBe(STAT_BLOCK_LIMITS.maxDetailLength);
     }
-    const traits = screen.getByText('Traits', { selector: 'label' }).parentElement!.parentElement!;
+    const traits = screen.getByRole('group', { name: 'Traits' });
     await userEvent.click(within(traits).getByRole('button', { name: /Add/ }));
-    expect(maxLength(within(traits).getByPlaceholderText('Name'))).toBe(STAT_BLOCK_LIMITS.maxEntryNameLength);
-    expect(maxLength(within(traits).getByPlaceholderText('Description'))).toBe(STAT_BLOCK_LIMITS.maxEntryDescriptionLength);
+    expect(maxLength(within(traits).getByPlaceholderText('Ability name'))).toBe(STAT_BLOCK_LIMITS.maxEntryNameLength);
+    expect(maxLength(within(traits).getByPlaceholderText('Description...'))).toBe(STAT_BLOCK_LIMITS.maxEntryDescriptionLength);
+  });
+
+  it('shows what combat reads of an action, and starts one from a template', async () => {
+    await openBat();
+    await userEvent.click(screen.getByRole('button', { name: /Edit/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Advanced Stats' }));
+    expect(within(screen.getByRole('group', { name: 'Traits' })).queryByRole('group', { name: 'Add from a template' })).toBeNull();
+    const list = within(screen.getByRole('group', { name: 'Actions' }));
+    await userEvent.click(within(list.getByRole('group', { name: 'Add from a template' })).getAllByRole('button')[0]);
+    expect(await list.findByText(/The server resolves/)).toBeTruthy();
+    api.updateCreature.mockResolvedValue(bat);
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(api.updateCreature.mock.calls[0][2].statBlock.actions).toHaveLength(1);
+  });
+
+  it('lets a number box be emptied and typed anew', async () => {
+    await openBat();
+    await userEvent.click(screen.getByRole('button', { name: /Edit/ }));
+    for (const [label, typed] of [['HP Max', '25'], ['str score', '18'], ['AC', '9']]) {
+      const box = screen.getByLabelText(label);
+      await userEvent.clear(box);
+      expect(box).toHaveDisplayValue('');
+      await userEvent.type(box, typed);
+      expect(box).toHaveDisplayValue(typed);
+    }
   });
 
   it('stops adding traits at the most a list may hold', async () => {
@@ -141,7 +170,7 @@ describe('the Creature Library', () => {
     });
     await openBat();
     await userEvent.click(screen.getByRole('button', { name: /Edit/ }));
-    const traits = screen.getByText('Traits', { selector: 'label' }).parentElement!.parentElement!;
+    const traits = screen.getByRole('group', { name: 'Traits' });
     expect((within(traits).getByRole('button', { name: /Add/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

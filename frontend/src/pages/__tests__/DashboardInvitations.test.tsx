@@ -57,3 +57,10 @@ it('offers the builder to a player who joined with no character', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Make a character' }));
   expect(screen.getByText('Making one in Handed over, guided')).toBeTruthy();
 });
+
+it('keeps the name of an icon button for a screen reader on a narrow screen', () => {
+  render(<DashboardPage />);
+  const label = screen.getByText('Logout');
+  expect(label.className).toContain('sr-only');
+  expect(label.className).not.toContain('hidden');
+});

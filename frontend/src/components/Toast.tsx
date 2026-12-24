@@ -83,14 +83,15 @@ export default function Toast({
           exit={toastExit}
           transition={{ duration: 0.2 }}
           // Above dialogs and side panels, which render at the end of <body>,
-          // as ToastContainer's notifications are
-          className="fixed top-4 right-4 z-9998 max-w-md"
+          // as ToastContainer's notifications are; like them it is below the two top
+          // bars of a phone, and solid under the tint so a dark map can't hide it
+          className="fixed top-4 right-4 max-sm:top-24 max-sm:left-4 z-9998 max-w-md rounded-lg bg-surface-light shadow-lg"
         >
           <div
             role="alert"
             aria-live="assertive"
             aria-atomic="true"
-            className={`glass-panel border-2 ${getStyles()} shadow-lg rounded-lg p-4 flex items-start gap-3`}
+            className={`border-2 ${getStyles()} rounded-lg p-4 flex items-start gap-3`}
           >
             <div className="shrink-0 mt-0.5">{getIcon()}</div>
             <div className="flex-1 min-w-0">

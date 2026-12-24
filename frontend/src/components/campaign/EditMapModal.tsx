@@ -14,6 +14,7 @@ import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import { withinMapLimits, feetPerSquareWithinLimits } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
+import NumberField from '@/components/ui/NumberField';
 import { extractAssetId } from '@/utils/assetUrl';
 
 interface EditMapModalProps {
@@ -148,14 +149,15 @@ function DimensionField({
   min: number;
   max: number;
 }) {
-  const clamp = (v: number) => Math.max(min, Math.min(max, v));
   return (
     <div>
       <label className="block text-xs text-stone-gray/70 mb-1">{label}</label>
-      <input
-        type="number"
+      <NumberField
         value={value}
-        onChange={(e) => onChange(clamp(parseInt(e.target.value) || min))}
+        // A number on its way to another, out of range, is not a size yet.
+        onChange={(v) => {
+          if (v >= min && v <= max) onChange(v);
+        }}
         min={min}
         max={max}
         className="input-cozy"

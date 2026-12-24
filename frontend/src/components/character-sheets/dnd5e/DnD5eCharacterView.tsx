@@ -438,7 +438,7 @@ export const DnD5eCharacterView: React.FC<DnD5eCharacterViewProps> = ({ characte
               // stays as plain text rather than offering a roll it cannot make.
               const die = hitDieExpression(hd);
               const max = hitDiceMaximum(hd);
-              const spendable = !!onRoll && canSpendHitDie(hd);
+              const spendable = !!onRoll && canSpendHitDie(hd, data.hp);
               const expr = die === null ? '' : spendRoll(die, data.stats?.constitution?.modifier ?? 0);
               const purpose = `Spend a Hit Die${hd.class ? ` (${hd.class})` : ''}`;
               return (

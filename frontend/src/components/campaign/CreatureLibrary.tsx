@@ -7,7 +7,7 @@
  */
 
 import { DISPOSITION_PICKED, tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useEffect, useEffectEvent, useCallback, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useCallback, useRef, type ReactNode } from 'react';
 import {
   X,
   Search,
@@ -37,11 +37,14 @@ import {
   ProficiencyEditor,
   Pf2eProficiencyEditor,
 } from './npc-stat-blocks';
+import ActionListEditor from './npc-stat-blocks/ActionListEditor';
+import { useActionReadings } from './npc-stat-blocks/useActionReadings';
 import { changeAbilitiesOrRating } from './npc-stat-blocks/statBlockProficiency';
 import { PF2E_ATTRIBUTE_LABELS, readAttributeModifiers } from './npc-stat-blocks/pf2eStatBlock';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/dnd5e';
 import { GAME_SYSTEM_SHORT_LABELS } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
+import NumberField from '@/components/ui/NumberField';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import FigureField from '@/components/figures/FigureField';
@@ -906,70 +909,12 @@ function CreatureRow({
   );
 }
 
-// ============================================
-// Name/Description pair list — reusable for traits, actions, etc.
-// ============================================
-
-function NameDescriptionList({
-  label,
-  items,
-  onChange,
-}: {
-  label: string;
-  items: Array<{ name: string; description: string }>;
-  onChange: (items: Array<{ name: string; description: string }>) => void;
-}) {
+/** One list of the advanced fields under its name. */
+function EntryList({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <label className="text-[10px] text-stone-gray font-medium">{label}</label>
-        <button
-          type="button"
-          onClick={() => onChange([...items, { name: '', description: '' }])}
-          disabled={items.length >= STAT_BLOCK_LIMITS.maxListEntries}
-          className="text-[10px] text-brand-ink hover:text-brand-ink/80 flex items-center gap-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <Plus className="w-2.5 h-2.5" /> Add
-        </button>
-      </div>
-      {items.map((item, i) => (
-        <div key={i} className="flex gap-1.5 items-start">
-          <div className="flex-1 space-y-1">
-            <input
-              type="text"
-              value={item.name}
-              onChange={(e) => {
-                const updated = [...items];
-                updated[i] = { ...updated[i], name: e.target.value };
-                onChange(updated);
-              }}
-              placeholder="Name"
-              maxLength={STAT_BLOCK_LIMITS.maxEntryNameLength}
-              className="input-cozy w-full text-[11px]"
-            />
-            <textarea
-              value={item.description}
-              onChange={(e) => {
-                const updated = [...items];
-                updated[i] = { ...updated[i], description: e.target.value };
-                onChange(updated);
-              }}
-              placeholder="Description"
-              maxLength={STAT_BLOCK_LIMITS.maxEntryDescriptionLength}
-              rows={2}
-              className="input-cozy w-full text-[11px] resize-y"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => onChange(items.filter((_, idx) => idx !== i))}
-            className="p-1 text-danger-ink hover:text-danger-ink shrink-0 mt-0.5"
-            title="Remove"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
-        </div>
-      ))}
+    <div role="group" aria-label={label} className="space-y-1.5">
+      <h4 className="text-[10px] text-stone-gray font-medium">{label}</h4>
+      {children}
     </div>
   );
 }
@@ -1056,7 +1001,14 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
     challengeRating: cr || undefined,
     level,
     ...proficiencyFields,
+    actions,
+    bonusActions,
+    reactions,
+    legendaryActions,
   };
+  // Combat goes by the D&D rules in a campaign set to D&D 5e or to no system.
+  const readsActions = gameSystem === null || gameSystem === GameSystem.DND_5E;
+  const readings = useActionReadings(readsActions && showAdvanced ? campaignId : null, workingStatBlock);
 
   // Ability scores and CR feed every derived save and skill, so a change
   // moves them, as in the token editor: the form used to show the new totals
@@ -1218,10 +1170,10 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
       <div className="grid grid-cols-4 gap-2">
         <div>
           <label className="text-[10px] text-stone-gray block mb-0.5">AC</label>
-          <input
-            type="number"
+          <NumberField
+            aria-label="AC"
             value={ac}
-            onChange={(e) => setAc(parseInt(e.target.value, 10) || 0)}
+            onChange={setAc}
             className="input-cozy w-full text-xs"
           />
         </div>
@@ -1265,10 +1217,10 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
         )}
         <div>
           <label className="text-[10px] text-stone-gray block mb-0.5">HP Max</label>
-          <input
-            type="number"
+          <NumberField
+            aria-label="HP Max"
             value={hpMax}
-            onChange={(e) => setHpMax(Math.max(1, parseInt(e.target.value, 10) || 1))}
+            onChange={setHpMax}
             min={1}
             className="input-cozy w-full text-xs"
           />
@@ -1293,13 +1245,9 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
             {ABILITY_KEYS.map((ability) => (
               <div key={ability} className="text-center">
                 <label className="text-[8px] font-bold text-brand-ink block">{PF2E_ATTRIBUTE_LABELS[ability]}</label>
-                <input
-                  type="number"
+                <NumberField
                   value={attributeModifiers[ability]}
-                  onChange={(e) => {
-                    const parsed = parseInt(e.target.value, 10);
-                    setAttributeModifiers((prev) => ({ ...prev, [ability]: Number.isFinite(parsed) ? parsed : 0 }));
-                  }}
+                  onChange={(value) => setAttributeModifiers((prev) => ({ ...prev, [ability]: value }))}
                   className="input-cozy w-full text-xs text-center"
                 />
               </div>
@@ -1313,10 +1261,11 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
             {ABILITY_KEYS.map((ability) => (
               <div key={ability} className="text-center">
                 <label className="text-[8px] font-bold text-brand-ink block">{ability.toUpperCase()}</label>
-                <input
-                  type="number"
+                <NumberField
+                  aria-label={`${ability} score`}
                   value={workingStatBlock.abilities[ability]}
-                  onChange={(e) => changeScore(ability, parseInt(e.target.value, 10) || 10)}
+                  fallback={10}
+                  onChange={(value) => changeScore(ability, value)}
                   className="input-cozy w-full text-xs text-center"
                 />
               </div>
@@ -1423,12 +1372,22 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
               </div>
             </div>
 
-            {/* Name/description lists — traits, actions, etc. */}
-            <NameDescriptionList label="Traits" items={traits} onChange={setTraits} />
-            <NameDescriptionList label="Actions" items={actions} onChange={setActions} />
-            <NameDescriptionList label="Bonus Actions" items={bonusActions} onChange={setBonusActions} />
-            <NameDescriptionList label="Reactions" items={reactions} onChange={setReactions} />
-            <NameDescriptionList label="Legendary Actions" items={legendaryActions} onChange={setLegendaryActions} />
+            {/* Name/description lists, with what combat reads of each entry, as in a token's stat block editor */}
+            <EntryList label="Traits"><ActionListEditor items={traits} onChange={setTraits} /></EntryList>
+            {([
+              ['actions', 'Actions', actions, setActions],
+              ['bonusActions', 'Bonus Actions', bonusActions, setBonusActions],
+              ['reactions', 'Reactions', reactions, setReactions],
+              ['legendaryActions', 'Legendary Actions', legendaryActions, setLegendaryActions],
+            ] as const).map(([list, label, items, setItems]) => (
+              <EntryList key={list} label={label}>
+                <ActionListEditor
+                  items={items}
+                  onChange={setItems}
+                  readings={readsActions ? (index) => readings(list, index) : undefined}
+                />
+              </EntryList>
+            ))}
           </div>
         )}
       </div>

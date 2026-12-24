@@ -286,8 +286,8 @@ export function unavailable(action: CombatActionSummary, moment: Moment): Unavai
   return against(`Action already used: ${turn.action}`);
 }
 
-/** How far the Help action reaches against an enemy: within 5 feet of the helper. */
-const HELP_FEET = 5;
+/** How far the Help action reaches, against an enemy or to give first aid: within 5 feet of the helper. */
+export const HELP_FEET = 5;
 
 /** Why the Help action cannot be taken against the target now, as the list says it; nothing when it can. */
 export function helpUnavailable(moment: Moment): { spent?: string; refused?: true } {

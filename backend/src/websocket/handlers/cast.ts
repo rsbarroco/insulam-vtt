@@ -24,6 +24,7 @@ import { withinCeiling, type Token } from '../shared';
 import { bestEffort, emitCharacterUpdated } from '../utils';
 import { getState, setState, someoneActing } from '../initiativeState';
 import { commitUndo, prepareUndo } from '../combatUndo';
+import { stabilize } from './firstAid';
 import { castPlay } from '../combatPlay';
 import { beginRunning, changeTokens, endRunning, runningOf, summonedBy, withMetadata, type RunningSpell } from '../runningSpells';
 import type { CombatAction } from '../../rules/dnd/actions';
@@ -244,17 +245,7 @@ async function castRevive(cast: Casting): Promise<Outcome> {
 
 async function castStabilize(cast: Casting): Promise<Outcome> {
   const [token] = cast.targets;
-  const characterId = token.characterId;
-  if (!characterId) return { lines: [`${token.name} is Stable`] };
-  const updated = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
-    const fresh = await tx.character.findUnique({ where: { id: characterId } });
-    if (!fresh) return null;
-    return tx.character.update({ where: { id: characterId }, data: { data: toJson({ ...((fresh.data ?? {}) as object), deathSaves: { successes: 3, failures: 0 } }) } });
-  });
-  if (updated) {
-    await bestEffort('sheet after a creature was stabilized', () => emitCharacterUpdated(cast.campaignId, updated, { characterId, userId: updated.userId, tokensChanged: false }));
-  }
+  if (token.characterId) await stabilize(cast.io, cast.campaignId, token.characterId);
   return { lines: [`${token.name} is Stable`] };
 }
 

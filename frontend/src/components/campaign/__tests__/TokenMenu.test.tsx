@@ -17,6 +17,7 @@ const h = vi.hoisted(() => {
     updateToken: vi.fn(),
     duplicateToken: vi.fn(),
     toast: vi.fn(),
+    firstAid: vi.fn().mockResolvedValue({ ok: true, summary: 'Stable', success: true }),
     map: null as unknown,
   };
 });
@@ -52,6 +53,7 @@ vi.mock('@/contexts/WebSocketContext', () => {
   const client = new Proxy(
     {
       getSocket: () => h.raw,
+      firstAid: h.firstAid,
       listCombatActions: () => Promise.resolve({ ok: true, actions: [] }),
     } as Record<string, unknown>,
     {
@@ -204,6 +206,21 @@ describe('in the top-down view', () => {
 });
 
 describe('in the tactical view', () => {
+  it('leaves out Add to Initiative for a creature already in the order', () => {
+    render(<TacticalMapCanvas onEditToken={() => {}} />);
+    show(goblin());
+    const { combat } = useGameStore.getState();
+    act(() =>
+      useGameStore.setState({
+        combat: { ...combat, combatants: [{ tokenId: goblin().id } as (typeof combat.combatants)[number]] },
+      })
+    );
+    open('Goblin');
+    expect(menu('Goblin').getByRole('button', { name: 'Edit Token' })).toBeInTheDocument();
+    expect(menu('Goblin').queryByRole('button', { name: 'Add to Initiative' })).toBeNull();
+    act(() => useGameStore.setState({ combat }));
+  });
+
   it('offers the DM the same entries, with the board’s own in place of turning by steps', () => {
     const onEditToken = vi.fn();
     render(<TacticalMapCanvas onEditToken={onEditToken} />);
@@ -295,6 +312,25 @@ describe('in the tactical view', () => {
     expect(screen.getByRole('dialog', { name: 'Aldra attacks Goblin' })).toBeInTheDocument();
     // Aldra was not picked up for it.
     expect(h.sent).toEqual([]);
+  });
+
+  it('offers first aid from a dying character’s menu, to one beside it', () => {
+    const ally = (x: number) => token('ally', 'Brina', x, { type: 'player', controlledBy: 'me' } as Partial<Token>);
+    const fallen = (down: 'dying' | 'stable', x: number) => {
+      show(aldra(), ally(x));
+      act(() => useGameStore.getState().setCharacterHp('aldra', { current: 0, max: 30, temp: 0, down }));
+      open('Aldra');
+      return menu('Aldra').queryByRole('button', { name: 'Give first aid with Brina' });
+    };
+    h.role = 'PLAYER';
+    render(<TacticalMapCanvas />);
+    expect(fallen('stable', 5)).toBeNull();
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: 'Escape' }));
+    expect(fallen('dying', 7)).toBeNull();
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: 'Escape' }));
+    fireEvent.click(fallen('dying', 5)!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(h.firstAid).toHaveBeenCalledWith('ally', 'hero');
   });
 
   it('attacks the creature a carried token is clicked on, and can still move there as the DM', () => {

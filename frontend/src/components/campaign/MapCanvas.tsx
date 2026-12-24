@@ -101,6 +101,7 @@ import DmToolPanelContainer from '@/components/campaign/DmToolPanelContainer';
 import { useWallHistory } from '@/hooks/useWallHistory';
 import Toast, { useToast } from '@/components/Toast';
 import Button from '@/components/ui/Button';
+import NumberField from '@/components/ui/NumberField';
 import '@/styles/spirit-effects.css';
 import { mapImageState } from './map/mapImageState';
 import { useMapPicture } from './map/iso/sceneFromAbove';
@@ -2740,16 +2741,16 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
 
           {/* Size input */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-stone-gray">
+            <label htmlFor="aoe-size" className="text-xs font-medium text-stone-gray">
               {aoeConfig.shape === 'sphere' ? 'Radius' : 'Length'} (ft)
             </label>
-            <input
-              type="number"
+            <NumberField
+              id="aoe-size"
               min={5}
               max={500}
               step={5}
               value={aoeConfig.sizeFt}
-              onChange={(e) => setAoEConfig((prev) => ({ ...prev, sizeFt: Math.max(5, parseInt(e.target.value) || 5) }))}
+              onChange={(sizeFt) => { if (sizeFt >= 5 && sizeFt <= 500) setAoEConfig((prev) => ({ ...prev, sizeFt })); }}
               className="w-full input-cozy text-sm py-1"
             />
           </div>
@@ -2757,14 +2758,14 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
           {/* Width input (line only) */}
           {aoeConfig.shape === 'line' && (
             <div className="space-y-1">
-              <label className="text-xs font-medium text-stone-gray">Width (ft)</label>
-              <input
-                type="number"
+              <label htmlFor="aoe-width" className="text-xs font-medium text-stone-gray">Width (ft)</label>
+              <NumberField
+                id="aoe-width"
                 min={5}
                 max={100}
                 step={5}
                 value={aoeConfig.widthFt ?? 5}
-                onChange={(e) => setAoEConfig((prev) => ({ ...prev, widthFt: Math.max(5, parseInt(e.target.value) || 5) }))}
+                onChange={(widthFt) => { if (widthFt >= 5 && widthFt <= 100) setAoEConfig((prev) => ({ ...prev, widthFt })); }}
                 className="w-full input-cozy text-sm py-1"
               />
             </div>

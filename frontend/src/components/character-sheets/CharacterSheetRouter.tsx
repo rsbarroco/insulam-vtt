@@ -4,7 +4,8 @@
  * Uses lazy loading for code splitting and performance
  */
 
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { GameSystem } from '../../types';
 import { CharacterSheetProps } from './types';
 import { FlexibleCharacterSheet } from './FlexibleCharacterSheet';
@@ -12,10 +13,10 @@ import { CharacterSheetLoadingSpinner } from './LoadingSpinner';
 import { CharacterSheetErrorBoundary } from './ErrorBoundary';
 
 // Lazy-loaded game system character sheets
-const DnD5eSheet = lazy(() => import('./dnd5e/DnD5eCharacterSheet'));
-const Pathfinder2eSheet = lazy(() => import('./pathfinder2e/Pathfinder2eCharacterSheet'));
-const Shadowrun6eSheet = lazy(() => import('./shadowrun6e/Shadowrun6eCharacterSheet'));
-const CallOfCthulhu7eSheet = lazy(() => import('./call-of-cthulhu-7e/CallOfCthulhu7eCharacterSheet'));
+const DnD5eSheet = lazyPart(() => import('./dnd5e/DnD5eCharacterSheet'));
+const Pathfinder2eSheet = lazyPart(() => import('./pathfinder2e/Pathfinder2eCharacterSheet'));
+const Shadowrun6eSheet = lazyPart(() => import('./shadowrun6e/Shadowrun6eCharacterSheet'));
+const CallOfCthulhu7eSheet = lazyPart(() => import('./call-of-cthulhu-7e/CallOfCthulhu7eCharacterSheet'));
 
 export type CharacterSheetRouterProps = CharacterSheetProps;
 

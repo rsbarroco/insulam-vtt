@@ -34,12 +34,14 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
       animate={{ opacity: 1, x: 0, scale: 1 }}
       exit={cardExit}
       transition={{ duration: 0.2 }}
+      // Solid under the tint: over a dark scene the message could not be read.
+      className="rounded-lg bg-surface-light shadow-lg"
     >
       <div
         role="alert"
         aria-live="assertive"
         aria-atomic="true"
-        className={`glass-panel border-2 ${styles} shadow-lg rounded-lg p-4 flex items-start gap-3 min-w-[280px] max-w-sm max-sm:max-w-none`}
+        className={`border-2 ${styles} rounded-lg p-4 flex items-start gap-3 min-w-[280px] max-w-sm max-sm:max-w-none`}
       >
         <div className="shrink-0 mt-0.5" aria-hidden="true">
           {icon}
@@ -98,8 +100,8 @@ export default function ToastContainer() {
   return (
     <div
       aria-label="Notifications"
-      // On a phone below the page's top bar, whose buttons a long message covered.
-      className="fixed top-4 right-4 max-sm:top-16 max-sm:left-4 z-9998 flex flex-col gap-2 pointer-events-none"
+      // On a phone below the top bar and the "Back to the map" bar of a side panel, whose buttons a message covered.
+      className="fixed top-4 right-4 max-sm:top-24 max-sm:left-4 z-9998 flex flex-col gap-2 pointer-events-none"
     >
       <AnimatePresence mode="sync">
         {toasts.map((toast) => (

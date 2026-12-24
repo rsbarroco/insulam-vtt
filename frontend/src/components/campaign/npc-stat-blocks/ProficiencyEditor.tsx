@@ -25,6 +25,7 @@ import {
   type ProficiencyKind,
   type ProficiencyRow,
 } from './statBlockProficiency';
+import NumberField from '@/components/ui/NumberField';
 
 interface ProficiencyEditorProps {
   statBlock: NpcStatBlock;
@@ -55,16 +56,13 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
 
       {isCustom ? (
         <>
-          <input
-            type="number"
+          <NumberField
             aria-label={`${row.label} bonus`}
             value={row.bonus}
             min={MIN_BONUS_OVERRIDE}
             max={MAX_BONUS_OVERRIDE}
-            onChange={(e) => {
-              const parsed = parseInt(e.target.value, 10);
-              onSetOverride(kind, row.key, Number.isFinite(parsed) ? parsed : 0);
-            }}
+            fallback={0}
+            onChange={(bonus) => onSetOverride(kind, row.key, bonus)}
             title={
               row.implausible
                 ? `Far outside what this creature's ability scores and CR support — derived would be ${formatModifier(row.derived)}`
@@ -189,18 +187,12 @@ export default function ProficiencyEditor({ statBlock, onChange }: ProficiencyEd
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] text-ink-muted">Proficiency Bonus</span>
           <div className="flex items-center gap-1.5">
-            <input
-              type="number"
+            <NumberField
               aria-label="Proficiency bonus"
               value={proficiencyBonus}
               min={0}
               max={9}
-              onChange={(e) => {
-                const parsed = parseInt(e.target.value, 10);
-                onChange(
-                  setProficiencyBonusOverride(statBlock, Number.isFinite(parsed) ? parsed : 0)
-                );
-              }}
+              onChange={(bonus) => onChange(setProficiencyBonusOverride(statBlock, bonus))}
               className="input-cozy input-cozy-number w-12 text-center text-[11px]"
             />
             {isOverridden && (

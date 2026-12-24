@@ -58,7 +58,8 @@ interface AttackMenuProps {
     /** It stands in a Silence. */
     silenced?: boolean;
   };
-  target: { id: string; name: string };
+  /** `dying`: at 0 Hit Points and making death saves, so it can be given first aid. */
+  target: { id: string; name: string; dying?: boolean };
   /** Distance and cover as the board shows them, for the heading. */
   situation: string | null;
   /** How far the target is, in feet, to say what cannot reach it. */
@@ -505,6 +506,24 @@ export default function AttackMenu({
   const others: OtherAction[] = point
     ? []
     : [
+        ...(target.dying
+          ? [
+              {
+                name: 'Give first aid',
+                detail: 'Wisdom (Medicine) check, DC 10: Stable on a success · within 5 ft',
+                marks: ['Action'],
+                title: `The Help action: a DC 10 Wisdom (Medicine) check to stabilize ${target.name}, who then makes no more death saves.`,
+                first: true,
+                ...helpUnavailable(moment),
+                run: () =>
+                  void ask(
+                    null,
+                    () => socket.firstAid(attacker.id, target.id),
+                    (answer) => answer.success === true
+                  ),
+              },
+            ]
+          : []),
         ...(huntersMark
           ? [
               {

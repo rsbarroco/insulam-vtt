@@ -46,6 +46,7 @@ import { TokenLayer, TokenType } from '@/types';
 import { controlsToken } from '@/utils/tokenOwnership';
 import { tokenDisplayName } from '@/utils/tokenDisplayName';
 import Button from '@/components/ui/Button';
+import { HELP_FEET } from './attack/menuModel';
 import AttackMenu from './AttackMenu';
 import TokenMenu from './TokenMenu';
 import TacticalTokenControls from './TacticalTokenControls';
@@ -63,6 +64,7 @@ import { cachedTokenImage, placeholderColor, DOWNED_TOKEN_ALPHA } from './map/la
 import {
   blockingTokensAt,
   isTokenDead,
+  isTokenDying,
   isTokenDowned,
   pickMovableTokenAt,
   pickTokenAt,
@@ -122,6 +124,7 @@ import { useMotionLevel } from '@/utils/motionSetting';
 import { useViewCentre } from '@/utils/viewCentre';
 import { useSceneMotion } from './map/iso/useSceneMotion';
 import { MotionControl } from './map/MotionControl';
+import NumberField from '@/components/ui/NumberField';
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
@@ -1281,6 +1284,25 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     return acting.length > 0 || isDM ? acting : able.slice(0, MOST_ATTACKERS);
   };
 
+  /** Those of them who may give a dying creature first aid: beside it, with the action for it left. */
+  const helpersOf = (target: Token): Token[] => {
+    if (!isTokenDying(target, characterHpCache) || !currentMap) return [];
+    const { active, turn } = useGameStore.getState().combat;
+    if (active && !isDM && turn?.action) return [];
+    const standing = ({ position, size }: Token) => ({
+      cell: { x: Math.floor(position.x), y: Math.floor(position.y) },
+      size,
+    });
+    const board = {
+      heights: walkHeights,
+      feetPerSquare: currentMap.feetPerSquare,
+      diagonalRule: currentMap.diagonalRule,
+    };
+    return attackersOf(target).filter(
+      (helper) => distanceFeet(standing(helper), standing(target), board) <= HELP_FEET
+    );
+  };
+
   /** Open a token's menu, or the attack menu when that is all there is in it. */
   const openTokenMenu = (token: Token, at: { clientX: number; clientY: number }) => {
     const attackers = attackersOf(token);
@@ -1945,15 +1967,12 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
             ))}
             <label className="flex items-center gap-1 text-sm text-ink">
               <span className="sr-only">Height the level brush sets</span>
-              <input
-                type="number"
+              <NumberField
                 min={0}
                 max={MAX_TILE_HEIGHT}
                 value={brush.level}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
-                  if (Number.isFinite(value))
-                    brush.setLevel(Math.max(0, Math.min(MAX_TILE_HEIGHT, Math.round(value))));
+                onChange={(value) => {
+                  if (value >= 0 && value <= MAX_TILE_HEIGHT) brush.setLevel(value);
                 }}
                 className="input-cozy w-16 text-sm py-1"
                 title="Height the level brush sets"
@@ -2057,6 +2076,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
               menu={tokenMenu}
               view={view}
               attackers={attackersOf(tokenMenu.open.token)}
+              helpers={helpersOf(tokenMenu.open.token)}
               onAttackWith={(attacker) =>
                 attack(attacker.id, tokenMenu.open!.token, {
                   clientX: tokenMenu.open!.x,
@@ -2080,7 +2100,11 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           }}
           target={
             attackTarget
-              ? { id: attackTarget.id, name: tokenDisplayName(attackTarget) }
+              ? {
+                  id: attackTarget.id,
+                  name: tokenDisplayName(attackTarget),
+                  dying: isTokenDying(attackTarget, characterHpCache),
+                }
               : { id: '', name: `the square (${aimedSquare!.x}, ${aimedSquare!.y})` }
           }
           point={aimedSquare ?? undefined}
