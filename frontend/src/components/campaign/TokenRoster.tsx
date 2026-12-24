@@ -136,7 +136,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
   const hp = hpLabel(token);
 
   return (
-    <div className="flex items-center gap-2 px-2 py-1.5 rounded-cozy hover:bg-moss-green/5 group">
+    <div className="flex flex-wrap items-center gap-x-2 px-2 py-1.5 rounded-cozy hover:bg-moss-green/5 group">
       {/* Token image */}
       {token.imageUrl ? (
         <img
@@ -151,8 +151,8 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
       )}
 
       {/* Name + HP */}
-      <div className="flex-1 min-w-0">
-        <p title={token.name} className={`text-xs font-medium truncate ${!token.visible ? 'text-stone-gray/50' : 'text-charcoal'}`}>
+      <div className="min-w-[calc(100%-2.5rem)] flex-1">
+        <p title={token.name} className={`text-sm font-medium leading-tight break-words ${!token.visible ? 'text-stone-gray/50' : 'text-charcoal'}`}>
           {token.name}
           {!token.visible && <span className="ml-1 text-[10px] text-stone-gray/40">(hidden)</span>}
           {token.obscured && <span className="ml-1 text-[10px] text-stone-gray/40">(obscured)</span>}
@@ -165,7 +165,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
       {/* Actions — shown on hover, while one has keyboard focus, and always on a
           screen with no hover (touch), where they would otherwise be tappable
           before they could be seen. */}
-      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity shrink-0">
+      <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity shrink-0">
         {/* Edit — every token type */}
         {onEditToken && (
           <button

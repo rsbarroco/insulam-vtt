@@ -285,16 +285,16 @@ export function shownScene(scene: MapScene, known: Uint8Array): MapScene {
 }
 
 /** A spell's area as a viewer may know of it: only the squares they see now. Areas out of sight go. */
-export function zonesInSight<
-  T extends { cells: readonly Cell[]; hot?: readonly Cell[]; label: Cell | null },
->(zones: readonly T[], sight: SceneSight | null): readonly T[] {
+export function zonesInSight<T extends { cells: readonly Cell[]; hot?: readonly Cell[] }>(
+  zones: readonly T[],
+  sight: SceneSight | null
+): readonly T[] {
   if (!sight) return zones;
   const inSight = (cell: Cell) => cellSight(sight, cell) === SEEN;
   return zones
     .map((zone) => ({
       ...zone,
       cells: zone.cells.filter(inSight),
-      label: zone.label && inSight(zone.label) ? zone.label : (zone.cells.find(inSight) ?? null),
       ...(zone.hot ? { hot: zone.hot.filter(inSight) } : {}),
     }))
     .filter((zone) => zone.cells.length > 0);

@@ -953,6 +953,8 @@ export interface RosterMember {
     gameSystem: GameSystem | null;
     userId: string;
     hp: CharacterHpInfo | null;
+    /** The features its sheet has that are used as it rests: Arcane Recovery, Magical Cunning… */
+    restFeatures?: string[];
   }[];
 }
 
@@ -1761,7 +1763,7 @@ export interface CombatActionSummary {
     damage: string;
   } | null;
   /** For a spell: its level (0 for a cantrip) and the slot levels the caster can cast it with now. */
-  spell: { level: number; slotLevels: number[]; noSlot?: true } | null;
+  spell: { level: number; slotLevels: number[]; noSlot?: true; /** It has a Verbal component. */ verbal?: true; concentration?: true } | null;
   /** The saving throw the server can roll for its targets, or null. */
   save: {
     ability: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';

@@ -13,6 +13,14 @@ const greataxe = {
   extras: ['cleave' as const],
 };
 
+/** Open an action's options from the list. */
+const openAction = async (name: string) => fireEvent.click(await screen.findByText(name));
+/** Choose the slot in a spell's options and cast it. */
+const castWith = (name: string, level: number) => {
+  fireEvent.click(screen.getByRole('radio', { name: `Level ${level} slot` }));
+  fireEvent.click(screen.getByRole('button', { name: `Cast ${name} with a level ${level} slot` }));
+};
+
 function renderMenu(
   listed: Record<string, unknown> = {},
   caughtBy: () => Array<{ id: string; name: string }> = () => []
@@ -44,7 +52,8 @@ function renderMenu(
 describe('AttackMenu extra attacks', () => {
   it('offers Cleave under a weapon that has it, and sends it as the extra attack', async () => {
     const { socket, onResolved } = renderMenu();
-    fireEvent.click(await screen.findByRole('button', { name: 'Greataxe: Cleave' }));
+    await openAction('Greataxe');
+    fireEvent.click(screen.getByRole('button', { name: 'Greataxe: Cleave' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -58,7 +67,7 @@ describe('AttackMenu extra attacks', () => {
 
   it('makes the plain attack without one', async () => {
     const { socket } = renderMenu();
-    fireEvent.click(await screen.findByText('Greataxe'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Attack with Greataxe' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -70,7 +79,7 @@ describe('AttackMenu extra attacks', () => {
 
   it('takes the Help action against the creature', async () => {
     const { socket, onResolved } = renderMenu();
-    fireEvent.click(await screen.findByRole('button', { name: 'Help against it' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Help against it/ }));
     await waitFor(() => expect(socket.help).toHaveBeenCalledWith('hero', 'ogre'));
     expect(onResolved).toHaveBeenCalledWith({
       ok: true,
@@ -81,7 +90,9 @@ describe('AttackMenu extra attacks', () => {
 
   it('readies an attack for the trigger written', async () => {
     const { socket } = renderMenu();
-    fireEvent.change(await screen.findByPlaceholderText('when it comes into reach'), {
+    await openAction('Greataxe');
+    fireEvent.click(screen.getByRole('button', { name: 'Ready…' }));
+    fireEvent.change(screen.getByPlaceholderText('when it comes into reach'), {
       target: { value: 'when it opens the door' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Ready Greataxe' }));
@@ -124,7 +135,7 @@ describe('AttackMenu extra attacks', () => {
         onClose={() => {}}
       />
     );
-    expect(await screen.findByText(/not recharged/)).toBeInTheDocument();
+    expect(await screen.findByText('Not recharged')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Fire Breath/ })).toBeDisabled();
   });
 
@@ -184,7 +195,7 @@ describe('AttackMenu extra attacks', () => {
         onClose={() => {}}
       />
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Make them all' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Attack with Multiattack' }));
     await waitFor(() =>
       expect(onResolved).toHaveBeenCalledWith({
         ok: true,
@@ -240,7 +251,7 @@ describe('AttackMenu extra attacks', () => {
       />
     );
     expect(await screen.findByText(/Legendary, 2\/3 left/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Make them all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Attack with Lash' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'aboleth',
@@ -268,7 +279,7 @@ describe('AttackMenu extra attacks', () => {
     socket.resolveSave.mockResolvedValue({ ok: true, summary: 'Fireball', targets: [] });
     expect(await screen.findByText(/1\/2 a day left/)).toBeInTheDocument();
     expect(screen.queryByText('No spell slot left')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Fireball/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cast Fireball' }));
     await waitFor(() => expect(socket.resolveSave).toHaveBeenCalled());
     expect(socket.resolveSave.mock.calls[0][0]).not.toHaveProperty('slotLevel');
   });
@@ -314,7 +325,8 @@ describe('AttackMenu extra attacks', () => {
       />
     );
     expect(await screen.findByText(/heals 2d8\+3 · touch/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cast Cure Wounds with a level 2 slot' }));
+    await openAction('Cure Wounds');
+    castWith('Cure Wounds', 2);
     await waitFor(() =>
       expect(socket.heal).toHaveBeenCalledWith({
         casterId: 'cleric',
@@ -370,9 +382,13 @@ describe('AttackMenu extra attacks', () => {
       />
     );
     expect(await screen.findByText(/on up to 3 creatures, 1 more a slot level above · range 30 ft/)).toBeInTheDocument();
+    await openAction('Bless');
+    // As many as the slot chosen allows.
+    expect(screen.getByText(/Also, up to 2 more/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Level 2 slot' }));
     expect(screen.getByText(/Also, up to 3 more/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Bless: also Cleric' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cast Bless with a level 1 slot' }));
+    castWith('Bless', 1);
     await waitFor(() =>
       expect(socket.heal).toHaveBeenCalledWith({
         casterId: 'cleric',
@@ -430,9 +446,8 @@ describe('AttackMenu extra attacks', () => {
         onClose={() => {}}
       />
     );
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Cast Fireball with a level 3 slot' })
-    );
+    await openAction('Fireball');
+    castWith('Fireball', 3);
     await waitFor(() =>
       expect(socket.resolveSave).toHaveBeenCalledWith({
         sourceId: 'mage',
@@ -443,7 +458,7 @@ describe('AttackMenu extra attacks', () => {
       })
     );
     expect(screen.queryByText('Fire Bolt')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Help against it' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Help against it/ })).toBeNull();
   });
 });
 
@@ -477,9 +492,10 @@ describe('AttackMenu Cunning Strike', () => {
 
   it('sends two effects with Improved Cunning Strike', async () => {
     const socket = renderRogue(2);
-    fireEvent.change(await screen.findByLabelText('Cunning Strike'), { target: { value: 'obscure' } });
+    await openAction('Greataxe');
+    fireEvent.change(screen.getByLabelText('Cunning Strike'), { target: { value: 'obscure' } });
     fireEvent.change(screen.getByLabelText('Second effect'), { target: { value: 'trip' } });
-    fireEvent.click(screen.getByText('Greataxe'));
+    fireEvent.click(screen.getByRole('button', { name: 'Attack with Greataxe' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -492,9 +508,10 @@ describe('AttackMenu Cunning Strike', () => {
 
   it('offers one effect without it', async () => {
     const socket = renderRogue(1);
-    fireEvent.change(await screen.findByLabelText('Cunning Strike'), { target: { value: 'daze' } });
+    await openAction('Greataxe');
+    fireEvent.change(screen.getByLabelText('Cunning Strike'), { target: { value: 'daze' } });
     expect(screen.queryByLabelText('Second effect')).toBeNull();
-    fireEvent.click(screen.getByText('Greataxe'));
+    fireEvent.click(screen.getByRole('button', { name: 'Attack with Greataxe' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -509,9 +526,10 @@ describe('AttackMenu Cunning Strike', () => {
 describe('AttackMenu for a Paladin', () => {
   it('imbues the weapon with Sacred Weapon and asks for Radiant damage', async () => {
     const { socket } = renderMenu({ sacredWeapon: { imbued: null } });
-    fireEvent.click(await screen.findByLabelText('Sacred Weapon'));
+    await openAction('Greataxe');
+    fireEvent.click(screen.getByLabelText('Sacred Weapon'));
     fireEvent.click(screen.getByLabelText('Radiant damage'));
-    fireEvent.click(screen.getByText('Greataxe'));
+    fireEvent.click(screen.getByRole('button', { name: 'Attack with Greataxe' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -525,8 +543,9 @@ describe('AttackMenu for a Paladin', () => {
 
   it('offers Radiant damage for the weapon already imbued', async () => {
     const { socket } = renderMenu({ sacredWeapon: { imbued: 'Greataxe' } });
-    fireEvent.click(await screen.findByLabelText('Radiant damage'));
-    fireEvent.click(screen.getByText('Greataxe'));
+    await openAction('Greataxe');
+    fireEvent.click(screen.getByLabelText('Radiant damage'));
+    fireEvent.click(screen.getByRole('button', { name: 'Attack with Greataxe' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -552,9 +571,10 @@ describe('AttackMenu for a Paladin', () => {
       { id: 'wolf', name: 'Wolf' },
     ]);
     socket.resolveSave.mockResolvedValue({ ok: true, summary: 'abjured', targets: [] });
-    fireEvent.click(await screen.findByLabelText('Goblin'));
-    expect(screen.getByLabelText('Wolf')).toBeDisabled();
-    fireEvent.click(screen.getByText('Abjure Foes'));
+    await openAction('Abjure Foes');
+    fireEvent.click(screen.getByLabelText('Abjure Foes: also Goblin'));
+    expect(screen.getByLabelText('Abjure Foes: also Wolf')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Use Abjure Foes' }));
     await waitFor(() =>
       expect(socket.resolveSave).toHaveBeenCalledWith({
         sourceId: 'hero',
@@ -580,8 +600,9 @@ describe('AttackMenu spell conditions', () => {
       ],
     });
     socket.resolveSave.mockResolvedValue({ ok: true, summary: 'Ogre has the Deafened condition', targets: [] });
-    fireEvent.change(await screen.findByLabelText('Blindness/Deafness: condition'), { target: { value: 'Deafened' } });
-    fireEvent.click(screen.getByRole('button', { name: /Blindness\/Deafness/ }));
+    await openAction('Blindness/Deafness');
+    fireEvent.change(screen.getByLabelText('Blindness/Deafness: condition'), { target: { value: 'Deafened' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cast Blindness/Deafness' }));
     await waitFor(() => expect(socket.resolveSave).toHaveBeenCalled());
     expect(socket.resolveSave.mock.calls[0][0]).toMatchObject({ targetIds: ['ogre'], condition: 'Deafened' });
   });
@@ -605,7 +626,10 @@ describe('AttackMenu spell conditions', () => {
         { id: 'guard', name: 'Guard' },
       ]
     );
-    expect(await screen.findByText(/Also, up to 2 more/)).toBeInTheDocument();
+    await openAction('Hold Person');
+    expect(screen.queryByText(/Also, up to/)).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Level 4 slot' }));
+    expect(screen.getByText(/Also, up to 2 more/)).toBeInTheDocument();
   });
 });
 
@@ -655,7 +679,8 @@ describe('AttackMenu spell areas', () => {
 
   it('casts a spell that leaves an area at the square, with nobody to save', async () => {
     const socket = renderZones({ x: 12, y: 5 });
-    fireEvent.click(await screen.findByRole('button', { name: 'Cast Spike Growth with a level 2 slot' }));
+    await openAction('Spike Growth');
+    castWith('Spike Growth', 2);
     await waitFor(() =>
       expect(socket.resolveSave).toHaveBeenCalledWith({
         sourceId: 'hero',
@@ -671,8 +696,9 @@ describe('AttackMenu spell areas', () => {
 
   it('casts Spirit Guardians round its caster, sparing the creatures ticked', async () => {
     const socket = renderZones();
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Spirit Guardians: spare Ally' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cast Spirit Guardians with a level 3 slot' }));
+    await openAction('Spirit Guardians');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Spirit Guardians: spare Ally' }));
+    castWith('Spirit Guardians', 3);
     await waitFor(() =>
       expect(socket.resolveSave).toHaveBeenCalledWith({
         sourceId: 'hero',
@@ -724,15 +750,17 @@ describe('AttackMenu walls', () => {
 
   it('starts a line on one square and casts it from the square where it ends, with its burning side', async () => {
     const first = renderWall({ x: 10, y: 3 });
-    fireEvent.click(await screen.findByRole('button', { name: 'Start here' }));
+    await openAction('Wall of Fire');
+    fireEvent.click(screen.getByRole('button', { name: 'Start here' }));
     // The menu lies over the board, so it gets out of the way of the far end.
     expect(first.onClose).toHaveBeenCalled();
     first.view.unmount();
 
     const { socket } = renderWall({ x: 10, y: 8 });
-    expect(await screen.findByText('From square (10, 3) to here (30 ft)')).toBeInTheDocument();
+    await openAction('Wall of Fire');
+    expect(screen.getByText('From square (10, 3) to here (30 ft)')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Wall of Fire: burning side' }), { target: { value: 'west' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Cast Wall of Fire with a level 4 slot' }));
+    castWith('Wall of Fire', 4);
     await waitFor(() =>
       expect(socket.resolveSave).toHaveBeenCalledWith({
         sourceId: 'wizard',
@@ -747,9 +775,10 @@ describe('AttackMenu walls', () => {
 
   it('rings the square the menu is open on', async () => {
     const { socket } = renderWall({ x: 5, y: 5 });
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Wall of Fire: shape' }), { target: { value: 'ring' } });
+    await openAction('Wall of Fire');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Wall of Fire: shape' }), { target: { value: 'ring' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Wall of Fire: radius' }), { target: { value: '10' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Cast Wall of Fire with a level 4 slot' }));
+    castWith('Wall of Fire', 4);
     await waitFor(() =>
       expect(socket.resolveSave).toHaveBeenCalledWith({
         sourceId: 'wizard',

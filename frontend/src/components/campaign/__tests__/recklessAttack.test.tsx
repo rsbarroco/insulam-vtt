@@ -37,8 +37,9 @@ function renderMenu(reckless: boolean) {
 describe('AttackMenu Reckless Attack', () => {
   it('attacks recklessly when the Barbarian ticks it', async () => {
     const socket = renderMenu(true);
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Attack recklessly' }));
-    fireEvent.click(screen.getByText('Greataxe'));
+    fireEvent.click(await screen.findByText('Greataxe'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Attack recklessly' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Attack with Greataxe' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -51,7 +52,7 @@ describe('AttackMenu Reckless Attack', () => {
 
   it('is not offered to a creature without the feature', async () => {
     renderMenu(false);
-    await screen.findByText('Greataxe');
+    fireEvent.click(await screen.findByText('Greataxe'));
     expect(screen.queryByRole('checkbox', { name: 'Attack recklessly' })).toBeNull();
   });
 });

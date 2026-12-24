@@ -195,6 +195,14 @@ describe('the camera', () => {
   });
 });
 
+it('folds the tile height tools behind a button on a phone', () => {
+  const toggle = screen.getByRole('button', { name: 'Tile height tools' });
+  expect(toggle).toHaveClass('sm:hidden');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});
+
 it('puts a character dragged in from the roster on the square it is dropped on', async () => {
   h.addToken.mockResolvedValue({
     token: { ...goblin, id: 'kael', name: 'Kael', position: { x: 6, y: 4 } },

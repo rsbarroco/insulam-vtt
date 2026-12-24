@@ -1318,13 +1318,14 @@ export const DnD5eCharacterEditor: React.FC<DnD5eCharacterEditorProps> = ({
         <div className="flex items-start space-x-4 min-w-0">
           {/* Token Image Upload */}
           {allowTokenPicture && (
-          <div className="shrink-0 relative group">
+          <div className="shrink-0 relative group rounded-full has-focus-visible:ring-4 has-focus-visible:ring-brand">
             <input
               type="file"
               id="token-upload"
               accept="image/*"
+              aria-label="Token picture"
               onChange={handleTokenImageChange}
-              className="hidden"
+              className="sr-only"
             />
             <label
               htmlFor="token-upload"

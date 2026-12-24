@@ -1,4 +1,4 @@
-import { longRest, readPool, spendHitDie, tokenLongRest } from '../rests';
+import { longRest, readPool, restFeaturesOf, spendHitDie, tokenLongRest } from '../rests';
 
 const sheet = (over: Record<string, unknown> = {}) => ({
   hp: { current: 10, maximum: 30, temporary: 4 },
@@ -141,5 +141,22 @@ describe('tokenLongRest', () => {
 
   it('leaves a token with no Hit Points tracked, and says when nothing came back', () => {
     expect(tokenLongRest({ hp: null, metadata: {} })).toEqual({ hp: null, metadata: {}, regained: [] });
+  });
+});
+
+describe('restFeaturesOf', () => {
+  const of = (name: string, level = 5) => sheet({ class: name, level });
+
+  it('gives the features used at a rest that the class has at its level', () => {
+    expect(restFeaturesOf('DND_5E', of('Sorcerer'))).toEqual(['Sorcerous Restoration']);
+    expect(restFeaturesOf('DND_5E', of('Warlock'))).toEqual(['Magical Cunning']);
+    expect(restFeaturesOf('DND_5E', of('Wizard'))).toEqual(['Arcane Recovery']);
+  });
+
+  it('gives none to a sheet without them, or of another game', () => {
+    expect(restFeaturesOf('DND_5E', of('Barbarian'))).toEqual([]);
+    expect(restFeaturesOf('DND_5E', of('Sorcerer', 4))).toEqual([]);
+    expect(restFeaturesOf('PATHFINDER_2E', of('Warlock'))).toEqual([]);
+    expect(restFeaturesOf('DND_5E', null)).toEqual([]);
   });
 });

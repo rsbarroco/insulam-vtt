@@ -14,6 +14,8 @@ import { characterTokenDrag, characterTokenRequest } from '@/utils/characterToke
 import { useAuth } from '@/contexts/AuthContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
 import { api } from '@/services/api';
+import { downState } from '@/utils/downState';
+import DownBadge from './DownBadge';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
 import { Users, Crown, Gamepad2, Eye, Edit, X, Minus, Plus, Dices, MapPin, Coffee, BedDouble, PersonStanding } from 'lucide-react';
@@ -58,6 +60,9 @@ export default function CampaignRoster() {
   // Each fetch is numbered and only the newest answer is shown: two
   // refetches can answer out of order.
   const rosterSeq = useRef(0);
+  const fighting = useGameStore((s) => s.combat.active);
+  /** A rest the DM chose during a fight, until it is confirmed. */
+  const [restInFight, setRestInFight] = useState<(() => void) | null>(null);
 
   // Fetch roster data. "Loading roster..." is for the first load only; a
   // refetch keeps the list on screen, so a drag or hover on it carries on.
@@ -227,13 +232,25 @@ export default function CampaignRoster() {
     if (!contextMenu || !socket) return;
     const { characterId } = contextMenu;
     handleCloseContextMenu();
+    // The server refuses a player's rest during a fight. The DM may give one, once asked.
+    if (fighting && userMembership?.role === 'DM') {
+      setRestInFight(() => () => void rest(characterId, kind, restore));
+      return;
+    }
+    await rest(characterId, kind, restore);
+  };
+  const rest = async (characterId: string, kind: 'short' | 'shortFinish' | 'long' | 'magicalCunning', restore?: true) => {
+    if (!socket) return;
     const answer = restore ? await socket.rest(characterId, kind, undefined, true) : await socket.rest(characterId, kind);
     showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'success' : 'error');
   };
   // Rests are resolved by the D&D rules, for D&D 5e characters.
-  const menuCharacterIsDnd =
-    contextMenu !== null &&
-    roster.flatMap((member) => member.characters).find((c) => c.id === contextMenu.characterId)?.gameSystem === 'DND_5E';
+  const menuCharacter = contextMenu
+    ? roster.flatMap((member) => member.characters).find((c) => c.id === contextMenu.characterId)
+    : undefined;
+  const menuCharacterIsDnd = menuCharacter?.gameSystem === 'DND_5E';
+  /** Whether that character's sheet has a feature used as it rests. */
+  const restsWith = (feature: string) => (menuCharacter?.restFeatures ?? []).includes(feature);
 
   const handleAddTokenToMap = async () => {
     if (!contextMenu || !campaign || !currentMap) return;
@@ -466,25 +483,27 @@ export default function CampaignRoster() {
               icon: Coffee,
               label: 'Finish short rest, with Arcane or Natural Recovery…',
               onClick: () => {
-                setRecoveryPicker({ x: contextMenu.x, y: contextMenu.y, characterId: contextMenu.characterId });
+                const at = { x: contextMenu.x, y: contextMenu.y, characterId: contextMenu.characterId };
                 handleCloseContextMenu();
+                if (fighting && userMembership.role === 'DM') setRestInFight(() => () => setRecoveryPicker(at));
+                else setRecoveryPicker(at);
               },
               visible:
-                menuCharacterIsDnd && canRollAsCharacter(user, { userId: contextMenu.characterUserId }, userMembership),
+                (restsWith('Arcane Recovery') || restsWith('Natural Recovery')) && canRollAsCharacter(user, { userId: contextMenu.characterUserId }, userMembership),
             },
             {
               icon: Coffee,
               label: 'Finish short rest, with Sorcerous Restoration',
               onClick: () => void handleRest('shortFinish', true),
               visible:
-                menuCharacterIsDnd && canRollAsCharacter(user, { userId: contextMenu.characterUserId }, userMembership),
+                restsWith('Sorcerous Restoration') && canRollAsCharacter(user, { userId: contextMenu.characterUserId }, userMembership),
             },
             {
               icon: Coffee,
               label: 'Magical Cunning: regain Pact Magic slots',
               onClick: () => void handleRest('magicalCunning'),
               visible:
-                menuCharacterIsDnd && canRollAsCharacter(user, { userId: contextMenu.characterUserId }, userMembership),
+                restsWith('Magical Cunning') && canRollAsCharacter(user, { userId: contextMenu.characterUserId }, userMembership),
             },
             {
               icon: BedDouble,
@@ -578,6 +597,19 @@ export default function CampaignRoster() {
       <Toast message={toast.message} type={toast.type} show={toast.show} onClose={hideToast} />
 
       <ConfirmDialog
+        isOpen={restInFight !== null}
+        title="Rest in the middle of a fight?"
+        message="A fight is on. A Short Rest takes an hour and a Long Rest eight: give this one now all the same?"
+        confirmLabel="Give the rest"
+        variant="warning"
+        onConfirm={() => {
+          setRestInFight(null);
+          restInFight?.();
+        }}
+        onCancel={() => setRestInFight(null)}
+      />
+
+      <ConfirmDialog
         isOpen={confirmRemove !== null}
         title="Remove from Campaign"
         message="Are you sure you want to remove this character from the campaign?"
@@ -667,6 +699,7 @@ function MemberCard({ member, getRoleIcon, getSystemBadgeColor, getSystemShortNa
             // one could not be dragged at all. The canvas draws an imageless
             // token as a lettered circle, so there is nothing to gate on.
             const canDrag = isDM;
+            const down = downState(characterHpCache[character.id] ?? character.hp, true);
             return (
             <div
               key={character.id}
@@ -697,28 +730,25 @@ function MemberCard({ member, getRoleIcon, getSystemBadgeColor, getSystemShortNa
                   title={character.name}
                 />
               ) : (
-                <div className="w-6 h-6 rounded-full bg-moss-green/10 border border-moss-green/20 flex items-center justify-center">
+                <div className="w-6 h-6 shrink-0 rounded-full bg-moss-green/10 border border-moss-green/20 flex items-center justify-center">
                   <span className="text-xs text-brand-ink font-semibold">
                     {character.name.charAt(0).toUpperCase()}
                   </span>
                 </div>
               )}
 
-              {/* Character Name */}
-              <p className="text-xs font-medium text-stone-gray flex-1 truncate">
-                {character.name}
-              </p>
-
-              {/* Game System Badge */}
-              {character.gameSystem && (
-                <span
-                  className={`text-xs px-1.5 py-0.5 rounded font-medium ${getSystemBadgeColor(
-                    character.gameSystem
-                  )}`}
-                >
-                  {getSystemShortName(character.gameSystem)}
-                </span>
-              )}
+              {/* The name has the row's whole width; what it is and how it stands go under it. */}
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="break-words text-sm font-medium leading-tight text-ink">{character.name}</p>
+                <div className="flex flex-wrap items-center gap-1">
+                  {down && <DownBadge state={down} />}
+                  {character.gameSystem && (
+                    <span className={`text-xs px-1.5 rounded font-medium ${getSystemBadgeColor(character.gameSystem)}`}>
+                      {getSystemShortName(character.gameSystem)}
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* HP bar + controls — shown when character has HP data and user can edit */}

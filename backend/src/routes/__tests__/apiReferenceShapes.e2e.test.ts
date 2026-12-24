@@ -84,7 +84,7 @@ describe('the worked examples in docs/API_REFERENCE.md', () => {
     campaignId = campaign.id;
     await prisma.campaignMembership.create({ data: { userId: dmId, campaignId, role: 'DM', characterIds: [] } });
     const character = await prisma.character.create({
-      data: { userId: playerId, campaignId, name: 'Reference Hero', gameSystem: 'DND_5E', data: { hp: { current: 24, maximum: 31, temporary: 0 } } },
+      data: { userId: playerId, campaignId, name: 'Reference Hero', gameSystem: 'DND_5E', data: { class: 'Warlock', level: 5, hp: { current: 24, maximum: 31, temporary: 0 } } },
     });
     await prisma.campaignMembership.create({ data: { userId: playerId, campaignId, role: 'PLAYER', characterIds: [character.id] } });
     assetId = (
@@ -154,6 +154,8 @@ describe('the worked examples in docs/API_REFERENCE.md', () => {
       (a: { characters: unknown[] }, b: { characters: unknown[] }) => b.characters.length - a.characters.length
     );
     expect(missingFields(exampleUnder('### `GET /api/campaigns/:id/characters`'), { roster })).toEqual([]);
+    const heroes = roster.flatMap((member: { characters: Array<{ name: string; restFeatures: string[] }> }) => member.characters);
+    expect(heroes.find((hero) => hero.name === 'Reference Hero')?.restFeatures).toEqual(['Magical Cunning']);
   });
 
   it('shows GET /api/assets', async () => {

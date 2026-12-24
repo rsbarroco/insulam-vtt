@@ -1,12 +1,14 @@
 /**
- * zoneCells.ts
- * The squares a spell's area covers, as the server counts them
- * (backend/src/rules/dnd/spellZones.ts): a Sphere or a Cylinder takes every
- * square within its radius of the square aimed at, a Cube the squares of its
- * side laid round that square, an Emanation every square within its size of
- * its caster's footprint (not the caster's own squares), a wall the squares
- * the server laid for it. Counted flat, as the server does, so what is drawn
- * is what the saves are rolled for.
+ * areaSquares.ts
+ * The squares a Sphere, Cylinder, Cube, Emanation or wall covers, for the
+ * area being aimed (boardArea.ts) and for the one a spell left on the map
+ * (useSpellZones.ts), so the aim shows what is then placed. It counts as the
+ * server does (backend/src/rules/dnd/spellZones.ts), by the map's diagonal
+ * rule: a Sphere or a Cylinder takes every square within its radius of the
+ * square aimed at, a Cube the squares of its side laid round that square, an
+ * Emanation every square within its size of its caster's footprint (not the
+ * caster's own squares), a wall the squares the server laid for it. Counted
+ * flat: heights do not matter.
  */
 
 import type { SpellZone } from '@/types';
@@ -45,7 +47,7 @@ function feetBetween(cell: Cell, other: Footprint, board: ZoneBoard): number {
 }
 
 /** The squares the zone covers now, or [] when it cannot be placed (an Emanation whose caster is not on the map). */
-export function zoneCells(
+export function areaSquares(
   zone: Pick<SpellZone, 'shape' | 'sizeFeet' | 'center' | 'cells'>,
   caster: Footprint | null,
   board: ZoneBoard
@@ -93,10 +95,14 @@ export function zoneCells(
   return cells;
 }
 
-/** The square a zone's name is written over: its centre, or its caster's top-left square. */
-export function zoneLabelCell(
-  zone: Pick<SpellZone, 'center'>,
-  caster: Footprint | null
-): Cell | null {
-  return zone.center ?? (caster ? { x: caster.x, y: caster.y } : null);
+/**
+ * The square an area aimed at a creature is centred on: the middle one of its
+ * space, or the one before the middle of a space an even number of squares
+ * wide. The server's `middleSquare`.
+ */
+export function middleSquare(who: Footprint): Cell {
+  return {
+    x: who.x + Math.floor((who.width - 1) / 2),
+    y: who.y + Math.floor((who.height - 1) / 2),
+  };
 }

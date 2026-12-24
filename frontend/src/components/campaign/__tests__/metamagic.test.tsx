@@ -43,10 +43,11 @@ function renderMenu(metamagic: string[] = ['quickened', 'distant']) {
 describe('AttackMenu Metamagic', () => {
   it('sends the option chosen with a spell attack', async () => {
     const socket = renderMenu();
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Metamagic' }), {
+    fireEvent.click(await screen.findByText('Eldritch Blast'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Metamagic' }), {
       target: { value: 'quickened' },
     });
-    fireEvent.click(screen.getByText('Eldritch Blast'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cast Eldritch Blast' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -59,7 +60,7 @@ describe('AttackMenu Metamagic', () => {
 
   it('is not offered without an option known', async () => {
     renderMenu([]);
-    await screen.findByText('Eldritch Blast');
+    fireEvent.click(await screen.findByText('Eldritch Blast'));
     expect(screen.queryByRole('combobox', { name: 'Metamagic' })).toBeNull();
   });
 });

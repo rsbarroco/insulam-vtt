@@ -1547,7 +1547,14 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
     }
 
     // 9b. Spell areas (Spirit Guardians, Moonbeam, Web…), under the measuring tools.
-    if (spellZones.length > 0) drawZones(ctx, spellZones, viewport);
+    if (spellZones.length > 0) {
+      const g = currentMap.gridSize;
+      const standing = tokens.map((t) => ({
+        x: t.position.x * g, y: (currentMap.height - t.position.y - t.size.height) * g,
+        w: t.size.width * g, h: t.size.height * g,
+      }));
+      drawZones(ctx, spellZones, viewport, standing);
+    }
 
     // 10. Measurement overlays
     if (showRuler && effectiveRulerOrigin && hoverCoords) {

@@ -28,6 +28,7 @@ import {
   type IsoToken,
   type LabelMemory,
 } from './drawFigures';
+import { drawIsoZoneNames, drawIsoZonesOn, type IsoZone } from './drawIsoZones';
 import { frontSteps, paintBuiltScene, type BuiltScene } from './drawTerrain';
 import { isKnown, type SceneSight } from './sceneSight';
 import { paintPlainBoard, paintSight } from './drawSight';
@@ -83,16 +84,8 @@ export interface IsoScene {
   } | null;
   /** Squares an area of effect being aimed covers, as `x,y`. */
   readonly area?: ReadonlySet<string> | null;
-  /** The areas spells left on the map: the squares each covers, as `x,y`, and where its name goes. */
-  readonly zones?: ReadonlyArray<{
-    readonly spell: string;
-    readonly cells: ReadonlySet<string>;
-    readonly label: Cell | null;
-    /** The squares within 10 feet of a wall's burning side (Wall of Fire). */
-    readonly hot?: ReadonlySet<string>;
-    /** A wall nobody moves through (Wall of Force, Stone, Ice). */
-    readonly blocks?: boolean;
-  }>;
+  /** The areas spells left on the map. */
+  readonly zones?: readonly IsoZone[];
   /** Cells a token can walk to this move, and the way to the pointed one. */
   readonly reach?: {
     /** Bottom-left cells the token can stop on, as `x,y`. */
@@ -115,11 +108,6 @@ export const ISO_COLOURS = {
   reach: 'rgba(80, 150, 255, 0.3)',
   path: 'rgba(80, 150, 255, 0.6)',
   area: 'rgba(235, 95, 50, 0.42)',
-  zone: 'rgba(124, 92, 196, 0.34)',
-  zoneWall: 'rgba(70, 60, 110, 0.7)',
-  zoneHot: 'rgba(230, 110, 30, 0.3)',
-  zoneLabel: 'rgba(0, 0, 0, 0.72)',
-  zoneText: '#ffffff',
   difficult: 'rgba(92, 64, 38, 0.38)',
   impassable: 'rgba(28, 24, 30, 0.5)',
   impassableCross: 'rgba(235, 225, 210, 0.85)',
@@ -377,12 +365,7 @@ export function drawIsoScene(
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.difficult, scene);
     if (isBlocked(scene.heights, cell.x, cell.y) && !painter?.closedByScenery(cell))
       drawImpassable(ctx, diamond, camera.zoom);
-    if (scene.zones?.some((zone) => zone.blocks && zone.cells.has(key)))
-      tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zoneWall, scene);
-    else if (scene.zones?.some((zone) => zone.cells.has(key)))
-      tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zone, scene);
-    else if (scene.zones?.some((zone) => zone.hot?.has(key)))
-      tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zoneHot, scene);
+    drawIsoZonesOn(ctx, cell, scene.zones, scene, camera.zoom);
     if (scene.area?.has(key))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.area, scene);
     else if (known && pathCells.has(key))
@@ -423,22 +406,7 @@ export function drawIsoScene(
     memory: scene.labelMemory,
   });
 
-  // Each spell area's name, over its centre square (or its caster), above everything on the board.
-  for (const zone of scene.zones ?? []) {
-    if (!zone.label) continue;
-    const top = cellDiamond(zone.label, heightAt(heights, zone.label.x, zone.label.y), view).top;
-    const fontSize = Math.max(10, 11 / camera.zoom);
-    ctx.font = `bold ${fontSize}px 'Inter', system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const pad = 4 / camera.zoom;
-    const w = ctx.measureText(zone.spell).width;
-    const h = fontSize + pad * 2;
-    ctx.fillStyle = ISO_COLOURS.zoneLabel;
-    ctx.fillRect(top.x - w / 2 - pad, top.y - h, w + pad * 2, h);
-    ctx.fillStyle = ISO_COLOURS.zoneText;
-    ctx.fillText(zone.spell, top.x, top.y - h / 2);
-  }
+  drawIsoZoneNames(ctx, scene.zones, scene, camera.zoom);
 
   // Over everything, so the line reads even where a tile hides one end.
   if (scene.sightLine) {

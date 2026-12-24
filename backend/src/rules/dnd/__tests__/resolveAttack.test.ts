@@ -93,7 +93,7 @@ describe('a miss', () => {
     expect(result.outcome.hit).toBe(false);
     expect(result.damage).toEqual([]);
     expect(result.hp).toEqual({ current: 20, max: 20, temp: 0 });
-    expect(result.summary).toBe('Longsword vs Ogre (AC 14): miss');
+    expect(result.summary).toBe('Longsword vs Ogre (AC 14): miss with 8 (d20 3 + 5)');
   });
 });
 

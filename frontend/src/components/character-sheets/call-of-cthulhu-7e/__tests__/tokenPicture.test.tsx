@@ -32,6 +32,12 @@ describe('the token picture', () => {
     await waitFor(() => expect(uploadAsset).not.toHaveBeenCalled());
   });
 
+  // Hidden with `display: none`, the file box was out of the keyboard's reach.
+  it('can be chosen from the keyboard', () => {
+    render(<CallOfCthulhu7eCharacterEditor character={cocCharacter()} onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByLabelText('Token picture')).not.toHaveClass('hidden');
+  });
+
   it('is named after the investigator and sent last', async () => {
     const onSave = vi.fn<(data: CharacterData, toast?: boolean, url?: string) => Promise<void>>().mockResolvedValue(undefined);
     render(<CallOfCthulhu7eCharacterEditor character={cocCharacter({ investigatorName: 'Harvey Walters' })} onSave={onSave} onCancel={vi.fn()} />);

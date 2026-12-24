@@ -85,13 +85,13 @@ describe('attackMenuPlacement', () => {
 
   it('keeps the menu inside the view near its right and bottom edges, scrolling what does not fit', () => {
     const placed = attackMenuPlacement({ x: 720, y: 700 }, room);
-    expect(placed.left).toBe(750 - 288 - 8);
+    expect(placed.left).toBe(750 - 320 - 8);
     expect(placed.top).toBe(760 - 8 - 360);
     expect(placed.top + placed.maxHeight).toBe(760 - 8);
   });
 
   it('fits a narrow, short view such as a phone', () => {
     const placed = attackMenuPlacement({ x: 300, y: 250 }, { width: 346, height: 300 });
-    expect(placed).toEqual({ left: 50, top: 8, maxHeight: 284 });
+    expect(placed).toEqual({ left: 18, top: 8, maxHeight: 284 });
   });
 });

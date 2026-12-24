@@ -61,6 +61,7 @@ import { usePictures, useTokenImages } from './map/useTokenImages';
 import { cachedTokenImage, placeholderColor, DOWNED_TOKEN_ALPHA } from './map/layers/drawTokens';
 import {
   blockingTokensAt,
+  isTokenDead,
   isTokenDowned,
   pickMovableTokenAt,
   pickTokenAt,
@@ -189,8 +190,8 @@ export function fitCamera(
   };
 }
 
-/** The attack menu's width (Tailwind w-72) and the least height it is given before it moves up. */
-const ATTACK_MENU_WIDTH = 288;
+/** The attack menu's width (Tailwind w-80) and the least height it is given before it moves up. */
+const ATTACK_MENU_WIDTH = 320;
 const ATTACK_MENU_ROOM = 360;
 
 /**
@@ -241,6 +242,9 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
   const { showToast } = useToast();
   const tokens = useTokenList();
   const touch = useMediaQuery('(pointer: coarse)');
+  // A phone held upright: the attack menu is a sheet, and the height tools are folded.
+  const narrow = useMediaQuery('(max-width: 639px)');
+  const [heightsOpen, setHeightsOpen] = useState(false);
   const tokenImages = useTokenImages(tokens);
   const characterHpCache = useCharacterHp();
   const currentTurnTokenId = useCurrentTurnTokenId();
@@ -760,6 +764,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           cols: currentMap.width,
           rows: currentMap.height,
           feetPerSquare: currentMap.feetPerSquare,
+          diagonalRule: currentMap.diagonalRule,
         })
       : new Set();
   const aimedCells = useMemo(
@@ -776,7 +781,11 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           token.type !== TokenType.OBJECT &&
           standsIn(standingOf(token), cells)
       )
-      .map((token) => ({ id: token.id, name: tokenDisplayName(token) }));
+      .map((token) => ({
+        id: token.id,
+        name: tokenDisplayName(token),
+        ...(isTokenDead(token, characterHpCache) ? { dead: true } : {}),
+      }));
   };
 
   const sceneReach = useMemo(
@@ -872,7 +881,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
       zonesInSight(spellZones, known).map((zone) => ({
         spell: zone.spell,
         cells: new Set(zone.cells.map((cell) => `${cell.x},${cell.y}`)),
-        label: zone.label,
+        look: zone.look,
         ...(zone.hot ? { hot: new Set(zone.hot.map((cell) => `${cell.x},${cell.y}`)) } : {}),
         ...(zone.blocks ? { blocks: true } : {}),
       })),
@@ -882,6 +891,27 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     () => (view ? wallPieces(look.walls, view, boardHeights, known) : null),
     [look.walls, view, boardHeights, known]
   );
+
+  const attackerCell = attacker ? cellOf(attacker.position) : null;
+  const silenced =
+    attackerCell !== null &&
+    zoneScene.some(
+      (zone) =>
+        zone.spell === 'Silence' && zone.cells.has(`${attackerCell.x},${attackerCell.y}`)
+    );
+
+  // The attack menu of a narrow screen covers the lower half of the board: a
+  // target down there moves up while the menu is open.
+  const sheetFor = narrow ? attacking : null;
+  useEffect(() => {
+    const lift = sheetFor ? sheetFor.y - canvasSize.height * 0.3 : 0;
+    if (lift <= 0) return;
+    const before = camera;
+    const lifted = { zoom: before.zoom, pan: { x: before.pan.x, y: before.pan.y - lift } };
+    setCamera(lifted);
+    return () => setCamera((current) => (current === lifted ? before : current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moved once, as the menu opens
+  }, [sheetFor]);
 
   const labelMemoryRef = useRef<LabelMemory>({ placement: null });
 
@@ -1547,7 +1577,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           building ? (combat.active ? 'bottom-28' : 'bottom-4') : ''
         }`}
       >
-        <div className="glass-panel p-2 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
+        <div className="glass-panel p-2 max-sm:p-1 flex flex-wrap items-center gap-1 max-sm:gap-0 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
           <Button
             variant="ghost"
             size="sm"
@@ -1566,13 +1596,14 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
             title="Turn the view right (E)"
             onClick={() => setRotation((current) => turnCamera(current, 1))}
           />
-          {/* A touch screen has no wheel. */}
+          {/* A touch screen has no wheel. A phone, short of room, zooms with two fingers. */}
           <Button
             variant="ghost"
             size="sm"
             icon={ZoomOut}
             iconOnly
             aria-label="Zoom out"
+            className="max-sm:hidden"
             title="Zoom out"
             onClick={() => zoomBy(1 / 1.25)}
           />
@@ -1582,6 +1613,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
             icon={ZoomIn}
             iconOnly
             aria-label="Zoom in"
+            className="max-sm:hidden"
             title="Zoom in"
             onClick={() => zoomBy(1.25)}
           />
@@ -1622,6 +1654,23 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
               <span className="max-sm:hidden">Build</span>
             </Button>
           )}
+          {isDM && (
+            <Button
+              variant={heightsOpen || brushMode ? 'secondary' : 'ghost'}
+              size="sm"
+              icon={Mountain}
+              iconOnly
+              className="sm:hidden"
+              aria-label="Tile height tools"
+              aria-expanded={heightsOpen || Boolean(brushMode)}
+              title="Tile height tools"
+              onClick={() => {
+                editor.setOpen(false);
+                brush.setMode(null);
+                setHeightsOpen(!(heightsOpen || brushMode));
+              }}
+            />
+          )}
           {viewSwitch && (
             <>
               <div className="w-px h-6 bg-moss-green/20" aria-hidden="true" />
@@ -1632,8 +1681,8 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
 
         {isDM && (
           <div
-            className={`glass-panel p-2 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto ${
-              building ? 'max-sm:hidden' : ''
+            className={`glass-panel p-2 max-sm:p-1 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto ${
+              building || (!heightsOpen && !brushMode) ? 'max-sm:hidden' : ''
             }`}
             role="group"
             aria-label="Tile heights"
@@ -1774,7 +1823,12 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         <AttackMenu
           key={`${attacker.id}:${attackTarget?.id ?? `${aimedSquare!.x},${aimedSquare!.y}`}`}
           socket={socket}
-          attacker={{ id: attacker.id, name: tokenDisplayName(attacker) }}
+          attacker={{
+            id: attacker.id,
+            name: tokenDisplayName(attacker),
+            usesKey: attacker.characterId ?? attacker.id,
+            silenced,
+          }}
           target={
             attackTarget
               ? { id: attackTarget.id, name: tokenDisplayName(attackTarget) }
@@ -1786,7 +1840,12 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
               ? `${formatFeet(sight.feet)} ft away, ${coverLabel(sight.cover)}`
               : null
           }
-          style={attackMenuPlacement(attacking, canvasSize)}
+          distanceFeet={
+            attackTarget && sight && sightTarget?.id === attackTarget.id ? sight.feet : null
+          }
+          sheet={narrow}
+          // Beside the target, not over it.
+          style={attackMenuPlacement({ x: attacking.x + 28, y: attacking.y + 12 }, canvasSize)}
           onResolved={(answer) => {
             if (answer.ok) showToast(answer.summary, answer.landed ? 'success' : 'info');
             else showToast(answer.error, 'error');

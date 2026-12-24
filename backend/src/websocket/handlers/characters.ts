@@ -12,6 +12,7 @@ import type { DnD5eCharacterData } from '../../validators/game-systems/dnd5e.sch
 import { withinCeiling } from '../shared';
 import { emitCharacterUpdated } from '../utils';
 import { characterInCampaign } from '../../utils/characterCampaign';
+import { extractCharacterHp } from '../../utils/characterHp';
 import { applyHitPointChange } from '../../utils/rules/hitPoints';
 
 /** The largest change of hit points one event may make, either way. */
@@ -67,8 +68,13 @@ export function applyHpDelta(
         { current: typeof charData.hp.current === 'number' ? charData.hp.current : max, max, temp: heldTemp },
         delta,
       );
+      // Back above 0 hit points, a character's death saves start afresh.
+      const revived = gameSystem === 'DND_5E' && charData.deathSaves !== undefined && charData.hp.current === 0 && current > 0;
       const hp = temp !== heldTemp ? { ...charData.hp, current, temporary: temp } : { ...charData.hp, current };
-      return { data: { ...charData, hp }, hp: { current, max, temp } };
+      return {
+        data: { ...charData, hp, ...(revived ? { deathSaves: { successes: 0, failures: 0 } } : {}) },
+        hp: { current, max, temp },
+      };
     }
     case 'CALL_OF_CTHULHU_7E': {
       if (!charData?.derivedStats?.hp || typeof charData.derivedStats.hp.maximum !== 'number') {
@@ -168,12 +174,13 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
         socket.emit('error', { message: outcome.error });
         return;
       }
-      const { current, max, temp } = outcome.hp;
+      // Read off the sheet: at 0 hit points it also says whether the character is dying, stable or dead.
+      const hp = extractCharacterHp(character.gameSystem, outcome.data as Record<string, unknown>) ?? outcome.hp;
 
       // Broadcast updated HP to all campaign members
       io.to(socket.campaignId!).emit('character.hp.updated', {
         characterId,
-        hp: { current, max, temp },
+        hp,
       });
 
     } catch (error) {

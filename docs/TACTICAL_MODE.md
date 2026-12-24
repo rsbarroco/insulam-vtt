@@ -230,8 +230,13 @@ matters, change per map.
 - **Distance.** Between two creatures: the squares between their nearest
   edges, counted by the map's diagonal setting, or the difference in the
   height of the ground they stand on if that is the greater.
-- **Areas.** A square is in an area when its centre is. A Sphere or Cylinder
-  is centred on the creature aimed at. A Cone or Line starts at the middle of
+- **Areas.** A Sphere, Cylinder, Cube or Emanation covers the squares within
+  its size by the map's own distance (its diagonal rule), so a Sphere is a
+  square on a map with flat diagonals and nearer a circle with alternating
+  ones; the aim, the area left on the map and the server count the same
+  squares (`frontend/src/utils/areaSquares.ts`, `spellZones.ts`). A square is
+  in a Cone or Line when its centre is. A Sphere or Cylinder is centred on
+  the middle square of the creature aimed at. A Cone or Line starts at the middle of
   the caster and points at the creature aimed at; a Cone is as wide as it is
   long, a Line one square wide, and neither covers the caster's own squares.
   A Cube is placed around the creature aimed at (one an even number of

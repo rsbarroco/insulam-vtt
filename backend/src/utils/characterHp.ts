@@ -15,6 +15,8 @@ export interface CharacterHpInfo {
   current: number;
   max: number;
   temp: number;
+  /** How a D&D character at 0 hit points stands, by the death saves on its sheet. */
+  down?: 'dying' | 'stable' | 'dead';
 }
 
 export function extractCharacterHp(
@@ -24,7 +26,10 @@ export function extractCharacterHp(
   if (!data || !gameSystem) return null;
 
   switch (gameSystem) {
-    case 'DND_5E':
+    case 'DND_5E': {
+      const hp = readHp(record(data.hp), false);
+      return hp && hp.current <= 0 ? { ...hp, down: readDown(record(data.deathSaves)) } : hp;
+    }
     case 'PATHFINDER_2E':
     case 'FLEXIBLE':
       return readHp(record(data.hp), false);
@@ -48,7 +53,14 @@ export function sameCharacterHp(
   b: CharacterHpInfo | null
 ): boolean {
   if (a === null || b === null) return a === b;
-  return a.current === b.current && a.max === b.max && a.temp === b.temp;
+  return a.current === b.current && a.max === b.max && a.temp === b.temp && a.down === b.down;
+}
+
+/** Three failed death saves are death and three successes Stable; short of either, the character is dying. */
+function readDown(saves: Record<string, unknown> | null): NonNullable<CharacterHpInfo['down']> {
+  const count = (value: unknown) => (typeof value === 'number' ? value : 0);
+  if (count(saves?.failures) >= 3) return 'dead';
+  return count(saves?.successes) >= 3 ? 'stable' : 'dying';
 }
 
 /** Narrow an unknown value to an indexable record, or null. */

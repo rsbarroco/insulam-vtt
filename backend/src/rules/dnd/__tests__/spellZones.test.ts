@@ -1,4 +1,6 @@
-import { TABLE_ZONES, inZone, lineSides, moveThrough, nearWall, pathCells, wallLayout, withinMove, zoneDamage, zoneEndsRound, zoneSpellIds, zoneSpellOf } from '../spellZones';
+import { TABLE_ZONES, inZone, lineSides, moveThrough, nearWall, pathCells, wallLayout, withinMove, zoneDamage, zoneEndsRound, zoneSaveDeals, zoneSpellIds, zoneSpellOf, middleSquare } from '../spellZones';
+import { readFileSync } from 'fs';
+import path from 'path';
 import { spellConditionsOf } from '../spellConditions';
 import { allSpells, findSpell, spellMechanics } from '../spells';
 
@@ -211,5 +213,28 @@ describe('walls', () => {
     const edge = wallLayout(force, { from: { x: 0, y: 0 }, radiusFeet: 10 }, { ...board, cols: 5, rows: 5 });
     if ('error' in edge) throw new Error(edge.error);
     expect(edge.cells.every((cell) => cell.x >= 0 && cell.y >= 0)).toBe(true);
+  });
+});
+
+describe('what the menu says of a zone', () => {
+  const row = (id: string) => zoneSpellOf({ id, level: 2, name: id } as Parameters<typeof zoneSpellOf>[0])!;
+
+  it('promises no damage for Web, whose 2d4 Fire is that of burning webs', () => {
+    expect(zoneSaveDeals(row('web'))).toBe(false);
+    expect(zoneSaveDeals(row('moonbeam'))).toBe(true);
+    expect(zoneSaveDeals(row('wall-of-fire'))).toBe(true);
+  });
+
+  it('is centred on the middle square of a big creature', () => {
+    const at = (side: number) => middleSquare({ cell: { x: 4, y: 6 }, size: { width: side, height: side } } as Parameters<typeof middleSquare>[0]);
+    expect(at(1)).toEqual({ x: 4, y: 6 });
+    expect(at(2)).toEqual({ x: 4, y: 6 });
+    expect(at(3)).toEqual({ x: 5, y: 7 });
+  });
+
+  it('has a look of its own on the map for every spell in the table', () => {
+    const looks = readFileSync(path.resolve(__dirname, '../../../../../frontend/src/components/campaign/map/zoneLook.ts'), 'utf-8');
+    const table = looks.slice(looks.indexOf('SPELL_LOOKS'));
+    expect(zoneSpellIds().filter((id) => !new RegExp(`^  '?${id}'?:`, 'm').test(table))).toEqual([]);
   });
 });

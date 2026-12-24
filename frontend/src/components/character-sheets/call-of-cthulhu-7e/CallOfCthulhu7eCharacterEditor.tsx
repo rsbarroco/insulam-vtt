@@ -659,7 +659,7 @@ export const CallOfCthulhu7eCharacterEditor: React.FC<CallOfCthulhu7eCharacterEd
       <div className="flex items-start space-x-4 sm:pr-64">
         {/* Token Image */}
         {allowTokenPicture && (
-        <div className="shrink-0 relative">
+        <div className="shrink-0 relative rounded-full has-focus-visible:ring-4 has-focus-visible:ring-brand">
           <label htmlFor="token-upload" className="cursor-pointer group">
             {tokenImagePreview ? (
               <img
@@ -677,8 +677,9 @@ export const CallOfCthulhu7eCharacterEditor: React.FC<CallOfCthulhu7eCharacterEd
             id="token-upload"
             type="file"
             accept="image/*"
+            aria-label="Token picture"
             onChange={handleTokenImageChange}
-            className="hidden"
+            className="sr-only"
           />
           {errors.tokenImage && (
             <div className={`absolute top-full mt-1 text-xs ${ink.soft} whitespace-nowrap`}>

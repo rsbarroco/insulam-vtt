@@ -15,6 +15,7 @@ import {
   warlockHas,
   warlockSaveDC,
   withPactDamage,
+  attacksWithPactWeapon,
 } from '../warlock';
 
 const warlock = (level: number, features: string[] = [], extra: Record<string, unknown> = {}) => ({
@@ -139,5 +140,30 @@ describe('the Fiend Patron', () => {
     expect(warlockSaveDC(warlock(5, [], { spellcasting: { spellSaveDC: 15 } }))).toBe(15);
     expect(devilsSightFeet(warlock(2, ['Devil’s Sight']))).toBe(120);
     expect(devilsSightFeet(warlock(2))).toBe(0);
+  });
+});
+
+describe('the pact weapon a sheet has no attack for', () => {
+  const blade = (features: string[], over: Record<string, unknown> = {}) => ({
+    ...warlock(5, features),
+    stats: { strength: { score: 8, modifier: -1 }, dexterity: { score: 14, modifier: 2 }, charisma: { score: 18, modifier: 4 } },
+    proficiencyBonus: 3,
+    ...over,
+  });
+
+  it('is added, made with Charisma: the weapon named, or a Longsword', () => {
+    expect(attacksWithPactWeapon(blade(['Pact of the Blade']))).toMatchObject([
+      { name: 'Pact Weapon (Longsword)', attackBonus: 7, damageRoll: '1d8+4', damageType: 'slashing' },
+    ]);
+    expect(attacksWithPactWeapon(blade(['Pact of the Blade (Greataxe)']))).toMatchObject([
+      { name: 'Pact Weapon (Greataxe)', attackBonus: 7, damageRoll: '1d12+4' },
+    ]);
+  });
+
+  it('is not added beside one the sheet has, nor without the invocation', () => {
+    const sword = [{ name: 'Longsword', attackBonus: 7, damageRoll: '1d8+4', damageType: 'slashing' }];
+    expect(attacksWithPactWeapon(blade(['Pact of the Blade (Longsword)'], { attacks: sword }))).toEqual(sword);
+    expect(attacksWithPactWeapon(blade([], { attacks: sword }))).toEqual(sword);
+    expect(attacksWithPactWeapon(blade([]))).toEqual([]);
   });
 });

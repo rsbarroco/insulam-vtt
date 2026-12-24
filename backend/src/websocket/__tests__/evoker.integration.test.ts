@@ -297,7 +297,7 @@ describe('Potent Cantrip', () => {
     rolls = [2, 7, 4, 4];
     const answer = await ask(player, 'combat.attack', { attackerId: HERO, targetId: OGRE, action: await indexOf('Fire Bolt') });
     expect(answer).toMatchObject({ ok: true, hit: false, dealt: 7 });
-    expect(answer.summary).toContain('miss, half damage: 7 fire damage');
+    expect(answer.summary).toContain('miss with 8 (d20 2 + 6), half damage: 7 fire damage');
     expect(answer.summary).toContain('Potent Cantrip');
     expect(await tokenHp(OGRE)).toBe(52);
   });

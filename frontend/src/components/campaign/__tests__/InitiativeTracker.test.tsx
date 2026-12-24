@@ -70,6 +70,38 @@ describe('the active-turn banner', () => {
   });
 });
 
+describe('a combatant at 0 hit points', () => {
+  const track = (combatant: Partial<CombatantEntry>) => {
+    seat.role = 'DM';
+    useGameStore.getState().setCombatState({
+      active: true, round: 1, currentTokenId: 'g',
+      combatants: [{ ...entry('h', 'Hero', 18), ...combatant }, { ...entry('g', 'Goblin', 12), hp: { current: 7, max: 7, temp: 0 } }],
+    });
+    render(<InitiativeTracker />);
+  };
+
+  it('is dead when it has no sheet', () => {
+    track({ hp: { current: 0, max: 7, temp: 0 } });
+    expect(screen.getAllByText('Dead')).toHaveLength(1);
+  });
+
+  it.each([['dying', 'Dying'], ['stable', 'Stable'], ['dead', 'Dead']] as const)('is %s by its sheet’s death saves', (down, label) => {
+    useGameStore.getState().setTokens([{ ...token('h', 'Hero'), characterId: 'c1' }, token('g', 'Goblin')]);
+    useGameStore.getState().setCharacterHp('c1', { current: 0, max: 30, temp: 0, down });
+    track({ hp: { current: 0, max: 30, temp: 0 } });
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByText('HP 0/30')).toBeInTheDocument();
+  });
+
+  it('is not marked once it is back up', () => {
+    useGameStore.getState().setTokens([{ ...token('h', 'Hero'), characterId: 'c1' }]);
+    useGameStore.getState().setCharacterHp('c1', { current: 1, max: 30, temp: 0 });
+    track({ hp: { current: 0, max: 30, temp: 0 } });
+    expect(screen.queryByText(/Dying|Stable|Dead/)).not.toBeInTheDocument();
+    expect(screen.getByText('HP 1/30')).toBeInTheDocument();
+  });
+});
+
 describe('a combatant that took the Dodge action', () => {
   it('is marked as dodging, and the others are not', () => {
     seat.role = 'DM';

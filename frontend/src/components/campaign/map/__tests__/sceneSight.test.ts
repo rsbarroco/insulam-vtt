@@ -344,15 +344,14 @@ describe('what is hidden cannot be told from the board', () => {
             { x: 3, y: 4 },
             { x: 0, y: 4 },
           ],
-          label: { x: 0, y: 4 },
           hot: [{ x: 0, y: 4 }],
         },
-        { cells: [{ x: 11, y: 0 }], label: { x: 11, y: 0 } },
+        { cells: [{ x: 11, y: 0 }] },
       ],
       sight
     );
     expect(rest).toEqual([]);
-    expect(zone).toEqual({ cells: [{ x: 3, y: 4 }], label: { x: 3, y: 4 }, hot: [] });
+    expect(zone).toEqual({ cells: [{ x: 3, y: 4 }], hot: [] });
   });
 });
 

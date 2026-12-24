@@ -42,7 +42,7 @@ function renderMenu(concentrationSpells: string[]) {
 describe("AttackMenu Hunter's Mark", () => {
   it('marks the target with it', async () => {
     const socket = renderMenu(['Hunter’s Mark']);
-    fireEvent.click(await screen.findByRole('button', { name: 'Hunter’s Mark' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Hunter’s Mark/ }));
     await waitFor(() =>
       expect(socket.concentrate).toHaveBeenCalledWith('hero', {
         spell: 'Hunter’s Mark',
@@ -54,6 +54,6 @@ describe("AttackMenu Hunter's Mark", () => {
   it('is not offered without it', async () => {
     renderMenu(['Bless']);
     await screen.findByText('Greataxe');
-    expect(screen.queryByRole('button', { name: 'Hunter’s Mark' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Hunter’s Mark/ })).toBeNull();
   });
 });

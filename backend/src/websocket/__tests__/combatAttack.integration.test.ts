@@ -152,7 +152,7 @@ describe('combat.actions', () => {
     expect(answer.actions).toEqual([
       expect.objectContaining({ index: 0, name: 'Longsword', attack: expect.objectContaining({ kind: 'melee', bonus: 5, damage: '1d8+3 slashing' }) }),
       expect.objectContaining({ index: 1, name: 'Fire Bolt', attack: expect.objectContaining({ kind: 'ranged', bonus: 6, damage: '1d10 fire' }) }),
-      expect.objectContaining({ index: 2, name: 'Fireball', attack: null, spell: { level: 3, slotLevels: [3, 4] }, save: expect.objectContaining({ ability: 'dex', dc: 14, damage: '8d6 fire', halfOnSuccess: true }) }),
+      expect.objectContaining({ index: 2, name: 'Fireball', attack: null, spell: { level: 3, slotLevels: [3, 4], verbal: true }, save: expect.objectContaining({ ability: 'dex', dc: 14, damage: '8d6 fire', halfOnSuccess: true }) }),
       // Every creature's Unarmed Strike comes after its own: Strength +3 and a Proficiency Bonus of +2.
       expect.objectContaining({ index: 3, name: 'Unarmed Strike', attack: expect.objectContaining({ kind: 'melee', bonus: 5, damage: '4 bludgeoning' }) }),
       expect.objectContaining({ index: 4, name: 'Grapple', attack: null, save: expect.objectContaining({ dc: 13 }) }),
@@ -369,7 +369,10 @@ describe('death saving throws', () => {
   it('counts a 1 as two failures, and the third failure as death', async () => {
     await downed({ successes: 0, failures: 1 });
     rolls = [1];
+    // Everyone's tracker and roster hear that it is dead.
+    const hpSent = waitForEvent<{ hp: { down?: string } }>(dm, 'character.hp.updated');
     const answer: Rolled = await ask(player, 'combat.deathSave', { tokenId: HERO });
+    expect((await hpSent).hp).toMatchObject({ current: 0, down: 'dead' });
     expect(answer).toMatchObject({ result: 'dead', saves: { successes: 0, failures: 3 } });
     expect((await ask(player, 'combat.deathSave', { tokenId: HERO })).error).toBe('Hero has no more death saves to make');
   });

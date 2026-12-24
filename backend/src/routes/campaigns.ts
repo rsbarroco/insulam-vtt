@@ -28,6 +28,7 @@ import type { Prisma } from '@prisma/client';
 import { errorMessage } from '../utils/errors';
 import { inSerializableTransaction } from '../utils/serializable';
 import { toJson, readJsonObject } from '../utils/prisma-json';
+import { restFeaturesOf } from '../rules/dnd/rests';
 import { extractCharacterHp } from '../utils/characterHp';
 import logger from '../utils/logger';
 import { encodeMessageCursor, decodeMessageCursor } from '../utils/messageCursor';
@@ -434,6 +435,7 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
         .map(({ data, ...char }) => ({
           ...char,
           hp: extractCharacterHp(char.gameSystem, readJsonObject(data)),
+          restFeatures: restFeaturesOf(char.gameSystem, readJsonObject(data)),
         }));
 
       return {

@@ -12,6 +12,7 @@
 // ============================================
 
 import { rollDie, type RollDie } from './d20';
+import { resourcesOf } from './resources';
 import { withoutCreatedSlots } from './sorcery';
 
 type Sheet = Record<string, unknown>;
@@ -200,4 +201,13 @@ export function tokenLongRest(token: RestingToken, dailyUsesKey = 'dailyUses'): 
   }
   delete metadata[dailyUsesKey];
   return { hp: after, metadata, regained };
+}
+
+/** The features used as a character rests that its sheet has: what the rest menu offers beside the rests. */
+const REST_FEATURES = ['Arcane Recovery', 'Natural Recovery', 'Sorcerous Restoration', 'Magical Cunning'] as const;
+
+export function restFeaturesOf(gameSystem: string | null, sheet: Sheet | null): string[] {
+  if (gameSystem !== 'DND_5E' || !sheet) return [];
+  const has = new Set<string>(resourcesOf(sheet).map((entry) => entry.name));
+  return REST_FEATURES.filter((name) => has.has(name));
 }

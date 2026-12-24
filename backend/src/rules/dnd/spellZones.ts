@@ -290,6 +290,14 @@ export function zoneSpellOf(spell: Pick<Spell, 'id'> | { id: string } | null | u
   return spell ? (ROWS[spell.id] ?? null) : null;
 }
 
+/**
+ * Whether the saves the server rolls for a zone deal the damage its spell's text gives. Not Web: its 2d4 Fire damage
+ * is what burning webs do, which the table resolves.
+ */
+export function zoneSaveDeals(row: ZoneSpell): boolean {
+  return row.damage === true || row.castSave;
+}
+
 /** Every spell id the table has a row for. */
 export function zoneSpellIds(): string[] {
   return Object.keys(ROWS);
@@ -312,6 +320,14 @@ export interface ZoneGeometry {
 export interface ZoneBoard {
   feetPerSquare: number;
   diagonalRule: 'flat' | 'alternating';
+}
+
+/**
+ * The square an area aimed at a creature is centred on: the middle one of its space, or the one before the middle of a
+ * space an even number of squares wide. Kept in step with the menu's aim (frontend utils/areaSquares.ts).
+ */
+export function middleSquare(who: Standing): { x: number; y: number } {
+  return { x: who.cell.x + Math.floor((who.size.width - 1) / 2), y: who.cell.y + Math.floor((who.size.height - 1) / 2) };
 }
 
 const one = (cell: { x: number; y: number }): Standing => ({ cell, size: { width: 1, height: 1 } });

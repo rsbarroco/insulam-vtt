@@ -5,23 +5,26 @@
 // for an effect a creature aims at another creature. The conventions, also
 // in docs/TACTICAL_MODE.md ("Where the rules meet the board"):
 //
-//   • A square is in an area when its centre is.
-//   • A Sphere or Cylinder is centred on the middle of the aimed creature,
-//     and reaches its radius from there.
+//   • A Sphere, Cylinder, Cube or Emanation covers the squares its zone
+//     would (areaSquares.ts, the server's own count): a Sphere or Cylinder
+//     those within its radius of the middle square of the aimed creature,
+//     counted by the map's diagonal rule, as every distance on it is.
+//   • A square is in a Cone or a Line when its centre is.
 //   • A Cone and a Line start at the middle of the caster and point at the
 //     middle of the aimed creature. A Cone is as wide as it is long at every
 //     distance; a Line is one square wide. Neither covers the caster's own
 //     squares.
-//   • A Cube is placed with the aimed creature at its centre. One that starts
+//   • A Cube is laid round the middle square of the aimed creature. One that starts
 //     at the caster (Thunderwave) lies against the caster's side nearest the
 //     aimed creature, slid along it to cover that creature.
 //   • An Emanation reaches its size from the caster's edges, and does not
 //     cover the caster's own squares.
 //   • Heights are not counted: an area covers the column over each square.
 //
-// Pure: no imports beyond the Standing type.
+// Pure.
 // ============================================
 
+import { areaSquares, middleSquare } from './areaSquares';
 import type { Standing } from './boardSight';
 
 export interface AreaOfEffect {
@@ -36,6 +39,8 @@ export interface AreaBoard {
   cols: number;
   rows: number;
   feetPerSquare: number;
+  /** How the map counts diagonals; flat when left out. */
+  diagonalRule?: string;
 }
 
 const centreOf = (creature: Standing) => ({
@@ -84,6 +89,17 @@ export function areaCells(
   aimedAt: Standing,
   board: AreaBoard
 ): Set<string> {
+  const footprint = (who: Standing) => ({ ...who.cell, ...who.size });
+  const fromCaster = area.shape === 'cube' && area.fromCaster === true;
+  if (area.shape !== 'cone' && area.shape !== 'line' && !fromCaster) {
+    const squares = areaSquares(
+      { shape: area.shape, sizeFeet: area.sizeFeet, center: middleSquare(footprint(aimedAt)) },
+      footprint(caster),
+      { ...board, diagonalRule: board.diagonalRule === 'alternating' ? 'alternating' : 'flat' }
+    );
+    return new Set(squares.map((cell) => `${cell.x},${cell.y}`));
+  }
+
   const size = area.sizeFeet / board.feetPerSquare;
   const from = centreOf(caster);
   const to = centreOf(aimedAt);
@@ -95,40 +111,17 @@ export function areaCells(
       : { x: 0, y: 1 };
 
   const wide = Math.max(1, Math.round(size));
-  const laid = area.fromCaster ? cubeFromCaster(caster, aimedAt, wide) : null;
+  const laid = fromCaster ? cubeFromCaster(caster, aimedAt, wide) : null;
 
   const covered = (x: number, y: number): boolean => {
     const cx = x + 0.5;
     const cy = y + 0.5;
-    switch (area.shape) {
-      case 'sphere':
-      case 'cylinder':
-        return Math.hypot(cx - to.x, cy - to.y) <= size + EPSILON;
-      case 'cube': {
-        if (laid) return x >= laid.x && x < laid.x + wide && y >= laid.y && y < laid.y + wide;
-        // One edge is out and the opposite one in: with both in, a Cube an
-        // even number of squares wide covered one row and one column too many.
-        // The same squares as the zone the server lays (rules/dnd/spellZones.ts).
-        const half = size / 2 + EPSILON;
-        const dx = cx - to.x;
-        const dy = cy - to.y;
-        return dx > EPSILON - size / 2 && dx <= half && dy > EPSILON - size / 2 && dy <= half;
-      }
-      case 'emanation': {
-        if (inside(caster, x, y)) return false;
-        const dx = Math.max(caster.cell.x - cx, 0, cx - (caster.cell.x + caster.size.width));
-        const dy = Math.max(caster.cell.y - cy, 0, cy - (caster.cell.y + caster.size.height));
-        return Math.hypot(dx, dy) <= size + EPSILON;
-      }
-      case 'cone':
-      case 'line': {
-        if (inside(caster, x, y)) return false;
-        const along = (cx - from.x) * direction.x + (cy - from.y) * direction.y;
-        if (along <= EPSILON || along > size + EPSILON) return false;
-        const across = Math.abs((cx - from.x) * -direction.y + (cy - from.y) * direction.x);
-        return across <= (area.shape === 'cone' ? along / 2 : 0.5) + EPSILON;
-      }
-    }
+    if (laid) return x >= laid.x && x < laid.x + wide && y >= laid.y && y < laid.y + wide;
+    if (inside(caster, x, y)) return false;
+    const along = (cx - from.x) * direction.x + (cy - from.y) * direction.y;
+    if (along <= EPSILON || along > size + EPSILON) return false;
+    const across = Math.abs((cx - from.x) * -direction.y + (cy - from.y) * direction.x);
+    return across <= (area.shape === 'cone' ? along / 2 : 0.5) + EPSILON;
   };
 
   const cells = new Set<string>();

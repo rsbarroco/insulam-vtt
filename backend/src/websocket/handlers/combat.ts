@@ -22,12 +22,12 @@ import { ackFrom, refuseRequest, type SocketAck } from '../ack';
 import { broadcastMapData, withinCeiling, type Token } from '../shared';
 import { bestEffort, campaignSockets, emitCharacterUpdated, stillInCampaign } from '../utils';
 import { getState as getCombatState, setState as setCombatState, someoneActing, turnSerial, type SpellZone, type WeaponMark } from '../initiativeState';
-import { inZone, moveThrough, nearWall, wallLayout, withinMove, zoneDamage, zoneEndsRound, zoneSpellOf, type WallPlacement, type ZoneBoard } from '../../rules/dnd/spellZones';
+import { inZone, middleSquare, moveThrough, nearWall, wallLayout, withinMove, zoneDamage, zoneEndsRound, zoneSaveDeals, zoneSpellOf, type WallPlacement, type ZoneBoard } from '../../rules/dnd/spellZones';
 import { randomUUID } from 'crypto';
 import { resendInitiativeState } from './initiative';
 import { applyHpDelta } from './characters';
 import { CombatActionsSchema, CombatAttackSchema, CombatCheckSchema, CombatDeathSaveSchema, CombatFallSchema, CombatFeatureSchema, CombatRestSchema, CombatStandSchema, CombatSaveSchema, CombatHelpSchema, CombatReadySchema, CombatConcentrateSchema, CombatHealSchema, CombatUndoSchema, CombatReactSchema, CombatZoneSchema } from '../../validators/combat';
-import { actionsFromSheet, actionsFromStatBlock, defencesFromStatBlock, legendaryUses, type AreaOfEffect, type CombatAction, type DamageComponent, type SheetAttack } from '../../rules/dnd/actions';
+import { actionsFromSheet, actionsFromStatBlock, defencesFromStatBlock, legendaryUses, type AreaOfEffect, type CombatAction, type DamageComponent } from '../../rules/dnd/actions';
 import { castWithSlot, concentrationSpellsOf, findSpell, spellMechanics, freeCastOf, freeCastsLeft, slotsLeft, spellActionsFromSheet, spellSaveDCFor, withSlotSpent, type SheetSpellcasting, type Spell } from '../../rules/dnd/spells';
 import { chosenConditions, immuneByStatBlock, spellConditionsOf, targetableType, type SpellConditions } from '../../rules/dnd/spellConditions';
 import { resolveSave, type SaveResult } from '../../rules/dnd/resolveSave';
@@ -119,6 +119,7 @@ import {
   eldritchSmiteDamage,
   FIENDISH_VIGOR_TEMPORARY_HIT_POINTS,
   fiendishResilience,
+  attacksWithPactWeapon,
   hasOwnLuckLeft,
   HURL_THROUGH_HELL,
   HURL_THROUGH_HELL_DAMAGE,
@@ -182,8 +183,8 @@ interface ActionSummary {
   cost: CombatAction['cost'];
   /** Present when the VTT can make the attack roll. */
   attack: { kind: 'melee' | 'ranged'; bonus: number; reachFeet?: number; rangeFeet?: { normal: number; long: number | null }; damage: string } | null;
-  /** For a spell: its level, and for a levelled one the slot levels the caster can cast it with now; `noSlot` for a stat block's, cast with no slot. */
-  spell: { level: number; slotLevels: number[]; noSlot?: true } | null;
+  /** For a spell: its level, and for a levelled one the slot levels the caster can cast it with now; `noSlot` for a stat block's, cast with no slot. `verbal`: it has a Verbal component; `concentration`: it takes the caster's. */
+  spell: { level: number; slotLevels: number[]; noSlot?: true; verbal?: true; concentration?: true } | null;
   /**
    * Present when the VTT can roll the targets' saving throws. `conditions`: what a failed save gives (a spell of
    * spellConditions.ts), or `chooseCondition`, one of which the caster picks; `targetsPerSlot`: one creature more for
@@ -261,8 +262,18 @@ function damageText(action: CombatAction): string {
   return (action.attack?.damage ?? []).map(damageLine).filter(Boolean).join(' + ');
 }
 
+/** What the menu says of a spell beyond its numbers: a Verbal component (a Silence stops it) and Concentration. */
+function spellMarks(cast: NonNullable<CombatAction['spell']>): { verbal?: true; concentration?: true } {
+  const spell = findSpell(cast.id);
+  return {
+    ...((cast.components ?? spell?.components ?? []).includes('V') ? { verbal: true as const } : {}),
+    ...(spell?.concentration ? { concentration: true as const } : {}),
+  };
+}
+
 function summarizeAction(action: CombatAction, index: number, slots: Record<number, number>, spent: readonly string[] = []): ActionSummary {
   const attack = action.attack;
+  const zoneRow = action.spell && action.source === 'spell' ? zoneSpellOf(action.spell) : null;
   return {
     ...(action.recharge ? { recharge: { min: action.recharge, ready: !spent.includes(action.name) } } : {}),
     ...(action.heal
@@ -281,10 +292,11 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
       : null,
     spell: action.spell
       ? action.freeCast
-        ? { level: action.spell.level, slotLevels: [], noSlot: true }
+        ? { level: action.spell.level, slotLevels: [], noSlot: true, ...spellMarks(action.spell) }
         : {
             level: action.spell.level,
             slotLevels: Object.keys(slots).map(Number).filter((level) => action.spell!.level > 0 && level >= action.spell!.level),
+            ...spellMarks(action.spell),
           }
       : null,
     save: action.save
@@ -292,7 +304,7 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
           ability: action.save.ability,
           dc: action.save.dc,
           halfOnSuccess: action.save.halfOnSuccess,
-          damage: (action.save.damage ?? []).map(damageLine).filter(Boolean).join(' + '),
+          damage: zoneRow && !zoneSaveDeals(zoneRow) ? '' : (action.save.damage ?? []).map(damageLine).filter(Boolean).join(' + '),
           rangeFeet: action.rangeFeet,
           area: action.area,
           ...(action.maxTargets !== undefined ? { maxTargets: action.maxTargets } : {}),
@@ -312,7 +324,7 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
     ...(action.areaHeal ? { areaHeal: `${action.areaHeal.count}d${action.areaHeal.sides}` } : {}),
     ...(action.darts ? { darts: { count: action.darts.count, damage: damageLine(action.darts.damage), rangeFeet: action.rangeFeet ?? 120 } } : {}),
     ...(() => {
-      const row = action.spell && action.source === 'spell' ? zoneSpellOf(action.spell) : null;
+      const row = zoneRow;
       if (!row) return {};
       return {
         zone: {
@@ -360,7 +372,7 @@ function actionsOf(token: Token, sheet: Record<string, unknown> | null): CombatA
   const base = form
     ? actionsFromStatBlock(form.statBlock as unknown as Parameters<typeof actionsFromStatBlock>[0])
     : sheet
-    ? [...actionsFromSheet({ attacks: (sheet.attacks ?? []) as SheetAttack[] }), ...withPotentSpellcasting(sheet, withInvocations(sheet, spellActionsFromSheet(sheet as SheetSpellcasting))), ...channelDivinityActions(sheet), ...paladinChannelActions(sheet), ...intimidatingPresenceActions(sheet)]
+    ? [...actionsFromSheet({ attacks: attacksWithPactWeapon(sheet) }), ...withPotentSpellcasting(sheet, withInvocations(sheet, spellActionsFromSheet(sheet as SheetSpellcasting))), ...channelDivinityActions(sheet), ...paladinChannelActions(sheet), ...intimidatingPresenceActions(sheet)]
     : token.statBlock
       ? [...actionsFromStatBlock(token.statBlock as Parameters<typeof actionsFromStatBlock>[0]), ...statBlockSpellActions(token.statBlock as Parameters<typeof statBlockSpellActions>[0])]
       : [];
@@ -517,7 +529,7 @@ async function applyDealt(
         const saves = deathSavesAfterDamage(readDeathSaves(sheet.deathSaves), before, change.hp.current, hit.critical === true);
         const data = saves ? { ...counted, deathSaves: saves } : counted;
         const updated = await tx.character.update({ where: { id: characterId }, data: { data: toJson(data) } });
-        return { hp: change.hp, sheetChanged: saves || relentlessRage ? updated : null, endured: false };
+        return { hp: extractCharacterHp(DND, data) ?? change.hp, sheetChanged: saves || relentlessRage ? updated : null, endured: false };
       });
       if (relentlessRage) {
         notes.push(`${relentlessRage.line}${applied && 'raged' in applied && applied.raged !== undefined ? `, ${applied.raged} Hit Points` : ''}`);
@@ -6070,7 +6082,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.REST — A D&D 5e character of the campaign rests. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends. A `long` rest with `tokenId` instead of `characterId` is a stat-block creature's (a token with no character sheet on the current map), and with `allTokens: true` every such token's on that map: Hit Points back to the maximum, Temporary Hit Points ended, the uses a day in `metadata.dailyUses` given back and its Recharge and Legendary marks cleared; the DM only, undone with `combat.undo`.
+   * COMBAT.REST — A D&D 5e character of the campaign rests. While a fight is on, a player's `short` and `shortFinish` are refused; the DM's are not. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends. A `long` rest with `tokenId` instead of `characterId` is a stat-block creature's (a token with no character sheet on the current map), and with `allTokens: true` every such token's on that map: Hit Points back to the maximum, Temporary Hit Points ended, the uses a day in `metadata.dailyUses` given back and its Recharge and Legendary marks cleared; the DM only, undone with `combat.undo`.
    */
   socket.on('combat.rest', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6083,6 +6095,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const { characterId: named, tokenId, allTokens, kind, recover, restore } = parsed.data;
       const isDM = socket.role === 'DM';
       if (kind === 'long' && !isDM) return refuseRequest(socket, ack, 'A Long Rest is the DM’s to give');
+      if (!isDM && (kind === 'short' || kind === 'shortFinish') && getCombatState(campaignId).active) {
+        return refuseRequest(socket, ack, 'A Short Rest takes an hour, not one for the middle of a fight. The DM can give one');
+      }
       // A stat-block creature's token, or all of them on the map on screen.
       if (tokenId || allTokens) {
         const map = await currentMap(campaignId);
@@ -7061,7 +7076,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (zoneOptions?.spared?.some((id) => !tokens.some((t) => t.id === id))) return refuseRequest(socket, ack, 'A spared creature is not on the map');
       if (zoneOptions?.wall && !zoneRow?.wall) return refuseRequest(socket, ack, `${action.name} makes no wall`);
       if (zoneRow?.wall && !zoneOptions?.wall) return refuseRequest(socket, ack, `Say where ${action.name} goes: a line to a square, or a ring`);
-      const zoneCenter = zoneRow && zoneRow.area.shape !== 'emanation' ? (point ?? (targetTokens[0] ? standing(targetTokens[0]).cell : null)) : null;
+      const zoneCenter = zoneRow && zoneRow.area.shape !== 'emanation' ? (point ?? (targetTokens[0] ? middleSquare(standing(targetTokens[0])) : null)) : null;
       if (zoneRow && zoneRow.area.shape !== 'emanation') {
         if (!zoneCenter) return refuseRequest(socket, ack, `Aim ${action.name} at a square`);
         // A wall's both ends are within range.
@@ -7567,7 +7582,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         const revived = outcome.result === 'revived';
         const next = { ...sheet, deathSaves: outcome.saves, ...(revived ? { hp: { ...(sheet.hp as object), current: 1 } } : {}) };
         const updated = await tx.character.update({ where: { id: characterId }, data: { data: toJson(next) } });
-        return { outcome, updated, hp: revived ? { current: 1, max: hp.max, temp: hp.temp } : null };
+        return { outcome, updated, hp: extractCharacterHp(DND, next) };
       });
       if ('refusal' in rolled) return refuseRequest(socket, ack, rolled.refusal!);
 
