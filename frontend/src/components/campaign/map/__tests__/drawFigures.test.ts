@@ -206,6 +206,20 @@ describe('drawTokenLabels', () => {
     drawTokenLabels(ctx, others, ground, { zoom: 0.3, pointedId: 'c' });
     expect(texts.sort()).toEqual(['Orc', 'Wolf']);
   });
+
+  it('leaves out names there is no room for, and shows one again while its token is pointed at', () => {
+    const pile = ['Ann', 'Bob', 'Cid', 'Dot'].map((name, i) => token({ id: name, name, cell: { x: 3, y: 3 + i * 0.01 } }));
+    const names = (pointedId?: string) => {
+      const { ctx, texts } = recorder();
+      drawTokenLabels(ctx, pile, ground, { zoom: 2, pointedId });
+      return texts;
+    };
+    const shown = names();
+    expect(shown).toHaveLength(3);
+    const left = pile.find(({ name }) => !shown.includes(name!))!;
+    // Drawn last, over the others, which stay.
+    expect(names(left.id)).toEqual([...shown, left.name]);
+  });
 });
 
 describe('pickToken', () => {

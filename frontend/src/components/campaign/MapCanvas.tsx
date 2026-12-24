@@ -8,8 +8,6 @@ import { ZoomIn, ZoomOut, Maximize2, Grid3x3, Palette, Ghost, Ruler, Zap } from 
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { campaignHasCharacter as campaignHasTokenCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
-import { useTableRoll } from '@/hooks/useTableRoll';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useTokenInitiative, useCharacterHp } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -24,10 +22,9 @@ import type {
   SpiritLayerToggledBroadcast,
   SpiritLayerTokenToggledBroadcast,
   VibeUpdatedBroadcast,
-  Character,
   MapPingedBroadcast,
 } from '@/types';
-import { GameSystem, TokenLayer, TokenType } from '@/types';
+import { GameSystem, TokenLayer } from '@/types';
 import type { WallSegment, FogState, WallType, LightSource } from '@/types/walls';
 import {
   drawMapImage,
@@ -90,18 +87,12 @@ import { useTokenAnimation, useFogRevealAnimation, useCanvasTicker, pulsePhaseAt
 import { playerColor } from '@/utils/playerColor';
 import { characterTokenRequest, readCharacterTokenDrag } from '@/utils/characterTokenDrag';
 import { controlsToken } from '@/utils/tokenOwnership';
-import { ROTATION_STEP, turned } from '@/utils/tokenRotation';
-import { dmTokenControls } from '@/utils/dmTokenMenu';
-import { tokenCopyRequest, clampTokenPosition, copyController } from '@/utils/tokenCopy';
-import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { apiErrorMessage } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
 import api from '@/services/api';
-import CharacterSheetViewerModal from '@/components/character/CharacterSheetViewerModal';
-import CharacterRollPicker from '@/components/campaign/CharacterRollPicker';
-import NpcRollPicker from '@/components/campaign/NpcRollPicker';
-import RemoveTokenDialog from '@/components/campaign/RemoveTokenDialog';
-import { tokenDisplayName, tokenPublicName, characterRollPublicName } from '@/utils/tokenDisplayName';
-import { setTokenFlag } from '@/utils/tokenFlags';
+import TokenMenu from '@/components/campaign/TokenMenu';
+import { useTokenMenu } from './map/useTokenMenu';
+import { tokenDisplayName } from '@/utils/tokenDisplayName';
 import AtmosphereOverlay from '@/components/campaign/AtmosphereOverlay';
 import DmFogControls, { type FogToolMode } from '@/components/campaign/DmFogControls';
 import DmWallControls, { type WallToolMode } from '@/components/campaign/DmWallControls';
@@ -163,7 +154,6 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
   // state watches it, because a request sent before the campaign is joined is
   // dropped unanswered.
   const { socket, joinedEpoch } = useWebSocket();
-  const tableRoll = useTableRoll(socket);
   const { user } = useAuth();
   const isDM = userRole === 'DM';
   // Three stacked canvases. `canvasRef` is the TOP canvas — it
@@ -214,38 +204,12 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
   /** Initiative of the token being pointed at — for the details panel. */
   const hoverInitiative = useTokenInitiative(hoverToken?.id ?? null);
 
-  // Context menu state
-  const [contextMenu, setContextMenu] = useState<{
-    token: Token;
-    x: number;
-    y: number;
-  } | null>(null);
-
   // Door context menu state (right-click on a door segment)
   const [doorContextMenu, setDoorContextMenu] = useState<{
     door: WallSegment;
     x: number; // viewport x
     y: number; // viewport y
   } | null>(null);
-  const contextMenuRef = useRef<HTMLDivElement>(null);
-  const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const [isMovingTokenLayer, setIsMovingTokenLayer] = useState(false);
-  const [contextMenuMoveToMapOpen, setContextMenuMoveToMapOpen] = useState(false);
-  // The token whose Remove from Map is waiting for confirmation.
-  const [removingToken, setRemovingToken] = useState<Token | null>(null);
-  const [isMoveToMapLoading, setIsMoveToMapLoading] = useState(false);
-
-  // Character sheet viewer state
-  // The sheet opened from a token's menu, with the token it was opened from.
-  const [viewingSheet, setViewingSheet] = useState<{ character: Character; tokenId: string } | null>(null);
-
-  // Roll picker (right-click token → Roll...). Carries the token as well as the
-  // character because initiative belongs to the token on the map, not to the
-  // sheet — the same character could be represented by more than one token.
-  const [rollPicker, setRollPicker] = useState<
-    { characterId: string; tokenId: string; canRollInitiative: boolean; x: number; y: number } | null
-  >(null);
-  const [npcRollPicker, setNpcRollPicker] = useState<{ tokenId: string; x: number; y: number } | null>(null);
 
   // DM-only: toggle whether spirit-layer tokens are drawn on canvas
   const [dmShowSpiritTokens, setDmShowSpiritTokens] = useState(true);
@@ -317,6 +281,8 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
   // Right-mouse button panning while a DM tool is active (left-click is reserved for tools)
   const rightPanActiveRef = useRef(false);
   const { toast, showToast, hideToast } = useToast();
+  // The right-click menu of a token and the dialogs it opens (TokenMenu.tsx).
+  const tokenMenu = useTokenMenu({ showToast, onEditToken });
   /** DM "Preview player view" toggle — when true, DM sees lighting as players do. */
   const [dmPreviewPlayerView, setDmPreviewPlayerView] = useState(false);
   const [previewSelection, setPreviewSelection] = useState<PreviewSelection | null>(null);
@@ -2171,89 +2137,6 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
    * Handle right-click (context menu)
    * Cancels any picked-up token before showing menu
    */
-  /**
-   * Whether initiative may be rolled for a token from the map menu.
-   *
-   * Two conditions: the token is already in the initiative order, and the
-   * viewer is either the DM or the token's controller. Rolling is how you take
-   * part in a fight the DM has already put you in — it is not a way to add
-   * yourself to one, which is why being in the order is required rather than
-   * implied.
-   *
-   * The combat snapshot is read imperatively instead of subscribed to: this
-   * component deliberately avoids re-rendering the canvas when a combatant's HP
-   * ticks (see `useCurrentTurnTokenId`), and the answer is only needed at the
-   * moment of a right-click.
-   */
-  // The sheet and roll entries, by the same rules as the initiative tracker's
-  // menu (utils/tokenCharacter).
-  const campaignHasCharacter = (characterId: string): boolean => campaignHasTokenCharacter(campaign, characterId);
-  const canRollForToken = (token: Token): boolean => canRollTokenCharacter(user, campaign, token);
-
-  /**
-   * Whether this viewer may turn a token: the DM any token, anyone else a
-   * token they control, as for moving it. The server checks the same.
-   */
-  const canRotateToken = (token: Token): boolean => isDM || controlsToken(token, user?.id, userRole);
-
-  /**
-   * Whether the token menu offers this viewer anything. The DM always has the
-   * token actions; anyone else has the character's sheet and rolls, and
-   * turning a token they control, so a creature or an object they do not
-   * control would open an empty box.
-   */
-  const tokenMenuHasItems = (token: Token): boolean =>
-    canRotateToken(token) || (!!token.characterId && (campaignHasCharacter(token.characterId) || canRollForToken(token)));
-
-  /**
-   * Turn a token one step, shown at once and put back if the server refuses.
-   * Read from the store, so presses in a menu that stays open add up.
-   */
-  const rotateToken = async (tokenId: string, step: number) => {
-    if (!campaign?.id || !currentMap?.id) return;
-    const token = useGameStore.getState().tokens[tokenId];
-    if (!token) return;
-    const before = token.rotation;
-    const rotation = turned(before, step);
-    useGameStore.getState().patchToken(tokenId, { rotation });
-    try {
-      await api.updateToken(campaign.id, currentMap.id, tokenId, { rotation });
-    } catch (err) {
-      useGameStore.getState().patchToken(tokenId, { rotation: before });
-      showToast(apiErrorMessage(err) || 'Could not turn the token', 'error');
-    }
-  };
-
-  const canRollInitiativeFor = (token: Token): boolean => {
-    const combat = useGameStore.getState().combat;
-    if (!combat.combatants.some((c) => c.tokenId === token.id)) return false;
-    if (isDM) return true;
-    // Once combat is under way a re-roll re-sorts the order and can skip a
-    // turn, so that is the DM's call; and a spectator controls no token. The
-    // server enforces both.
-    if (combat.active) return false;
-    return controlsToken(token, user?.id, userRole);
-  };
-
-  /**
-   * Roll initiative for a token, sending the result to the tracker rather than
-   * only to the dice log.
-   *
-   * No dice expression is sent. The server works out what initiative means for
-   * this combatant from its character sheet or stat block — it is the only side
-   * holding either, and some systems do not roll at all. That also means this
-   * and the tracker's own die button cannot disagree.
-   */
-  const rollInitiativeForToken = (tokenId: string) => {
-    if (!socket || !currentMap) return;
-    const token = tokens.find((t) => t.id === tokenId);
-    socket.emitInitiativeRoll({
-      tokenId,
-      mapId: currentMap.id,
-      characterName: token ? tokenPublicName(token) : undefined,
-    });
-  };
-
   const handleContextMenu = (e: { clientX: number; clientY: number; preventDefault: () => void }) => {
     e.preventDefault();
     if (!canvasRef.current || !currentMap) return;
@@ -2277,11 +2160,11 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
     // Check tokens first — they sit on a higher visual layer than doors. A
     // token whose menu would be empty for this viewer is passed over.
     const token = getTokenAtPosition(gridCoords.x, gridCoords.y);
-    if (token && tokenMenuHasItems(token)) {
-      setContextMenu({ token, x: e.clientX, y: e.clientY });
+    if (token && tokenMenu.hasItems(token)) {
+      tokenMenu.openAt(token, e.clientX, e.clientY);
       return;
     }
-    setContextMenu(null);
+    tokenMenu.close();
 
     // Door hit-test: right-click opens the full door state menu (only in pan
     // mode), for a door the map offers this viewer
@@ -2361,19 +2244,6 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
     };
   }, [handleWheel]);
 
-  /**
-   * Close context menu when clicking elsewhere
-   */
-  useEffect(() => {
-    const handleClick = () => {
-      setContextMenu(null);
-      setContextMenuMoveToMapOpen(false);
-    };
-    if (!contextMenu) return;
-    window.addEventListener('click', handleClick);
-    return () => window.removeEventListener('click', handleClick);
-  }, [contextMenu]);
-
   // Close door context menu on any left-click outside it
   useEffect(() => {
     if (!doorContextMenu) return;
@@ -2381,20 +2251,6 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
     window.addEventListener('click', handleClick);
     return () => window.removeEventListener('click', handleClick);
   }, [doorContextMenu]);
-
-  // After context menu renders, adjust position so it doesn't overflow the viewport
-  useEffect(() => {
-    if (!contextMenu || !contextMenuRef.current) {
-      setContextMenuPos(null);
-      return;
-    }
-    const rect = contextMenuRef.current.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const adjustedX = contextMenu.x + rect.width > vw ? Math.max(0, contextMenu.x - rect.width) : contextMenu.x;
-    const adjustedY = contextMenu.y + rect.height > vh ? Math.max(0, contextMenu.y - rect.height) : contextMenu.y;
-    setContextMenuPos({ x: adjustedX, y: adjustedY });
-  }, [contextMenu]);
 
   // (Token tween + fog reveal rAF loops live in ./map/useMapAnimations)
 
@@ -3090,469 +2946,7 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
         </div>
       )}
 
-      {/* Token Context Menu.
-
-          `flex flex-col` is what actually makes this fit its content, and it
-          has to be paired with `w-max`. A <button> is inline-block by default,
-          so in plain block layout every item shared one inline formatting
-          context and the menu's max-content width came out as the *sum* of all
-          the labels laid end to end — measured at 935px for an eleven-item
-          menu, which is why it stretched most of the way across the screen.
-          The items only looked stacked because `w-full` pushed each onto its
-          own line. In a flex column they are real block-level items, so
-          max-content is the *widest* label instead of the total.
-
-          `max-w` is now only a guard against one very long label (a map name
-          in the Move to Map submenu), not the thing doing the sizing. */}
-      {contextMenu && (
-        <div
-          ref={contextMenuRef}
-          className="fixed z-50 glass-panel bg-parchment/95 backdrop-blur-xs border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem]"
-          style={{
-            left: `${contextMenuPos ? contextMenuPos.x : contextMenu.x}px`,
-            top: `${contextMenuPos ? contextMenuPos.y : contextMenu.y}px`,
-            visibility: contextMenuPos ? 'visible' : 'hidden',
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {contextMenu.token.characterId && (
-            <>
-              {/* Only for a character of this campaign, which every member
-                  may read, and whose campaign is the one the sheet is opened
-                  in, so it is shown Edit by this campaign's role. A token
-                  keeps its character after the character leaves. */}
-              {campaignHasCharacter(contextMenu.token.characterId) && (
-                <button
-                  className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                  onClick={async () => {
-                    const characterId = contextMenu.token.characterId!;
-                    const tokenId = contextMenu.token.id;
-                    setContextMenu(null);
-                    try {
-                      const { character } = await api.getCharacter(characterId);
-                      setViewingSheet({ character, tokenId });
-                    } catch (err) {
-                      console.error('Failed to load character sheet:', errorSummary(err));
-                      showToast(apiErrorMessage(err) || 'Could not open that character sheet.', 'error');
-                    }
-                  }}
-                >
-                  View Character Sheet
-                </button>
-              )}
-              {canRollForToken(contextMenu.token) && (
-                <button
-                  className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                  onClick={() => {
-                    const token = contextMenu.token;
-                    const picker = {
-                      characterId: token.characterId!,
-                      tokenId: token.id,
-                      canRollInitiative: canRollInitiativeFor(token),
-                      x: contextMenu.x,
-                      y: contextMenu.y,
-                    };
-                    setContextMenu(null);
-                    setRollPicker(picker);
-                  }}
-                >
-                  Roll...
-                </button>
-              )}
-            </>
-          )}
-
-          {/* Rotate Left / Right: the DM on any token, a player on a token
-              they control. The menu stays open so presses add up. */}
-          {canRotateToken(contextMenu.token) && (
-            <>
-              <button
-                className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                title={`Turn ${ROTATION_STEP} degrees anticlockwise`}
-                onClick={() => { void rotateToken(contextMenu.token.id, -ROTATION_STEP); }}
-              >
-                Rotate Left
-              </button>
-              <button
-                className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                title={`Turn ${ROTATION_STEP} degrees clockwise`}
-                onClick={() => { void rotateToken(contextMenu.token.id, ROTATION_STEP); }}
-              >
-                Rotate Right
-              </button>
-            </>
-          )}
-
-          {userRole === 'DM' && (() => {
-            const cmToken = contextMenu.token;
-            const cmType = cmToken.type ?? (cmToken.characterId ? TokenType.PLAYER : TokenType.NPC);
-            const controls = dmTokenControls(cmType);
-            return (
-            <>
-              {/* Roll... — NPC tokens only. The `characterId` check is what
-                  actually enforces "player tokens have their own Roll above":
-                  a token can be typed NPC *and* still be bound to a character
-                  (a companion, or a PC the DM re-typed), and that combination
-                  rendered this entry a second time. */}
-              {cmType === TokenType.NPC && !cmToken.characterId && (
-                <button
-                  className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                  onClick={() => {
-                    const tokenId = cmToken.id;
-                    const x = contextMenu.x;
-                    const y = contextMenu.y;
-                    setContextMenu(null);
-                    setNpcRollPicker({ tokenId, x, y });
-                  }}
-                >
-                  Roll...
-                </button>
-              )}
-
-              {/* Edit Token — every token type. The editor shows a player token
-                  its name, image, darkvision and controller; the NPC-only
-                  sections stay hidden. */}
-              {(
-                <button
-                  className="w-full px-4 py-2 text-left text-sm text-brand-ink font-medium hover:bg-moss-green/10 transition-colors"
-                  onClick={() => {
-                    setContextMenu(null);
-                    onEditToken?.(cmToken);
-                  }}
-                >
-                  Edit Token
-                </button>
-              )}
-
-              {/* Add to Initiative — DM only */}
-              {currentMap && (
-                <button
-                  className="w-full px-4 py-2 text-left text-sm text-accent-ink hover:bg-warm-amber/10 transition-colors"
-                  onClick={() => {
-                    const token = contextMenu.token;
-                    setContextMenu(null);
-                    socket?.emitInitiativeAdd({ tokenId: token.id, mapId: currentMap.id });
-                  }}
-                >
-                  Add to Initiative
-                </button>
-              )}
-
-              {/* Long Rest — a token with no character sheet (a stat-block
-                  creature), in a D&D campaign: Hit Points and uses a day come
-                  back. Undone with the turn bar's Undo. */}
-              {!cmToken.characterId && (!campaign?.gameSystem || campaign.gameSystem === GameSystem.DND_5E) && (
-                <button
-                  className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                  onClick={async () => {
-                    setContextMenu(null);
-                    if (!socket) return;
-                    const answer = await socket.restTokens({ tokenId: cmToken.id });
-                    showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'success' : 'error');
-                  }}
-                >
-                  Long Rest
-                </button>
-              )}
-
-              {/* Duplicate Token — all types, DM only */}
-              <button
-                className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                onClick={async () => {
-                  if (!campaign?.id || !currentMap?.id) return;
-                  const token = contextMenu.token;
-                  setContextMenu(null);
-                  try {
-                    // Place the copy one cell along, clamped to the map
-                    const position = clampTokenPosition(
-                      { x: token.position.x + 1, y: token.position.y + 1 },
-                      token.size,
-                      currentMap
-                    );
-                    const result = await api.addToken(campaign.id, currentMap.id, {
-                      ...tokenCopyRequest(token, position),
-                      // A copy starts fresh and belongs to nobody's character:
-                      // two tokens on one sheet would follow the same hit
-                      // points and both count as that player's own.
-                      characterId: null,
-                      controlledBy: copyController(token.controlledBy, campaign?.memberships),
-                      hp: token.hp ? { current: token.hp.max, max: token.hp.max, temp: 0 } : null,
-                      conditions: [],
-                    });
-                    useGameStore.getState().addToken(result.token);
-                  } catch (err) {
-                    // A copy is a new token, so an older one whose fields predate
-                    // validation is refused: say which, so the DM can fix it in Edit Token.
-                    showToast(apiErrorMessage(err) || 'Failed to duplicate the token', 'error');
-                  }
-                }}
-              >
-                Duplicate Token
-              </button>
-
-              {/* Save as Template — DM only */}
-              <button
-                className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                onClick={async () => {
-                  if (!campaign?.id) return;
-                  const token = contextMenu.token;
-                  setContextMenu(null);
-                  try {
-                    await api.saveTokenAsTemplate(campaign.id, {
-                      name: token.name,
-                      imageUrl: token.imageUrl || null,
-                      type: token.type,
-                      disposition: token.disposition,
-                      displayMode: token.displayMode || 'pog',
-                      figure: token.figure ?? null,
-                      size: token.size,
-                      notes: token.notes || null,
-                      hp: token.hp || null,
-                      showHpBar: token.showHpBar,
-                      statBlock: token.statBlock || null,
-                      sightRadius: token.sightRadius ?? null,
-                    });
-                    showToast(`Saved ${tokenDisplayName(token)} as a template`, 'success');
-                  } catch (err) {
-                    showToast(apiErrorMessage(err) || 'Could not save the token as a template', 'error');
-                  }
-                }}
-              >
-                Save as Template
-              </button>
-
-              {/* Hide from / Reveal to players — every token; see utils/dmTokenMenu.ts */}
-              {controls.hide && (
-                <button
-                  className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                  onClick={async () => {
-                    if (!campaign?.id || !currentMap?.id) return;
-                    const token = contextMenu.token;
-                    setContextMenu(null);
-                    try {
-                      await setTokenFlag(campaign.id, currentMap.id, token, 'visible', !token.visible);
-                    } catch (err) {
-                      showToast(apiErrorMessage(err) || (token.visible ? 'Could not hide the token from players' : 'Could not show the token to players'), 'error');
-                    }
-                  }}
-                >
-                  {cmToken.visible ? 'Hide from Players' : 'Reveal to Players'}
-                </button>
-              )}
-
-              {/* Obscure / Reveal identity — every token; see utils/dmTokenMenu.ts */}
-              {controls.obscure && (
-                <button
-                  className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10 transition-colors"
-                  onClick={async () => {
-                    if (!campaign?.id || !currentMap?.id) return;
-                    const token = contextMenu.token;
-                    setContextMenu(null);
-                    try {
-                      await setTokenFlag(campaign.id, currentMap.id, token, 'obscured', !token.obscured);
-                    } catch (err) {
-                      showToast(apiErrorMessage(err) || (token.obscured ? "Could not reveal the token's identity" : "Could not obscure the token's identity"), 'error');
-                    }
-                  }}
-                >
-                  {cmToken.obscured ? 'Reveal Identity' : 'Obscure Identity'}
-                </button>
-              )}
-
-              {/* Spirit Realm toggle — creatures cross planes, scenery does not */}
-              {controls.crossPlanes && (
-                contextMenu.token.layer === TokenLayer.TOKEN ? (
-                  <button
-                    disabled={isMovingTokenLayer}
-                    className="w-full px-4 py-2 text-left text-sm text-spirit-ink hover:bg-spirit-purple/10 transition-colors disabled:opacity-50"
-                    onClick={async () => {
-                      if (!campaign?.id || !currentMap?.id) return;
-                      setIsMovingTokenLayer(true);
-                      const token = contextMenu.token;
-                      setContextMenu(null);
-                      try {
-                        await api.updateToken(campaign.id, currentMap.id, token.id, { layer: TokenLayer.SPIRIT });
-                        useGameStore.getState().patchToken(token.id, { layer: TokenLayer.SPIRIT });
-                      } catch (err) {
-                        showToast(apiErrorMessage(err) || 'Could not send the token to the spirit realm', 'error');
-                      } finally {
-                        setIsMovingTokenLayer(false);
-                      }
-                    }}
-                  >
-                    {isMovingTokenLayer ? 'Moving…' : 'Send to Spirit Realm'}
-                  </button>
-                ) : (
-                  <button
-                    disabled={isMovingTokenLayer}
-                    className="w-full px-4 py-2 text-left text-sm text-brand-ink hover:bg-moss-green/10 transition-colors disabled:opacity-50"
-                    onClick={async () => {
-                      if (!campaign?.id || !currentMap?.id) return;
-                      setIsMovingTokenLayer(true);
-                      const token = contextMenu.token;
-                      setContextMenu(null);
-                      try {
-                        await api.updateToken(campaign.id, currentMap.id, token.id, { layer: TokenLayer.TOKEN });
-                        useGameStore.getState().patchToken(token.id, { layer: TokenLayer.TOKEN });
-                      } catch (err) {
-                        showToast(apiErrorMessage(err) || 'Could not return the token to the material plane', 'error');
-                      } finally {
-                        setIsMovingTokenLayer(false);
-                      }
-                    }}
-                  >
-                    {isMovingTokenLayer ? 'Moving…' : 'Return to Material Plane'}
-                  </button>
-                )
-              )}
-
-              <div className="h-px bg-moss-green/20 my-1" />
-
-              {/* Move to another map */}
-              {(campaign?.maps ?? []).filter((m) => m.id !== currentMap?.id).length > 0 && (
-                <div>
-                  <button
-                    className="w-full px-4 py-2 text-left text-sm text-accent-ink hover:bg-warm-amber/10 transition-colors flex items-center justify-between"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setContextMenuMoveToMapOpen(!contextMenuMoveToMapOpen);
-                    }}
-                  >
-                    <span>Move to Map…</span>
-                    <span className="text-xs opacity-60">▶</span>
-                  </button>
-                  {contextMenuMoveToMapOpen && (
-                    <div className="bg-parchment/80 border-t border-moss-green/10 px-2 py-1 space-y-0.5">
-                      {isMoveToMapLoading ? (
-                        <p className="text-xs text-stone-gray px-2 py-1">Moving…</p>
-                      ) : (
-                        (campaign?.maps ?? [])
-                          .filter((m) => m.id !== currentMap?.id)
-                          .map((targetMap) => (
-                            <button
-                              key={targetMap.id}
-                              className="w-full px-2 py-1.5 text-left text-xs text-charcoal hover:bg-moss-green/10 rounded-sm transition-colors"
-                              onClick={async () => {
-                                if (!campaign?.id || !currentMap?.id) return;
-                                const token = contextMenu.token;
-                                setContextMenu(null);
-                                setContextMenuMoveToMapOpen(false);
-                                setIsMoveToMapLoading(true);
-                                try {
-                                  // One request: the server moves the token as it is and
-                                  // tells everyone on this map itself.
-                                  await api.moveTokens(campaign.id, currentMap.id, [token.id], targetMap.id);
-                                  useGameStore.getState().removeToken(token.id);
-                                } catch (err) {
-                                  showToast(apiErrorMessage(err) || 'Failed to move the token to that map', 'error');
-                                } finally {
-                                  setIsMoveToMapLoading(false);
-                                }
-                              }}
-                            >
-                              {targetMap.name}
-                            </button>
-                          ))
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="h-px bg-moss-green/20 my-1" />
-
-              {/* Asks first, through the same dialog as the Token Roster. */}
-              <button
-                className="w-full px-4 py-2 text-left text-sm text-danger-ink hover:bg-danger/10 transition-colors"
-                onClick={() => {
-                  setRemovingToken(contextMenu.token);
-                  setContextMenu(null);
-                }}
-              >
-                Remove from Map
-              </button>
-            </>
-            );
-          })()}
-        </div>
-      )}
-
-      <RemoveTokenDialog
-        token={removingToken}
-        onCancel={() => setRemovingToken(null)}
-        onConfirm={async () => {
-          const token = removingToken;
-          setRemovingToken(null);
-          if (!token || !campaign?.id || !currentMap?.id) return;
-          try {
-            await api.deleteToken(campaign.id, currentMap.id, token.id);
-            useGameStore.getState().removeToken(token.id);
-          } catch (err) {
-            showToast(apiErrorMessage(err) || 'Failed to remove the token', 'error');
-          }
-        }}
-      />
-
-      {/* Character Sheet Viewer (opened from token context menu) */}
-      {viewingSheet && campaign && (() => {
-        const membership = campaign.memberships?.find((m) => m.userId === user?.id);
-        if (!membership) return null;
-        return (
-          <CharacterSheetViewerModal
-            character={viewingSheet.character}
-            campaignId={campaign.id}
-            membership={membership}
-            // Rolls from it reach the whole table, as from Roll... below.
-            publicName={characterRollPublicName(tokens.find((t) => t.id === viewingSheet.tokenId), user?.id)}
-            onClose={() => setViewingSheet(null)}
-          />
-        );
-      })()}
-
-      {/* Roll Picker (opened from token context menu) */}
-      {rollPicker && (
-        <CharacterRollPicker
-          characterId={rollPicker.characterId}
-          onSpendHitDie={(index) =>
-            socket?.emitHitDiceSpend({ characterId: rollPicker.characterId, index })
-          }
-          anchorX={rollPicker.x}
-          anchorY={rollPicker.y}
-          // The dice log goes to the whole table, so an obscured token's
-          // rolls are filed under the name everyone may see.
-          publicName={characterRollPublicName(tokens.find((t) => t.id === rollPicker.tokenId), user?.id)}
-          onRoll={(expression, purpose, characterName) =>
-            tableRoll({ expression, purpose, characterName })
-          }
-          // Only offered when this token is already in the initiative order and
-          // this viewer may roll for it — the DM for anyone, a player for a
-          // token they control. The server checks the same thing.
-          onRollInitiative={
-            rollPicker.canRollInitiative
-              ? () => rollInitiativeForToken(rollPicker.tokenId)
-              : undefined
-          }
-          onClose={() => setRollPicker(null)}
-        />
-      )}
-
-      {/* NPC Roll Picker (DM-only, opened from token context menu) */}
-      {npcRollPicker && (() => {
-        const npcToken = tokens.find((t) => t.id === npcRollPicker.tokenId);
-        if (!npcToken) return null;
-        return (
-          <NpcRollPicker
-            token={npcToken}
-            gameSystem={campaign?.gameSystem ?? 'DND_5E'}
-            anchorX={npcRollPicker.x}
-            anchorY={npcRollPicker.y}
-            onRoll={(expression, purpose, characterName) =>
-            tableRoll({ expression, purpose, characterName })
-          }
-            onClose={() => setNpcRollPicker(null)}
-          />
-        );
-      })()}
+      <TokenMenu menu={tokenMenu} />
 
       {/* Door Context Menu — right-click on a door segment.
           Same flex-column sizing as the token menu above; see the note there. */}

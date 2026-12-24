@@ -38,6 +38,7 @@ import {
   type FigureSide,
 } from './figureRaster';
 import type { WalkPose } from './figureWalk';
+import { placeLabels, type LabelPlacement, type Rect } from './labelPlacement';
 
 /** A figure as the scene draws it: the choices of a made one, or loaded pictures. */
 export type IsoFigure =
@@ -92,7 +93,7 @@ const STAND_SHARE = 0.22;
 const PICTURE_CELLS = 1.6;
 const MADE_CELLS = 1.7;
 /** The way a token faces that never moved: towards the viewer in the first view. */
-const FIRST_FACING: Facing = 2;
+export const FIRST_FACING: Facing = 2;
 
 const COLOURS = {
   shadow: 'rgba(0, 0, 0, 0.35)',
@@ -100,6 +101,7 @@ const COLOURS = {
   ringCasing: 'rgba(0, 0, 0, 0.8)',
   track: 'rgba(15, 15, 15, 0.8)',
   nameBack: 'rgba(15, 15, 15, 0.62)',
+  pointedNameBack: 'rgba(15, 15, 15, 0.92)',
   nameText: '#ffffff',
   condition: 'rgba(245, 158, 11, 0.96)',
   conditionInk: '#2b2115',
@@ -390,17 +392,50 @@ function pill(
   ctx.fill();
 }
 
+/** The placement of the names in the last frame, kept by whoever draws the board. */
+export interface LabelMemory {
+  placement: LabelPlacement | null;
+}
+
+/** What is said over one token's head, measured, in CSS pixels at the board's zoom. */
+interface Head {
+  readonly token: IsoToken;
+  readonly x: number;
+  /** Where its name's foot goes: over its bar. */
+  readonly bottom: number;
+  readonly bar: Rect | null;
+  readonly name: { readonly text: string; readonly width: number } | null;
+  readonly marks: readonly string[];
+  readonly hidesAtRest: boolean;
+}
+
+const BAR_HEIGHT = 5;
+const NAME_SIZE = 11;
+const NAME_HEIGHT = NAME_SIZE + 5;
+const MARK = { width: 19, height: 13, gap: 2.5 } as const;
+
+const marksWidth = (count: number) => count * MARK.width + (count - 1) * MARK.gap;
+
 /**
  * Over each token's head: its hit point bar, its name and its conditions, in
  * that order upwards. They keep their size on screen at any zoom. On a board
  * too small for them all, a name is shown only for the token whose turn it
  * is or that is pointed at.
+ *
+ * Names keep off each other (labelPlacement.ts): the token whose turn it is
+ * goes first, then the nearest the viewer. The token pointed at has its name
+ * drawn last, over the others, which stay where they are.
  */
 export function drawTokenLabels(
   ctx: CanvasRenderingContext2D,
   tokens: readonly IsoToken[],
   ground: Ground,
-  options: { zoom: number; pixelRatio?: number; pointedId?: string | null }
+  options: {
+    zoom: number;
+    pixelRatio?: number;
+    pointedId?: string | null;
+    memory?: LabelMemory;
+  }
 ): void {
   const { view } = ground;
   /** One CSS pixel, in iso pixels. */
@@ -412,8 +447,8 @@ export function drawTokenLabels(
   );
 
   ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.font = `600 ${NAME_SIZE}px 'Inter', system-ui, sans-serif`;
+  const heads: Head[] = [];
   for (const token of nearestLast) {
     const singled = Boolean(token.ring) || token.id === options.pointedId;
     const showBar = token.hp && token.hp.max > 0 && (singled || tile >= SHOW_FROM.bar);
@@ -422,63 +457,115 @@ export function drawTokenLabels(
     if (!showBar && !showName && !showConditions) continue;
 
     const foot = tokenFoot(token, ground);
-    let bottom = bodyTop(token, foot, view) - 4 * px;
-    ctx.globalAlpha = Math.max(0.6, token.alpha);
-
-    if (showBar && token.hp) {
-      const { current, max, temp } = token.hp;
-      const share = Math.max(0, Math.min(1, current / max));
-      const width = Math.max(Math.min(halfW * 1.1 * reachOf(token.size), 120 * px), 18 * px);
-      const height = 5 * px;
-      const left = foot.x - width / 2;
-      const top = bottom - height;
-      pill(ctx, left - px, top - px, width + 2 * px, height + 2 * px, COLOURS.track);
-      if (share > 0)
-        pill(
-          ctx,
-          left,
-          top,
-          Math.max(height, width * share),
-          height,
-          hueColour(HP_HUES[hpTier(share)])
-        );
-      if (temp > 0) {
-        const extra = Math.max(height, width * Math.min(1, temp / max));
-        pill(ctx, left + width - extra, top, extra, height, TEMP_HP_FILL);
-      }
-      bottom = top - 4 * px;
+    const x = foot.x / px;
+    let bottom = bodyTop(token, foot, view) / px - 4;
+    let bar: Rect | null = null;
+    if (showBar) {
+      const width = Math.max(Math.min((halfW * 1.1 * reachOf(token.size)) / px, 120), 18);
+      bar = { left: x - width / 2, right: x + width / 2, top: bottom - BAR_HEIGHT, bottom };
+      bottom = bar.top - 4;
     }
-
+    let name: Head['name'] = null;
     if (showName && token.name) {
-      const name =
+      const text =
         token.name.length > LONGEST_NAME ? `${token.name.slice(0, LONGEST_NAME - 1)}…` : token.name;
-      const size = 11 * px;
-      ctx.font = `600 ${size}px 'Inter', system-ui, sans-serif`;
-      const width = ctx.measureText(name).width + 10 * px;
-      const height = size + 5 * px;
-      pill(ctx, foot.x - width / 2, bottom - height, width, height, COLOURS.nameBack);
-      ctx.fillStyle = COLOURS.nameText;
-      ctx.fillText(name, foot.x, bottom - height / 2 + size * 0.05);
-      bottom -= height + 3 * px;
+      name = { text, width: ctx.measureText(text).width + 10 };
     }
+    const marks = showConditions
+      ? (token.conditions ?? []).slice(0, MAX_CONDITION_BADGES).map(conditionAbbreviation)
+      : [];
+    const more = (token.conditions?.length ?? 0) - MAX_CONDITION_BADGES;
+    if (marks.length > 0 && more > 0) marks.push(`+${more}`);
+    const hidesAtRest = tile < SHOW_FROM.name && !token.ring;
+    heads.push({ token, x, bottom, bar, name, marks, hidesAtRest });
+  }
+  if (heads.length === 0) {
+    ctx.restore();
+    return;
+  }
 
-    if (showConditions && token.conditions) {
-      const more = token.conditions.length - MAX_CONDITION_BADGES;
-      const marks = token.conditions.slice(0, MAX_CONDITION_BADGES).map(conditionAbbreviation);
-      if (more > 0) marks.push(`+${more}`);
-      const [width, height, gap] = [19 * px, 13 * px, 2.5 * px];
-      let left = foot.x - (marks.length * width + (marks.length - 1) * gap) / 2;
-      ctx.font = `bold ${height * 0.62}px 'Inter', system-ui, sans-serif`;
-      marks.forEach((mark, index) => {
-        const isCount = index === MAX_CONDITION_BADGES;
-        pill(ctx, left, bottom - height, width, height, isCount ? COLOURS.more : COLOURS.condition);
-        ctx.fillStyle = isCount ? COLOURS.moreInk : COLOURS.conditionInk;
-        ctx.fillText(mark, left + width / 2, bottom - height / 2 + height * 0.03);
-        left += width + gap;
-      });
+  // A name only pointing shows is no part of the placement, so that pointing
+  // about moves nothing.
+  const wishes = heads
+    .filter((head) => head.name && !head.hidesAtRest)
+    .reverse()
+    .sort((a, b) => Number(Boolean(b.token.ring)) - Number(Boolean(a.token.ring)))
+    .map(({ token, x, bottom, name, marks }) => ({
+      id: token.id,
+      x,
+      bottom,
+      width: Math.max(name!.width, marks.length > 0 ? marksWidth(marks.length) : 0),
+      height: NAME_HEIGHT + (marks.length > 0 ? 3 + MARK.height : 0),
+    }));
+  const bars = heads.flatMap(({ bar }) => (bar ? [bar] : []));
+  const placement = placeLabels(wishes, bars, options.memory?.placement);
+  if (options.memory) options.memory.placement = placement;
+
+  ctx.scale(px, px);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const isPointed = ({ token }: Head) => token.id === options.pointedId;
+  for (const head of [...heads.filter((h) => !isPointed(h)), ...heads.filter(isPointed)])
+    drawHead(ctx, head, placement.get(head.token.id) ?? null, isPointed(head));
+  ctx.restore();
+}
+
+/** `lift` is how far the name is raised off the bar, or null when there was no room for it. */
+function drawHead(
+  ctx: CanvasRenderingContext2D,
+  { token, x, bottom, bar, name, marks }: Head,
+  lift: number | null,
+  pointed: boolean
+): void {
+  ctx.globalAlpha = Math.max(0.6, token.alpha);
+
+  if (bar && token.hp) {
+    const { current, max, temp } = token.hp;
+    const share = Math.max(0, Math.min(1, current / max));
+    const width = bar.right - bar.left;
+    pill(ctx, bar.left - 1, bar.top - 1, width + 2, BAR_HEIGHT + 2, COLOURS.track);
+    if (share > 0) {
+      const colour = hueColour(HP_HUES[hpTier(share)]);
+      pill(ctx, bar.left, bar.top, Math.max(BAR_HEIGHT, width * share), BAR_HEIGHT, colour);
+    }
+    if (temp > 0) {
+      const extra = Math.max(BAR_HEIGHT, width * Math.min(1, temp / max));
+      pill(ctx, bar.right - extra, bar.top, extra, BAR_HEIGHT, TEMP_HP_FILL);
     }
   }
-  ctx.restore();
+
+  const showsName = name && (lift !== null || pointed);
+  let foot = bottom - (showsName ? (lift ?? 0) : 0);
+  if (showsName) {
+    if (foot < bottom - 4) {
+      // Raised: a line down to its own token.
+      ctx.beginPath();
+      ctx.moveTo(x, foot);
+      ctx.lineTo(x, bottom);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = COLOURS.nameBack;
+      ctx.stroke();
+    }
+    const colour = pointed ? COLOURS.pointedNameBack : COLOURS.nameBack;
+    pill(ctx, x - name.width / 2, foot - NAME_HEIGHT, name.width, NAME_HEIGHT, colour);
+    ctx.font = `600 ${NAME_SIZE}px 'Inter', system-ui, sans-serif`;
+    ctx.fillStyle = COLOURS.nameText;
+    ctx.fillText(name.text, x, foot - NAME_HEIGHT / 2 + NAME_SIZE * 0.05);
+    foot -= NAME_HEIGHT + 3;
+  }
+
+  if (marks.length > 0) {
+    let left = x - marksWidth(marks.length) / 2;
+    ctx.font = `bold ${MARK.height * 0.62}px 'Inter', system-ui, sans-serif`;
+    marks.forEach((mark, index) => {
+      const isCount = index === MAX_CONDITION_BADGES;
+      const colour = isCount ? COLOURS.more : COLOURS.condition;
+      pill(ctx, left, foot - MARK.height, MARK.width, MARK.height, colour);
+      ctx.fillStyle = isCount ? COLOURS.moreInk : COLOURS.conditionInk;
+      ctx.fillText(mark, left + MARK.width / 2, foot - MARK.height / 2 + MARK.height * 0.03);
+      left += MARK.width + MARK.gap;
+    });
+  }
 }
 
 /** Whether a point, in iso pixels, is on a token's body. */

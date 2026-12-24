@@ -17,6 +17,7 @@ import type {
   PactDamageType,
 } from '@/types';
 import type socketService from '@/services/socket';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import Button from '@/components/ui/Button';
 import { useGameStore } from '@/stores/gameStore';
 import LandsAidPicker from './LandsAidPicker';
@@ -61,6 +62,10 @@ interface AttackMenuProps {
   onClose: () => void;
   /** An empty square the area is aimed at, rather than a creature: only area effects are offered. */
   point?: { x: number; y: number };
+  /** Open the target's own menu instead. Left out when it has none for this viewer. */
+  onOther?: () => void;
+  /** Put the carried attacker down on the square clicked after all, where that is allowed. */
+  onPutDown?: () => void;
 }
 
 type Area = NonNullable<NonNullable<CombatActionSummary['save']>['area']>;
@@ -317,7 +322,10 @@ export default function AttackMenu({
   onResolved,
   onClose,
   point,
+  onOther,
+  onPutDown,
 }: AttackMenuProps) {
+  const dialogRef = useFocusTrap(true, onClose);
   const [actions, setActions] = useState<CombatActionSummary[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [mode, setMode] = useState<AttackMode>('normal');
@@ -711,6 +719,7 @@ export default function AttackMenu({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-label={`${attacker.name} attacks ${target.name}`}
       className="absolute z-30 glass-panel p-3 space-y-2 w-72 overflow-y-auto overscroll-contain bg-parchment/95 backdrop-blur-xs shadow-lg"
@@ -723,7 +732,7 @@ export default function AttackMenu({
       }}
     >
       <div>
-        <p className="text-sm font-medium text-ink truncate">
+        <p className="text-sm font-medium text-ink truncate outline-none" data-autofocus tabIndex={-1}>
           {attacker.name} attacks {target.name}
         </p>
         {situation && <p className="text-xs text-ink-muted">{situation}</p>}
@@ -1249,7 +1258,7 @@ export default function AttackMenu({
         </>
       )}
 
-      <div className="flex justify-between gap-2">
+      <div className="flex flex-wrap justify-between gap-2">
         {!point && (
           <Button
             type="button"
@@ -1272,6 +1281,16 @@ export default function AttackMenu({
             onClick={() => void mark(huntersMark)}
           >
             {huntersMark}
+          </Button>
+        )}
+        {onOther && (
+          <Button type="button" variant="ghost" size="sm" disabled={busy} title={`Open the menu of ${target.name}`} onClick={onOther}>
+            Other actions…
+          </Button>
+        )}
+        {onPutDown && (
+          <Button type="button" variant="ghost" size="sm" disabled={busy} title={`Put ${attacker.name} down on the square you clicked`} onClick={onPutDown}>
+            Move here instead
           </Button>
         )}
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>

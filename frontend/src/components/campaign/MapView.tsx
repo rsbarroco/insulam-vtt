@@ -98,7 +98,7 @@ export default function MapView({ onEditToken }: MapViewProps) {
   return (
     <div className="relative w-full h-full">
       {tactical ? (
-        <TacticalMapCanvas viewSwitch={viewSwitch} />
+        <TacticalMapCanvas onEditToken={onEditToken} viewSwitch={viewSwitch} />
       ) : (
         <MapCanvas onEditToken={onEditToken} viewSwitch={viewSwitch} />
       )}

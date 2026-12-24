@@ -1025,12 +1025,15 @@ The **Tactical view** button at the top of the map draws the current map on a di
 - A token with a figure stands upright on its square, turned to you, and shows its front or its back by the way it faces on the map. It turns to where it walks and keeps that facing; a creature on more than one square stands as much taller. A token without a figure keeps its round picture, on a small stand.
 - A moved token walks there square by square on everyone's screen. With your system's "reduce motion" setting on, it jumps instead.
 - Over each token's head are its hit point bar, its name and its conditions, by the same rules as in the top-down view: players see a creature's hit points only when you show its bar, and an obscured token as an unknown creature. On a small board, names appear for the token whose turn it is and the one you point at.
-- Click a token anywhere on its body, not only its square. While you carry a token, a left click puts it down on the ground behind any body in the way, and a right click means the body.
+- Names keep off each other: one that would cover another is raised on a thin line, and where there is no room for that it is left out until you point at its token.
+- Click a token anywhere on its body, not only its square. While you carry a token, a click on another creature's body attacks it; to put yours down on the square behind that body, choose **Move here instead** in the attack menu.
+- **The token menu.** Right-click a token, or hold a finger on it, for the same entries as in the top-down view (**Edit Token**, **Roll...**, **Add to Initiative**, **Duplicate Token**, **Hide from Players**, **Remove from Map** and the rest). In place of **Rotate Left** and **Rotate Right**, which turn the flat picture, it has **Turn to face** with **North**, **East**, **South** and **West**, laid out as they lie on your screen. It also has hit point buttons, **Conditions**, **Speed**, and an entry to attack the token with the creature whose turn it is. A player's menu has hit points, conditions, facing, the sheet and rolls for a token they control, and only attacks for the others.
+- **From the keyboard.** Press **Tab** until a token's name appears at the bottom of the map, choose a token with the arrow keys, and press **Enter** for its menu. The arrow keys move through the menu, and **Esc** closes it and takes you back to the token.
 - The grid button hides or shows the grid lines.
 - The button that switches to the other view is the last one in the map's toolbar, in both views; on a narrow screen it shows only its icon.
 - **Character maker (not reachable yet).** The VTT has a maker for standing figures: build, species features, face and hair, clothes, armour and what each hand holds, in any colours, starting from what the character sheet says. Nothing opens it yet; it waits for standing figures on tokens (phases 15 and 17 of [TACTICAL_MODE.md](TACTICAL_MODE.md)).
 
-**What it does not do yet.** The tactical view draws no fog of war and no dynamic lighting, so players are offered it only on a map where both are off; on any other map they stay in the top-down view, and are returned to it if you switch either on. You may use it on any map. Walls, lights, fog, the ruler and the token menu are in the top-down view only. The plan is in [TACTICAL_MODE.md](TACTICAL_MODE.md).
+**What it does not do yet.** The tactical view draws no fog of war and no dynamic lighting, so players are offered it only on a map where both are off; on any other map they stay in the top-down view, and are returned to it if you switch either on. You may use it on any map. Walls, lights, fog and the ruler are in the top-down view only. The plan is in [TACTICAL_MODE.md](TACTICAL_MODE.md).
 
 ### Shaping the ground
 
@@ -1061,7 +1064,7 @@ A piece turns pale while a token stands behind it. **Scenery does not block sigh
 
 The tactical view shows where a token can go this turn, by the D&D rules of movement.
 
-**Where the speed comes from.** A token made from a creature uses the walking speed in its stat block. For any other token, or to change it, **right-click** the token (without dragging) and enter a **Speed** in feet. That is how a player character's token gets its speed for now. **Use stat block** or **Clear** in the same form takes your number away again. A token with no speed shows no reach and moves as freely as it always did.
+**Where the speed comes from.** A token made from a creature uses the walking speed in its stat block. For any other token, or to change it, **right-click** the token, choose **Speed** in its menu and enter it in feet. That is how a player character's token gets its speed for now. **Use stat block** or **Clear** in the same form takes your number away again. A token with no speed shows no reach and moves as freely as it always did.
 
 **What you see.** Point at the token, or pick it up, and the squares it can stop on are tinted blue. While you carry it, the way to the square under the pointer is drawn darker and the hint counts the feet, such as "20 of 30 ft".
 
@@ -1088,7 +1091,7 @@ Walls drawn in the top-down view are not counted, only tile heights and creature
 
 ### Making an attack
 
-While you carry a token over the board, **right-click another creature** to have the carried one attack it. A menu lists the attacks the VTT can roll for it: the attacks on its character sheet, or the actions of its stat block that say how they hit and what they deal. A character's cantrips and prepared spells that make a spell attack, such as Fire Bolt, are listed too, when the spell is one of the 339 in the SRD 5.2.1 and the sheet has a spell attack bonus; a cantrip's damage grows with the character's level. Choose one and the VTT does the rest by the D&D rules:
+While you carry a token over the board, **click another creature** (a right click does the same) to have the carried one attack it. In a fight you need not pick anything up: right-click the target and choose **Attack or cast with** the creature whose turn it is. **Other actions…** in the attack menu opens the target's own menu. A menu lists the attacks the VTT can roll for it: the attacks on its character sheet, or the actions of its stat block that say how they hit and what they deal. A character's cantrips and prepared spells that make a spell attack, such as Fire Bolt, are listed too, when the spell is one of the 339 in the SRD 5.2.1 and the sheet has a spell attack bonus; a cantrip's damage grows with the character's level. Choose one and the VTT does the rest by the D&D rules:
 
 - It refuses an attack that cannot be made: the target out of reach or range, behind total cover, or an attacker whose conditions stop it acting.
 - It rolls the d20 with what both creatures' conditions give, **Disadvantage** at long range, and the target's cover added to its Armor Class. **Roll with** adds Advantage or Disadvantage for anything the VTT cannot see, such as a Help action.
