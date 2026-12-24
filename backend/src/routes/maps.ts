@@ -49,6 +49,7 @@ import { wallToMap, type StampWall } from '../utils/sceneStamp';
 import { buildReadyScene, isReadyScene, READY_SCENES } from '../utils/readyScenes';
 import { heightsWithBlocked, releaseOpened, resizeScene, settleBlocking } from '../utils/sceneBlocking';
 import { errorMessage } from '../utils/errors';
+import { followUpIn } from '../utils/followUps';
 import { ensureFight } from '../websocket/fightStore';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { squaresChanged, syncPlayers, terrainForMember } from '../websocket/playerFog';
@@ -318,18 +319,11 @@ function resendSoonIfCurrent(campaignId: string, mapId: string): void {
   const key = `${campaignId}:${mapId}`;
   if (pendingTokenResends.has(key)) return;
   pendingTokenResends.add(key);
-  const timer = setTimeout(() => {
+  followUpIn(TOKEN_RESEND_MS, async () => {
     pendingTokenResends.delete(key);
-    void (async () => {
-      try {
-        const map = await prisma.map.findUnique({ where: { id: mapId } });
-        if (map && map.campaignId === campaignId) await resendIfCurrent(campaignId, map);
-      } catch (err) {
-        logger.warn('Map not re-sent to the table after a token change; the change stands', { err, mapId });
-      }
-    })();
-  }, TOKEN_RESEND_MS);
-  timer.unref?.();
+    const map = await prisma.map.findUnique({ where: { id: mapId } });
+    if (map && map.campaignId === campaignId) await resendIfCurrent(campaignId, map);
+  }, 'Map not re-sent to the table after a token change; the change stands', { mapId });
 }
 
 // The token shape lives in websocket/shared.ts — see the note there on why this
