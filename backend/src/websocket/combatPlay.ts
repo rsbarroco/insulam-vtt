@@ -19,6 +19,7 @@ import type { AttackResult } from '../rules/dnd/resolveAttack';
 import type { SaveResult } from '../rules/dnd/resolveSave';
 import { areaOf } from '../rules/dnd/spells';
 import type { Token } from './shared';
+import { TOLD_TO_ALL, type Told } from '../utils/tableLines';
 import { filterMapData, getSpiritVisibilityBatch } from '../utils/spirit-layer';
 import type { AuthenticatedSocket } from './auth';
 import { bestEffort, campaignSockets, stillInCampaign } from './utils';
@@ -140,8 +141,10 @@ export async function sendRollWithPlay(
   io: Server,
   campaignId: string,
   roll: Record<string, unknown>,
-  play: CombatPlay,
-  event: 'dice.rolled' | 'chat.system' = 'dice.rolled'
+  play: CombatPlay | null,
+  event: 'dice.rolled' | 'chat.system' = 'dice.rolled',
+  /** Whom the line is kept from, and who is sent other words (unshownNames.ts). */
+  told: Told = TOLD_TO_ALL
 ): Promise<void> {
   const members = stillInCampaign(await campaignSockets(io, campaignId), campaignId);
   const fields = members.map((member) => member as unknown as AuthenticatedSocket);
@@ -149,6 +152,7 @@ export async function sendRollWithPlay(
   const keyOf = ({ role, userId }: Pick<AuthenticatedSocket, 'role' | 'userId'>) => `${role}:${userId}`;
   // The log goes out whatever happens to its play.
   await bestEffort('what a combat roll looks like', async () => {
+    if (!play) return;
     const players = fields.flatMap(({ role, userId }) => (role !== 'DM' && userId ? [{ role: role ?? 'PLAYER', userId }] : []));
     if (players.length === 0) return;
     const [spirits, map] = await Promise.all([
@@ -163,8 +167,11 @@ export async function sendRollWithPlay(
     }
   });
   members.forEach((member, index) => {
-    const theirs = fields[index].role === 'DM' ? play : seen.get(keyOf(fields[index]));
-    const line = theirs ? { ...roll, play: theirs } : roll;
+    const { role, userId } = fields[index];
+    if (role !== 'DM' && told.withheldFrom.includes(userId ?? '')) return;
+    const words = role !== 'DM' && userId ? told.sentAs[userId] : undefined;
+    const theirs = role === 'DM' ? play : seen.get(keyOf(fields[index]));
+    const line = { ...roll, ...words, ...(theirs ? { play: theirs } : {}) };
     if (event === 'chat.system') member.emit('chat.system', line);
     else member.emit('dice.rolled', line);
   });

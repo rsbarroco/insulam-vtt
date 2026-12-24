@@ -900,7 +900,7 @@ class SocketClient {
   }
 
   /** A question was answered, or its time ran out: a prompt still on screen goes away. */
-  onCombatPromptClosed(callback: EventCallback<{ promptId: string; choice: string | null }>) {
+  onCombatPromptClosed(callback: EventCallback<{ promptId: string; choice: string | null; reason?: 'moved' }>) {
     this.addListener('combat.promptClosed', callback);
   }
 

@@ -335,7 +335,7 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
   if (choices.equipment && masteriesOpen > 0) unanswered.push({ id: 'masteries', title: 'Weapon Mastery', missing: masteriesOpen });
 
   // ── The sheet ──────────────────────────────────────────────────────────
-  const { attacks, ...written } = writeSheet({ ...state, inventory });
+  const { attacks, ...written } = writeSheet({ ...state, inventory }, undefined, rules);
   const sheet: Record<string, unknown> = {
     characterName: choices.name.trim(),
     ...written,

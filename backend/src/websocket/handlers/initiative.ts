@@ -20,7 +20,7 @@ import logger from '../../utils/logger';
 import { withSuperiorInspiration } from '../../rules/dnd/bard';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { filterTokensByRole, getSpiritVisibilityBatch, viewerIdFor } from '../../utils/spirit-layer';
+import { viewerIdFor } from '../../utils/spirit-layer';
 import { knownSquares, zonesKnown } from '../../utils/fogMask';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
@@ -46,6 +46,7 @@ import {
 } from '../initiativeState';
 import { bestEffort, campaignSockets, emitCharacterUpdated, getSocketInstance, stillInCampaign } from '../utils';
 import { broadcastMapData, stateRequestAllowed, withinCeiling } from '../shared';
+import { ofTheParty, SHOWN_COLUMNS, shownTo, tokensForOrder, viewerKey, type Shown, type ShownRow } from '../shownTokens';
 import { carryIntoFight, carryOutOfFight } from '../runningSpells';
 import { ensureFight, noteFight } from '../fightStore';
 import { passingTurns, runTurnEnd, runTurnStart, type HookProgress, type PassingTurn } from '../turnHooks';
@@ -53,6 +54,7 @@ import { InitiativeNextSchema, TurnEndSchema, TurnUpdateSchema } from '../../val
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
 type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
+  id?: string;
   emit(event: 'initiative.state', state: SentCombatState): unknown;
   emit(event: 'dice.rolled' | 'dice.rolled.secret', roll: Record<string, unknown>): unknown;
 };
@@ -60,7 +62,7 @@ type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
 /**
  * The sockets in the campaign that are sent `token` at all: every DM's, and
  * a player's when the token stands on the map the campaign is showing and the
- * role filter keeps it for them (visible, on their plane). The dice log entry for a token's roll goes to these and no one
+ * order names it to them. The dice log entry for a token's roll goes to these and no one
  * else, so a hidden or off-plane combatant the tracker keeps from a player is
  * not announced to them by its roll.
  */
@@ -71,16 +73,25 @@ async function recipientsSentToken(
   mapId: string
 ): Promise<Recipient[]> {
   const recipients = (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
+  const names = await namedTo(campaignId, token, mapId, recipients);
+  return stillInCampaign(recipients, campaignId).filter((r) => r.role === 'DM' || names(r));
+}
+
+/** Whether the turn order names `token` to each of these members: false for all when its map is not on screen. */
+async function namedTo(
+  campaignId: string,
+  token: ReturnType<typeof readTokens>[number],
+  mapId: string,
+  members: ReadonlyArray<{ role?: string; userId?: string }>
+): Promise<(member: { role?: string; userId?: string }) => boolean> {
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  // A token on a map the table is not showing is sent to no player at all.
-  if (campaign?.currentMapId !== mapId) return stillInCampaign(recipients, campaignId).filter((r) => r.role === 'DM');
-  const playerIds = recipients.filter((r) => r.role !== 'DM' && r.userId).map((r) => r.userId as string);
-  const spiritVisibility = await getSpiritVisibilityBatch(campaignId, playerIds);
-  return stillInCampaign(recipients, campaignId).filter((r) => {
-    if (r.role === 'DM') return true;
-    if (!r.userId) return false;
-    return filterTokensByRole([token], r.role ?? 'PLAYER', spiritVisibility.get(r.userId) ?? false, r.userId).length > 0;
-  });
+  const table = campaign?.currentMapId === mapId ? await prisma.map.findUnique({ where: { id: mapId }, select: SHOWN_COLUMNS }) : null;
+  if (!table) return () => false;
+  const shown = await shownTo(campaignId, table, members);
+  return (member) => {
+    const theirs = shown.get(viewerKey(member));
+    return !!theirs && theirs.forRole.some(({ id }) => id === token.id) && (theirs.sent.has(token.id) || ofTheParty(token));
+  };
 }
 
 /** Superior Inspiration: the D&D character's sheet with Bardic Inspiration back up to two uses, when it has the feature and fewer. */
@@ -100,12 +111,24 @@ async function regainOnInitiative(campaignId: string, characterId: string): Prom
  * each as they may see it. The combatants' tokens are read as they are now,
  * so a name, picture or hit points the DM changes follow the token, and a
  * player's copy goes through the same role filter as the map itself: a hidden
- * token's entry, one on a map the campaign is not showing, and hit points
- * behind a bar the DM keeps off, never reach them. On a map with fog they are told of a spell's area only the
+ * token's entry, one out of their sight (shownTokens.ts), one on a map the
+ * campaign is not showing, and hit points behind a bar the DM keeps off,
+ * never reach them. On a map with fog they are told of a spell's area only the
  * squares they know. The stored state is the DM's view and is not changed.
  */
 
 export async function sendInitiativeState(io: Server, campaignId: string, only?: Recipient[]): Promise<void> {
+  sending.set(campaignId, (sending.get(campaignId) ?? 0) + 1);
+  try {
+    await sendOrder(io, campaignId, only);
+  } finally {
+    const left = sending.get(campaignId)! - 1;
+    if (left > 0) sending.set(campaignId, left);
+    else sending.delete(campaignId);
+  }
+}
+
+async function sendOrder(io: Server, campaignId: string, only?: Recipient[]): Promise<void> {
   const state = getCombatState(campaignId);
   const version = getVersion(campaignId);
   // A send to everyone is numbered; a reply to one socket takes the number
@@ -126,22 +149,22 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
     const nothing = new Map<string, CombatantSource>();
     for (const r of stillInCampaign(recipients, campaignId)) {
       r.emit('initiative.state', projectCombatState(state, nothing, r.role === 'DM'));
+      noteListed(r, []);
     }
     return;
   }
 
   const mapIds = [...new Set(state.combatants.map((c) => c.mapId))];
   const [maps, campaign] = await Promise.all([
-    prisma.map.findMany({ where: { id: { in: mapIds }, campaignId }, select: { id: true, tokens: true } }),
+    prisma.map.findMany({ where: { id: { in: mapIds }, campaignId }, select: SHOWN_COLUMNS }),
     prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
   ]);
   const tokens = maps.flatMap((m) => readTokens(m.tokens));
   // A player is sent the map the campaign is showing and no other, so the
   // order names for them only what stands on it. A combatant on a prepared
   // map, added there or moved there mid-fight, stays the DM's.
-  const shown = maps.filter((m) => m.id === campaign?.currentMapId).flatMap((m) => readTokens(m.tokens));
-  const playerIds = recipients.filter((r) => r.role !== 'DM' && r.userId).map((r) => r.userId as string);
-  const spiritVisibility = await getSpiritVisibilityBatch(campaignId, playerIds);
+  const table = maps.find((m) => m.id === campaign?.currentMapId);
+  const shown = table ? await shownTo(campaignId, table, recipients) : new Map<string, Shown>();
   if (overtaken()) return;
   // The spell areas on that map, where fog keeps some of their squares from players.
   const zones = state.zones ?? [];
@@ -161,8 +184,10 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
       continue;
     }
     if (!r.userId) continue;
-    const forRole = filterTokensByRole(shown, r.role ?? 'PLAYER', spiritVisibility.get(r.userId) ?? false, r.userId);
-    const sent = projectCombatState(state, byId(forRole), false);
+    const theirs = shown.get(viewerKey(r));
+    const forRole = theirs?.forRole ?? [];
+    const listed = table && theirs ? tokensForOrder(table, theirs) : [];
+    const sent = projectCombatState(state, byId(listed), false, new Set(forRole.map(({ id }) => id)));
     const viewer = viewerIdFor(r.role, r.userId);
     const known = fogged && knownSquares(fogged, forRole, viewer);
     if (known) {
@@ -170,7 +195,44 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
       sent.zones = zonesKnown(sent.zones, known, forRole, viewer, fogged, board);
     }
     r.emit('initiative.state', sent);
+    noteListed(r, sent.combatants);
   }
+}
+
+/** Whom the order last sent to each connection named, so that a change of sight that names the same is not sent. */
+const listedTo = new Map<string, string>();
+const listing = (combatants: ReadonlyArray<{ tokenId: string }>): string => combatants.map(({ tokenId }) => tokenId).join();
+function noteListed(r: Recipient, combatants: ReadonlyArray<{ tokenId: string }>): void {
+  if (r.id) listedTo.set(r.id, listing(combatants));
+}
+/** A connection is gone. */
+export const forgetListed = (socketId: string): boolean => listedTo.delete(socketId);
+
+/** The sends to everyone under way in each campaign: one may be about to send what it read before a creature moved. */
+const sending = new Map<string, number>();
+
+/**
+ * The players' sight of the table's map has changed: a creature walked, a
+ * door opened, the fog or a light changed. The order is sent again when it
+ * would now name other creatures to one of them, and only then. `map` is the
+ * map as it now is; what each player is sent of it was just worked out to
+ * tell them of the change, and is not worked out again (shownTokens.ts).
+ */
+export async function orderFollowsSight(io: Server, campaignId: string, map: ShownRow, plane?: ReadonlyMap<string, boolean>): Promise<void> {
+  const { combatants } = getCombatState(campaignId);
+  if (combatants.length === 0) return;
+  await bestEffort('the turn order after a change of sight', async () => {
+    const players = (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient).filter((r) => r.role !== 'DM' && r.userId);
+    const shown = await shownTo(campaignId, map, players, plane);
+    const stale = players.some((r) => {
+      const held = r.id === undefined ? undefined : listedTo.get(r.id);
+      const theirs = shown.get(viewerKey(r));
+      if (held === undefined || !theirs) return false;
+      const ids = new Set(tokensForOrder(map, theirs).map(({ id }) => id));
+      return listing(combatants.filter(({ tokenId }) => ids.has(tokenId))) !== held;
+    });
+    if (stale || sending.has(campaignId)) await sendInitiativeState(io, campaignId);
+  });
 }
 
 /**
@@ -235,18 +297,13 @@ async function setTokenInitiative(mapId: string, tokenId: string, value: number 
 
 /**
  * Whether every member who is not a DM is sent `token`, online or not: it
- * stands on the map the table is showing, and the role filter keeps it for
- * each of them (visible, on their plane). A roll for a token some player is
+ * stands on the map the table is showing, and each of them is told of it in
+ * the order (visible, on their plane, in their sight or of the party). A roll for a token some player is
  * not sent is stored and sent as a secret roll.
  */
 async function sentToEveryPlayer(campaignId: string, token: ReturnType<typeof readTokens>[number], mapId: string): Promise<boolean> {
-  const [campaign, members] = await Promise.all([
-    prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
-    prisma.campaignMembership.findMany({ where: { campaignId, role: { not: 'DM' } }, select: { userId: true, role: true } }),
-  ]);
-  if (campaign?.currentMapId !== mapId) return false;
-  const spiritVisibility = await getSpiritVisibilityBatch(campaignId, members.map((m) => m.userId));
-  return members.every((m) => filterTokensByRole([token], m.role, spiritVisibility.get(m.userId) ?? false, m.userId).length > 0);
+  const members = await prisma.campaignMembership.findMany({ where: { campaignId, role: { not: 'DM' } }, select: { userId: true, role: true } });
+  return members.every(await namedTo(campaignId, token, mapId, members));
 }
 
 /**

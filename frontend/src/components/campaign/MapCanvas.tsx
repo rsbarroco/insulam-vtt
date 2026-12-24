@@ -52,7 +52,8 @@ import {
 } from './map/layers';
 import { useSpellZones } from './map/useSpellZones';
 import { createVisionCache } from './map/vision';
-import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, isTokenVisibleTo, visibleTokenHp } from './map/tokenHitTest';
+import TapChoice, { meantByTap, tokensNear, type Tapped } from './map/iso/TapChoice';
+import { isTokenDead, pickTokenAt, pickMovableTokenAt, blockingTokensAt, isTokenVisibleTo, visibleTokenHp } from './map/tokenHitTest';
 import { cachedTokenImage, placeholderColor } from './map/layers/drawTokens';
 import { revealedSetFromFogState } from './map/fogSelection';
 import { exploredCellsFromCoverage, diffNew } from './map/exploration';
@@ -286,6 +287,8 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
   const { toast, showToast, hideToast } = useToast();
   // The right-click menu of a token and the dialogs it opens (TokenMenu.tsx).
   const tokenMenu = useTokenMenu({ showToast, onEditToken });
+  // The creatures a tap may have meant, offered by name; a finger only.
+  const [tapped, setTapped] = useState<Tapped | null>(null);
   /** DM "Preview player view" toggle — when true, DM sees lighting as players do. */
   const ownPreview = usePreviewChoice();
   const previewChoice = preview ?? ownPreview;
@@ -1840,6 +1843,28 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
   const lastMoveEmitRef = useRef<number>(0);
   const MOVE_THROTTLE_MS = 16;
 
+  /** Take a token in hand, by the square of it that was clicked. */
+  const pickUp = (token: Token, offset: { x: number; y: number }) => {
+    if (!currentMap) return;
+    // Pick up token — disable ruler if it was active
+    if (showRuler) putRulerAway();
+    console.log('👆 Picking up token:', token.name);
+    heldOnMapRef.current = currentMap.id;
+    setDraggedToken(token);
+    setDragOffset(offset);
+
+    // Emit token.move.start event
+    if (canEmit() && currentMap.id) {
+      const event: TokenMoveStartEvent = {
+        tokenId: token.id,
+        mapId: currentMap.id,
+      };
+      socket!.emitTokenMoveStart(event);
+    } else {
+      console.warn('⚠️ Cannot emit token.move.start - socket not connected');
+    }
+  };
+
   /**
    * Tokens and panning, when no other tool took the event: a click picks a
    * token up or puts the held one down, and a drag on empty ground pans.
@@ -1919,26 +1944,7 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
         console.log('🔍 Movable token at click position:', token?.name || 'none');
 
         if (token) {
-          // Pick up token — disable ruler if it was active
-          if (showRuler) putRulerAway();
-          console.log('👆 Picking up token:', token.name);
-          heldOnMapRef.current = currentMap.id;
-          setDraggedToken(token);
-          setDragOffset({
-            x: gridCoords.x - token.position.x,
-            y: gridCoords.y - token.position.y,
-          });
-
-          // Emit token.move.start event
-          if (canEmit() && currentMap.id) {
-            const event: TokenMoveStartEvent = {
-              tokenId: token.id,
-              mapId: currentMap.id,
-            };
-            socket!.emitTokenMoveStart(event);
-          } else {
-            console.warn('⚠️ Cannot emit token.move.start - socket not connected');
-          }
+          pickUp(token, { x: gridCoords.x - token.position.x, y: gridCoords.y - token.position.y });
         } else if (!draggedToken) {
           // Only start panning if we're not holding a token
           mapControls.startDrag(e);
@@ -2193,13 +2199,45 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
     }
   };
 
+  /** Creatures close together under a finger: their names are offered, and `choose` is what the finger did, to the one picked. */
+  const offerMeant = (at: { clientX: number; clientY: number }, choose: (token: Token) => void): boolean => {
+    if (!canvasRef.current || !currentMap || wallMode || fogMode || lightMode || showRuler || showAoE) return false;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const point = { x: at.clientX - rect.left, y: at.clientY - rect.top };
+    const cell = currentMap.gridSize * mapControls.zoom;
+    const near = tokensNear(
+      point,
+      tokens
+        .filter((token) => token.type !== 'object' && isTokenVisibleTo(token, tokenView))
+        .map((token) => {
+          // The square of its bottom left corner, and from that corner to its middle.
+          const corner = mapControls.gridToScreen(token.position);
+          return { token, centre: { x: corner.x + (token.size.width * cell) / 2, y: corner.y + cell - (token.size.height * cell) / 2 } };
+        })
+    );
+    const square = mapControls.screenToGrid(point);
+    const meant = meantByTap(getTokenAtPosition(square.x, square.y), near, (token) => isTokenDead(token, characterHpCache));
+    if (meant.length < 2) return false;
+    setTapped({ ...point, tokens: meant, choose });
+    return true;
+  };
+
   // A touch screen has no right click: a finger held still for a moment does
   // what one does. A finger that moves, a second finger or a lift first is a
   // tap, a drag or a pinch, and is left to the mouse events the browser makes
   // of it; once the press has fired, the lift is no tap.
   // The toolbar, which the DM's tool panels start under when it reaches them.
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const longPress = useLongPress((at) => handleContextMenu({ ...at, preventDefault: () => undefined }));
+  const longPress = useLongPress((at) => {
+    const offered = offerMeant(at, (token) => {
+      if (tokenMenu.hasItems(token)) tokenMenu.openAt(token, at.clientX, at.clientY);
+    });
+    if (offered) {
+      setDoorContextMenu(null);
+      tokenMenu.close();
+      if (draggedToken) cancelHold();
+    } else handleContextMenu({ ...at, preventDefault: () => undefined });
+  });
   const touchPressRef = useRef<{ x: number; y: number; fired: boolean } | null>(null);
   const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
     if (e.touches.length !== 1) {
@@ -2228,8 +2266,18 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
     const press = touchPressRef.current;
     touchPressRef.current = null;
     // No mouse events and no click after a long press: they would close the
-    // menu it opened, or pick the token up.
-    if (press?.fired && e.cancelable) e.preventDefault();
+    // menu it opened, or pick the token up. Nor after a tap the list answers.
+    const lifted = e.changedTouches[0];
+    const answered =
+      !!press && !press.fired && !!lifted && e.type === 'touchend' &&
+      (tapped !== null ||
+        (!draggedToken &&
+          offerMeant(lifted, (token) => {
+            if (canMoveToken(token)) pickUp(token, { x: 0, y: 0 });
+            else if (tokenMenu.hasItems(token)) tokenMenu.openAt(token, lifted.clientX, lifted.clientY);
+          })));
+    if (tapped) setTapped(null);
+    if ((press?.fired || answered) && e.cancelable) e.preventDefault();
   };
 
   /**
@@ -2529,6 +2577,14 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
             {viewSwitch}
           </>
         )}
+
+        {/* DM Preview Player View — offered while dynamic lighting or fog is
+           on, and kept while a preview is on, so turning both off mid-preview
+           still leaves the way back to the DM's view. In the toolbar: at the
+           foot of the map it lay over the turn bar. */}
+        {userRole === 'DM' && (dmPreviewPlayerView || (currentMap?.lightingEnabled ?? false) || fogEnabled) && (
+          <PreviewControls preview={previewChoice} choices={previewChoices} memberships={campaign?.memberships ?? []} tokens={tokens} />
+        )}
       </div>
 
       {/* DM Tool Panels — draggable container with stacked panels */}
@@ -2651,13 +2707,6 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
             onDefaultsChange={setLightPlacementDefaults}
           />
         </DmToolPanelContainer>
-      )}
-
-      {/* DM Preview Player View — offered while dynamic lighting or fog is
-         on, and kept while a preview is on, so turning both off mid-preview
-         still leaves the way back to the DM's view. */}
-      {userRole === 'DM' && (dmPreviewPlayerView || (currentMap?.lightingEnabled ?? false) || fogEnabled) && (
-        <PreviewControls preview={previewChoice} choices={previewChoices} memberships={campaign?.memberships ?? []} tokens={tokens} />
       )}
 
       {/* Ruler hint for players with no token */}
@@ -2924,6 +2973,8 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
           </div>
         </div>
       )}
+
+      {tapped && <TapChoice tapped={tapped} tokens={tokens} view={canvasSize} onClose={() => setTapped(null)} />}
 
       <TokenMenu menu={tokenMenu} />
 

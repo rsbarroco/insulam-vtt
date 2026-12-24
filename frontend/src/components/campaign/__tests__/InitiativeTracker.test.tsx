@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import InitiativeTracker from '../InitiativeTracker';
 import { useGameStore } from '@/stores/gameStore';
 import type { CombatantEntry, Token } from '@/types';
@@ -128,6 +128,21 @@ describe('a combatant a weapon mastery marked', () => {
     });
     render(<InitiativeTracker />);
     expect(screen.getByText('Sapped · Slowed')).toBeInTheDocument();
+  });
+});
+
+describe('a player before the fight', () => {
+  it('is offered the roll of their own creature until it has its number', () => {
+    useGameStore.getState().setTokens([{ ...token('h', 'Hero'), controlledBy: 'alice' }, token('g', 'Goblin')]);
+    const order = (initiative: number | null) => ({
+      active: false, round: 0, currentTokenId: null,
+      combatants: [{ ...entry('h', 'Hero', 0), initiative }, { ...entry('g', 'Goblin', 0), initiative: null }],
+    });
+    useGameStore.getState().setCombatState(order(null));
+    render(<InitiativeTracker />);
+    expect(screen.getAllByTitle('Roll your initiative')).toHaveLength(1);
+    act(() => useGameStore.getState().setCombatState(order(14)));
+    expect(screen.queryByTitle('Roll your initiative')).toBeNull();
   });
 });
 

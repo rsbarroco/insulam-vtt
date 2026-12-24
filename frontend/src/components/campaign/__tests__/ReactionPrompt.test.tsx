@@ -31,8 +31,8 @@ function setup() {
         ...prompt,
       })
     );
-  const close = (promptId: string) =>
-    act(() => handlers['combat.promptClosed']({ promptId, choice: null }));
+  const close = (promptId: string, reason?: 'moved') =>
+    act(() => handlers['combat.promptClosed']({ promptId, choice: null, ...(reason ? { reason } : {}) }));
   const rejoin = () => act(() => handlers['authenticated'](undefined));
   return { socket, ask, close, rejoin };
 }
@@ -52,6 +52,16 @@ describe('ReactionPrompt', () => {
     ask({ text: 'Hero hits Ogre (not a Critical Hit). Divine Smite:', options: ['Divine Smite (level 1)'] });
     expect(screen.getByText('Choose for Hero:')).toBeInTheDocument();
     expect(screen.queryByText(/reaction/i)).toBeNull();
+  });
+
+  it('says why a roll the DM asked for is gone when the table moves on, only to whoever was asked', () => {
+    const { ask, close } = setup();
+    close('of another member', 'moved');
+    expect(screen.queryByRole('alert')).toBeNull();
+    ask({ text: 'The DM asks Hero for a Wisdom (Perception) check.', options: ['Roll'] });
+    close('p1', 'moved');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('The DM went on to another scene: the roll is no longer asked for.');
   });
 
   it('sends none for None', async () => {

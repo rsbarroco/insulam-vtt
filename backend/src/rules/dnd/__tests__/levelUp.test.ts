@@ -21,6 +21,21 @@ const question = (sheet: Sheet, id: string, answers: Record<string, string[]> = 
   return planned.plan.questions.find((entry) => entry.id === id);
 };
 
+describe('the campaign’s limit on ability scores in a feat’s text', () => {
+  const house = { ...RULES_AS_WRITTEN, abilityScoreCap22: true };
+  const grappler = (sheet: Sheet) => (sheet.featuresAndTraits as Named[]).find((entry) => entry.name.startsWith('Grappler'))?.description;
+  const withGrappler = (rules = RULES_AS_WRITTEN) => gainLevel(upTo(['Fighter'], 3, rules), rules, { given: { feat: ['Grappler'], 'feat:4': ['Grappler'] } }).sheet;
+
+  it('is written on the sheet, and on one that has the printed text at its next level, unless the player rewrote it', () => {
+    expect(grappler(withGrappler(house))).toContain('to a maximum of 22');
+    const printed = withGrappler();
+    expect(grappler(printed)).toContain('to a maximum of 20');
+    expect(grappler(gainLevel(printed, house).sheet)).toContain('to a maximum of 22');
+    const own = { ...printed, featuresAndTraits: (printed.featuresAndTraits as Named[]).map((entry) => (entry.name.startsWith('Grappler') ? { ...entry, description: 'Mine: 20.' } : entry)) };
+    expect(grappler(gainLevel(own, house).sheet)).toBe('Mine: 20.');
+  });
+});
+
 describe('what the player has', () => {
   let before: Sheet;
   let after: Sheet;

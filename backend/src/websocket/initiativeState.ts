@@ -622,17 +622,20 @@ export interface CombatantSource {
  * player is given only the combatants the role filter keeps for them, with
  * the name, picture and hit points exactly as that token is sent to them
  * (the filter has already dropped hidden and off-plane tokens and the hit
- * points they may not know). The lighting rule is not applied here: the
- * order is public once the DM adds a token to it, so a combatant out of a
- * player's sight on a lit or fogged map is still listed, and hiding the
- * token is what keeps it out. The DM gets every combatant with the token as
+ * points they may not know). A creature under fog, in the dark or behind a
+ * wall is left out the same way (shownTokens.ts), the party's own never:
+ * whoever is not sent the token is not told that it is in the order, whose
+ * turn it is while it acts, nor that a spell area is its. The DM gets every
+ * combatant with the token as
  * it is now, and the copy taken when it joined if the token is gone. The
  * stored state is not changed.
  */
 export function projectCombatState(
   state: CombatState,
   tokens: ReadonlyMap<string, CombatantSource>,
-  isDM: boolean
+  isDM: boolean,
+  /** Creatures out of sight, not hidden: an area they left on the map is still there to see, without whose it is. */
+  outOfSight: ReadonlySet<string> = new Set()
 ): SentCombatState {
   const combatants: CombatantEntry[] = [];
   for (const entry of state.combatants) {
@@ -669,8 +672,11 @@ export function projectCombatState(
       .filter((offer) => listed.has(offer.attackerId) && listed.has(offer.targetId))
       .map(({ attackerId, targetId, reason }) => ({ attackerId, targetId, ...(reason ? { reason } : {}) })),
     marks: state.marks.filter((mark) => listed.has(mark.attackerId) && listed.has(mark.targetId)),
-    // A zone is drawn for everyone who is shown its caster.
-    zones: (state.zones ?? []).filter((zone) => listed.has(zone.casterId)),
+    // A zone is drawn for everyone who is shown its caster. One that lies where it was cast stays when the caster is
+    // only out of sight; one around its caster would say where it stands.
+    zones: (state.zones ?? []).flatMap((zone) =>
+      listed.has(zone.casterId) ? [zone] : zone.shape !== 'emanation' && outOfSight.has(zone.casterId) ? [{ ...zone, casterId: '' }] : []
+    ),
     ...(isDM && state.skipped && state.skipped.length > 0 ? { skipped: state.skipped } : {}),
   };
 }

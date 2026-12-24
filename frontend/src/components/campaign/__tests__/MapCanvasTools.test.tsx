@@ -836,6 +836,12 @@ describe("the DM's spirit token button", () => {
 describe('Preview Player View', () => {
   const previewButton = () => screen.queryByLabelText('Toggle DM player view preview');
 
+  it('is in the toolbar, clear of the turn bar at the foot of the map', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true }) });
+    render(<MapCanvas />);
+    expect(previewButton()!.closest('.glass-panel')).toContainElement(screen.getByText(/^\d+%$/));
+  });
+
   it('can still be ended after fog and lighting are both turned off', () => {
     h.set({ currentMap: mapWith({ fogEnabled: true }) });
     render(<MapCanvas />);

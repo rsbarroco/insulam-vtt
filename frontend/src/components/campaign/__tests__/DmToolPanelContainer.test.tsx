@@ -132,9 +132,8 @@ describe('moving the DM tool panels', () => {
     expect(stack.style.top).toBe('3.5rem');
   });
 
-  // The Preview Player View button sits 5rem above the map's bottom edge; a
-  // tall stack ran over it and hid the Lights panel's Place button behind it.
-  it('stops above the Preview Player View button', () => {
+  // A tall stack ran over what is at the foot of the map: the turn bar.
+  it('stops above the turn bar', () => {
     const { stack } = renderInMap();
     // The map's height less the stack's 3.5rem from the top and 8rem kept at
     // the bottom, never under 6rem; the style engine may fold the sum.

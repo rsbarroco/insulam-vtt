@@ -75,7 +75,7 @@ import { useHeightBrush } from './map/iso/useHeightBrush';
 import { useSceneEditor, type SceneEditor } from './map/iso/useSceneEditor';
 import { usePinch } from './map/iso/usePinch';
 import { useMapSight } from './map/iso/useMapSight';
-import TapChoice, { tokensNear, type Tapped } from './map/iso/TapChoice';
+import TapChoice, { meantByTap, tokensNear, type Tapped } from './map/iso/TapChoice';
 import { cellSight, isKnown, SEEN, zonesInSight } from './map/iso/sceneSight';
 import { wallPieces } from './map/iso/drawMapWalls';
 import { drawBackdrop, surroundings } from './map/iso/backdrop';
@@ -1311,9 +1311,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           return centre ? [{ token, centre }] : [];
         })
     );
-    const all = on ? [on, ...near] : near;
-    const living = all.filter((token) => !isTokenDead(token, characterHpCache));
-    return living.length > 0 ? living : all;
+    return meantByTap(on, near, (token) => isTokenDead(token, characterHpCache));
   };
 
   /** Pick a token up, to carry it to a square or to a creature it attacks. */
@@ -2033,7 +2031,6 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
 
         {look.offersPreview && !building && !brushMode && (
           <PreviewControls
-            inColumn
             preview={preview ?? ownPreview}
             choices={look.choices}
             memberships={look.memberships}

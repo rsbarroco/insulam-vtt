@@ -39,11 +39,12 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 
 ### Changed
 
+- **The initiative order, the dice log and the chat no longer name a creature a player cannot see.** One under fog, in the dark or behind a wall is left out of that player's order, with its Hit Points and its turn, and joins it when it comes into view. Lines of the fight that name it are not sent to them, nor shown later in the history; a blow from it reads *Unknown creature*. Lines logged before this update stay as they were. The party is listed for everyone. A creature the DM picks up out of the players' sight is no longer shown to them while the DM points at a target with it.
 - **One spell with a spell slot a turn, in D&D 5e fights.** The server refuses a second one before anything is spent, does not offer Shield, Counterspell, Hellish Rebuke or Divine Smite where a slot can no longer pay for it, and the attack menu says why. A spell on somebody else's turn is a new allowance; cantrips and casts without a slot do not count. The DM can overrule it.
 - **Creatures can be placed hidden.** The Creature Library has **Place hidden from players**, and creatures, characters and token templates land on free squares near the middle of what you see on the map, not of the whole map.
 - **The guided character builder says what is still to choose** above **Create Character**, which stays off until then, and marks the Equipment step as it does the others.
-- **On a phone, a tap that could mean several creatures asks which one** in the tactical view, and the turn bar's **More** panel closes once a feature is used.
 - **A monster's breath weapon takes in everyone in its area** in D&D 5e campaigns, when its text makes every creature there save. The attack menu used to take one target for it.
+- **On a phone, a tap that could mean several creatures asks which one,** in both views, and the turn bar's **More** panel closes once a feature is used.
 - **Walls and doors stop attacks, spells and areas, where the scenery counts in the rules.** A drawn wall and a shut or locked door give total cover to weapon attacks, targeted spells, healing, touches, Opportunity Attacks and areas of effect; a window gives three-quarters cover. Maps without **Scenery counts in the rules** play as before.
 - **The turn bar is shorter.** Class features, checks and the less used actions are behind one **More** button, and **Preview Player View** no longer lies over the bar.
 - **A Long Rest does not raise the dead by itself.** The roster asks the DM to confirm it for a dead character, and the rest for all creatures on a map leaves the dead out. A player's healing does not raise them either.
@@ -69,7 +70,10 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **Blessed Healer says nothing at full Hit Points.**
 - **The label at the pointer names the creature you point at,** not the square behind it.
 - **Long messages on a phone stay below the top bar.**
-- **Feats offered in the builder and at level up name the campaign's own maximum score,** 22 where it is 22.
+- **Feats name the campaign's own maximum score,** 22 where it is 22, in the builder, at level up and on the sheet. A sheet written before keeps its text until its next level.
+- **"Roll your initiative" leaves a player's row once they have rolled.**
+- **Preview Player View no longer lies over the turn bar in the top-down view.** It is in the toolbar.
+- **A roll the DM asked a player for closes when the table goes to another scene,** and the player is told.
 
 ---
 

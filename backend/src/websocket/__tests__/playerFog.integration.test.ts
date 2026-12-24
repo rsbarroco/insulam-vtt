@@ -12,6 +12,7 @@
 
 import { randomUUID } from 'crypto';
 import request from 'supertest';
+import { Prisma } from '@prisma/client';
 import type { Socket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
@@ -19,6 +20,9 @@ import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websoc
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createTestUser, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { clearState, getState, setState, freshTurn, type SpellZone } from '../initiativeState';
+import { askReaction } from '../reactionPrompts';
+import { tellTable } from '../handlers/spellHooks';
+import { getSocketInstance } from '../utils';
 import * as d20 from '../../rules/dnd/d20';
 
 jest.setTimeout(30000);
@@ -383,10 +387,14 @@ describe('a creature moving', () => {
     const [dm, ada] = [await listen('dm'), await listen('ada')];
     start(dm, OGRE);
     await frame(dm, OGRE, 6, 6);
-    expect(ada.raw()).not.toContain(OGRE);
+    // Pointed at someone in the open from under the fog: only putting it down there shows it.
     await frame(dm, OGRE, 4, 6);
+    expect(ada.raw()).not.toContain(OGRE);
+    await drop(dm, OGRE, 4, 6);
     expect(ada.of('token:appeared')).toHaveLength(1);
-    expect(ada.of('token.moved').pop()).toMatchObject({ tokenId: OGRE, x: 4, y: 6, dragging: true });
+    start(dm, OGRE);
+    await frame(dm, OGRE, 4, 7);
+    expect(ada.of('token.moved').pop()).toMatchObject({ tokenId: OGRE, x: 4, y: 7, dragging: true });
     await frame(dm, OGRE, 6, 6);
     expect(ada.of('token:disappeared')).toEqual([{ tokenId: OGRE, mapId }]);
     ada.forget();
@@ -598,14 +606,172 @@ describe('a fight', () => {
     return (player.of('initiative.state').pop() as { zones: SpellZone[] }).zones;
   };
 
-  it('lists a creature under fog in the order, as on a lit map, with nothing of where it is', async () => {
+  type Order = { combatants: Array<{ tokenId: string; hp: unknown }>; currentTokenId: string | null; turn: unknown; round: number };
+  const orders = (ear: Ear) => ear.of('initiative.state') as unknown as Order[];
+  const idsIn = (order: Order) => order.combatants.map((c) => c.tokenId);
+  const order = async (ear: Ear) => {
+    ear.forget();
+    ear.socket.emit('initiative.request_state');
+    return heard(() => orders(ear)[0]);
+  };
+  /** Waits for what is looked for among what was heard. */
+  const heard = async <T>(find: () => T | undefined): Promise<T> => {
+    for (let tries = 0; tries < 200; tries++) {
+      const found = find();
+      if (found !== undefined) return found;
+      await settled(20);
+    }
+    throw new Error(`Never heard: ${find.toString()}`);
+  };
+  const everyone = async () => [await listen('dm'), await listen('ada'), await listen('watcher')] as const;
+
+  it('leaves a creature under fog out of a player’s order, and the party in it wherever it stands', async () => {
     fight();
-    const ada = await listen('ada');
-    ada.socket.emit('initiative.request_state');
-    await settled(200);
-    const state = ada.of('initiative.state').pop() as { combatants: Array<{ tokenId: string }> };
-    expect(state.combatants.map((c) => c.tokenId)).toContain(OGRE);
-    expect(JSON.stringify(state)).not.toContain('"position"');
+    const state = getState(campaignId);
+    setState(campaignId, {
+      ...state,
+      combatants: [...state.combatants, { ...state.combatants[0], tokenId: BO }],
+      reactionsSpent: [OGRE], marks: [{ kind: 'sap', attackerId: OGRE, targetId: ADA, turnEndsLeft: 1 }],
+    });
+    const [dm, ada, watcher] = await everyone();
+    expect(idsIn(await order(dm))).toEqual([ADA, GUARD, OGRE, BO]);
+    for (const player of [ada, watcher]) {
+      const seen = await order(player);
+      expect(idsIn(seen)).toEqual([ADA, GUARD, BO]);
+      expect(JSON.stringify(seen)).not.toContain(OGRE);
+      expect(JSON.stringify(seen)).not.toContain('"position"');
+      expect(player.raw()).not.toContain(OGRE_NAME);
+    }
+  });
+
+  it('is nobody’s turn to a player while a creature under fog acts', async () => {
+    fight();
+    getState(campaignId).currentTokenId = OGRE;
+    const [dm, ada] = await everyone();
+    expect(await order(dm)).toMatchObject({ currentTokenId: OGRE });
+    expect(await order(ada)).toMatchObject({ currentTokenId: null, turn: null, round: 1 });
+  });
+
+  it('lists the creature once the fog is lifted, takes it off when it falls again, and sends no order that names the same', async () => {
+    fight();
+    const [dm, ada] = await everyone();
+    await Promise.all([order(dm), order(ada)]);
+    ada.forget();
+    await fog(dm, { op: 'reveal', cells: [cell(8, 8)] });
+    const shown = await heard(() => orders(ada).find((sent) => idsIn(sent).includes(OGRE)));
+    expect(shown.combatants.find((c) => c.tokenId === OGRE)?.hp).toEqual({ current: 59, max: 59, temp: 0 });
+    // The creature is on the map before it is in the order.
+    const events = ada.all.map(({ event }) => event);
+    expect(events.indexOf('token:appeared')).toBeLessThan(events.indexOf('initiative.state'));
+    ada.forget();
+    await fog(dm, { op: 'reveal', cells: [cell(6, 1)] });
+    expect(orders(ada)).toEqual([]);
+    await fog(dm, { op: 'hide', cells: [cell(8, 8)] });
+    await heard(() => orders(ada).find((sent) => !idsIn(sent).includes(OGRE)));
+  });
+
+  it('follows a creature that walks out of the fog and back', async () => {
+    fight();
+    const [dm, ada] = await everyone();
+    await Promise.all([order(dm), order(ada)]);
+    for (const [x, listed] of [[4, true], [8, false]] as const) {
+      ada.forget();
+      dm.socket.emit('token.move.end', { tokenId: OGRE, mapId, x, y: 7 });
+      await heard(() => orders(ada).find((sent) => idsIn(sent).includes(OGRE) === listed));
+    }
+  });
+
+  it('follows sight on a lit map: a door, a light and a player’s own step', async () => {
+    // A wall across the map with a door in it, between Ada and the creatures.
+    const across = (type: string) => [wall(0, 350, 50, 350), wall(100, 350, 500, 350), { ...wall(50, 350, 100, 350, type), id: FAR_DOOR.id }];
+    await reset({ fogEnabled: false, lightingEnabled: true, globalIllumination: true, tileHeights: Prisma.DbNull, scene: Prisma.DbNull, wallSegments: toJson(across('door-closed')), lights: toJson([]) });
+    await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens().map((t) => (t.id === OGRE ? { ...t, position: { x: 1, y: 6 } } : t.id === GUARD ? { ...t, position: { x: 9, y: 9 } } : { ...t, sightRadius: 1 }))) } });
+    fight();
+    const [dm, ada, watcher] = await everyone();
+    expect(idsIn(await order(ada))).toEqual([ADA]);
+    expect(idsIn(await order(watcher))).toEqual([ADA]);
+    ada.forget();
+    dm.socket.emit('wall:update', { mapId, segment: across('door-open')[2] });
+    await heard(() => orders(ada).find((sent) => idsIn(sent).includes(OGRE)));
+    // Out of the doorway's line.
+    ada.forget();
+    ada.socket.emit('token.move.end', { tokenId: ADA, mapId, x: 6, y: 1 });
+    await heard(() => orders(ada).find((sent) => !idsIn(sent).includes(OGRE)));
+    ada.socket.emit('token.move.end', { tokenId: ADA, mapId, x: 1, y: 1 });
+    await heard(() => orders(ada).find((sent) => idsIn(sent).includes(OGRE)));
+    // The daylight goes, and a lamp is lit beside the creature.
+    ada.forget();
+    expect((await agents.dm.put(base()).send({ globalIllumination: false })).status).toBe(200);
+    await heard(() => orders(ada).find((sent) => !idsIn(sent).includes(OGRE)));
+    dm.socket.emit('light:add', { mapId, light: { id: randomUUID(), x: 75, y: 175, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true } });
+    await heard(() => orders(ada).find((sent) => idsIn(sent).includes(OGRE)));
+    expect(orders(watcher).every((sent) => !idsIn(sent).includes(OGRE))).toBe(true);
+  });
+
+  it('names no creature under fog in the log, now or in its history', async () => {
+    fight();
+    getState(campaignId).currentTokenId = OGRE;
+    const [dm, ada, watcher] = await everyone();
+    const checked = await ask(dm.socket, 'combat.check', { tokenId: OGRE, skill: 'perception' });
+    expect(checked.ok).toBe(true);
+    dm.socket.emit('dice.roll', { expression: '1d20', characterName: OGRE_NAME, purpose: `${OGRE_NAME} looks about` });
+    // By hand, as for a hidden creature: the roll is sent, and is nobody's.
+    const byHand = await heard(() => ada.of('dice.rolled')[0]);
+    expect(byHand).toMatchObject({ characterName: 'Unknown creature', purpose: 'Unknown creature looks about' });
+    expect((await heard(() => dm.of('dice.rolled')[1])).characterName).toBe(OGRE_NAME);
+    // A blow that lands on Ada is told, as an unknown creature's.
+    await prisma.map.update({ where: { id: mapId }, data: { tileHeights: Prisma.DbNull, tokens: toJson(tokens().map((t) => (t.id === OGRE ? { ...t, position: { x: 5, y: 1 } } : t.id === ADA ? { ...t, position: { x: 4, y: 1 } } : t))) } });
+    ada.forget();
+    jest.spyOn(d20, 'rollDie').mockReturnValue(15);
+    expect(await ask(dm.socket, 'combat.attack', { attackerId: OGRE, targetId: ADA, action: 0 })).toMatchObject({ ok: true });
+    const blow = await heard(() => ada.of('dice.rolled')[0]);
+    expect(blow).toMatchObject({ characterName: 'Unknown creature', play: { targets: [{ id: ADA }] } });
+    expect(ada.raw() + watcher.raw()).not.toContain(OGRE_NAME);
+    expect(ada.raw() + watcher.raw()).not.toContain(OGRE);
+
+    for (const who of ['ada', 'watcher']) {
+      const history = await agents[who].get(`/api/campaigns/${campaignId}/dice-rolls`);
+      expect(history.status).toBe(200);
+      expect(history.text).not.toContain(OGRE_NAME);
+      expect(history.text).not.toMatch(/withheldFrom|sentAs/);
+      expect(history.text.match(/Unknown creature looks about/g)).toHaveLength(1);
+    }
+    const whole = await agents.dm.get(`/api/campaigns/${campaignId}/dice-rolls`);
+    expect(whole.text).toContain(`${OGRE_NAME} looks about`);
+    expect(whole.text).not.toMatch(/withheldFrom|sentAs/);
+  });
+
+  it('names none in the chat, nor in a question to a player', async () => {
+    const [dm, ada] = await everyone();
+    const io = getSocketInstance();
+    await tellTable(io, campaignId, `${OGRE_NAME} casts Fog Cloud`, false);
+    await tellTable(io, campaignId, 'Guard casts Fog Cloud', false);
+    await heard(() => ada.of('chat.system')[0]);
+    expect(ada.of('chat.system').map((line) => line.content)).toEqual(['Guard casts Fog Cloud']);
+    expect(dm.of('chat.system')).toHaveLength(2);
+    const history = await agents.ada.get(`/api/campaigns/${campaignId}/messages`);
+    expect(history.text).toContain('Guard casts Fog Cloud');
+    expect(history.text).not.toContain(OGRE_NAME);
+    expect((await agents.dm.get(`/api/campaigns/${campaignId}/messages`)).text).toContain(`${OGRE_NAME} casts Fog Cloud`);
+
+    const answer = askReaction(io, campaignId, { token: { id: ADA, name: 'Ada', controlledBy: adaId }, text: `${OGRE_NAME} hits Ada for 9 damage.`, options: ['Shield'] });
+    const prompt = await heard(() => ada.of('combat.prompt')[0]);
+    expect(prompt).toMatchObject({ text: 'An unseen creature hits Ada for 9 damage.', options: ['Shield'] });
+    ada.socket.emit('combat.react', { promptId: prompt.promptId, choice: null });
+    expect(await answer).toBeNull();
+    expect(ada.raw()).not.toContain(OGRE_NAME);
+  });
+
+  it('closes a check asked of a player when the table goes to another map, and says why', async () => {
+    const other = await prisma.map.create({
+      data: { campaignId, name: 'Next', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x', width: SIDE, height: SIDE, gridSize: 50, tokens: [], annotations: [], fogEnabled: false },
+    });
+    const [dm, ada] = await everyone();
+    const answered = ask(dm.socket, 'combat.check', { tokenId: ADA, skill: 'perception', ask: true });
+    const prompt = await heard(() => ada.of('combat.prompt')[0]);
+    expect((await agents.dm.put(`/api/campaigns/${campaignId}/maps/${other.id}/set-current`).send({})).status).toBe(200);
+    expect(await answered).toEqual({ ok: false, error: 'The table went to another map before Ada rolled' });
+    expect(await heard(() => ada.of('combat.promptClosed')[0])).toEqual({ promptId: prompt.promptId, choice: null, reason: 'moved' });
   });
 
   it('tells of a spell’s area only the squares a player knows', async () => {

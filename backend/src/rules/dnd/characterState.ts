@@ -33,7 +33,8 @@ import { featureParagraphs } from './featureText';
 import {
   ABILITY_LABEL, hasSpeciesSpells, MYSTIC_ARCANUM, sheetGrantsOf, type CastingAbility, type GrantedSpell, type MagicInitiatePick, type SheetGrants,
 } from './grantedSpells';
-import { findFeat, findSpecies, type Background, type Feat, type Species } from './origins';
+import { RULES_AS_WRITTEN, type CharacterRules } from '../../utils/characterRules';
+import { featInCampaign, findFeat, findSpecies, type Background, type Feat, type Species } from './origins';
 import { CLASS_LANGUAGES, skillKey, SKILLS, SKILL_KEYS, type Skill } from './skills';
 import { draconicResilienceHitPoints } from './sorcery';
 import { landSpellsAt, sheetSpellsOf, type AllowanceExtra, type SpellPicks } from './spellChoices';
@@ -330,7 +331,7 @@ function speedOf(race: string, at: Resolved, inventory: readonly InventoryItem[]
 }
 
 /** The sheet's features: the species' traits, the feats, the classes' features and the options taken, in that order. */
-function featuresAndTraits(state: CharacterState, at: Resolved): Array<{ name: string; description: string }> {
+function featuresAndTraits(state: CharacterState, at: Resolved, rules: CharacterRules): Array<{ name: string; description: string }> {
   const { options } = at;
   // What a choice gave, said in the feature that gave it.
   const noted = (source: string, name: string, text: string[]) => {
@@ -347,7 +348,7 @@ function featuresAndTraits(state: CharacterState, at: Resolved): Array<{ name: s
         description: noted(species!.name, trait.name, taken ?? [trait.text, ...(trait.options ?? []).map((option) => `${option.name}. ${option.text}`)]),
       };
     }),
-    ...at.feats.map((feat) => ({
+    ...at.feats.map((feat) => featInCampaign(feat, rules)).map((feat) => ({
       name: options.renamed.get(renameKey('feat', feat.name)) ?? `${feat.name} (${feat.category} feat)`,
       description: noted('feat', feat.name, [
         feat.description,
@@ -388,8 +389,11 @@ export function recordOf(state: CharacterState): BuildRecord {
   };
 }
 
-/** The numbers, features and spells a state makes. What a character is called, carries and owns is added by whoever has it. */
-export function writeSheet(state: CharacterState, at: Resolved = resolve(state)): Record<string, unknown> {
+/**
+ * The numbers, features and spells a state makes. What a character is called, carries and owns is added by whoever has it.
+ * `rules` are the campaign's, for the texts that name its limit on ability scores.
+ */
+export function writeSheet(state: CharacterState, at: Resolved = resolve(state), rules: CharacterRules = RULES_AS_WRITTEN): Record<string, unknown> {
   const { level, levels, classes, options, ledger, grants } = at;
   const bonus = proficiencyBonus(level);
   const mods = Object.fromEntries(ABILITIES.map((ability) => [ability, modifierOf(state.scores[ability])])) as Scores;
@@ -414,7 +418,7 @@ export function writeSheet(state: CharacterState, at: Resolved = resolve(state))
   listed.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   const casts = slots.some((count) => count > 0) || cantrips.length > 0 || listed.length > 0;
 
-  const features = featuresAndTraits(state, at);
+  const features = featuresAndTraits(state, at, rules);
   const sheet: Record<string, unknown> = {
     class: classes.join(' / '),
     level,

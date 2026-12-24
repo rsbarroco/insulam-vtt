@@ -10,6 +10,7 @@ import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession }
 import { resendInitiative } from '../websocket/handlers/initiative';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearCampaignFromLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance } from '../websocket/utils';
 import { broadcastMapData } from '../websocket/shared';
+import { notWithheld, sentTo, withoutTold } from '../utils/tableLines';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
@@ -1382,6 +1383,8 @@ router.get('/:campaignId/messages', campaignMember, async (req: AuthenticatedReq
         // these rows carry the flag only inside unindexed metadata, so serving
         // them here would leak hidden rolls.
         type: { not: 'DICE_ROLL' },
+        // Nor lines naming a creature this player was not shown (utils/tableLines.ts).
+        ...(req.campaignMembership?.role === 'DM' ? {} : { AND: [notWithheld('metadata', req.session.userId!)] }),
         ...(cursor
           ? {
               // (createdAt, id) < (cursor.createdAt, cursor.id), spelled out
@@ -1416,7 +1419,8 @@ router.get('/:campaignId/messages', campaignMember, async (req: AuthenticatedReq
         } : null,
         content: msg.content,
         type: msg.type,
-        metadata: msg.metadata || null,
+        metadata: withoutTold(msg.metadata),
+        ...(req.campaignMembership?.role === 'DM' ? {} : sentTo(msg.metadata, req.session.userId!)),
         createdAt: msg.createdAt.toISOString(),
       }));
 
@@ -1549,7 +1553,7 @@ router.get('/:campaignId/dice-rolls', campaignMember, async (req: AuthenticatedR
         : {}),
       // A DM sees everything. Everyone else sees public rolls plus their own
       // secret ones — never someone else's.
-      ...(isDM ? {} : { OR: [{ secret: false }, { secret: true, userId }] }),
+      ...(isDM ? {} : { OR: [{ secret: false }, { secret: true, userId }], AND: [notWithheld('breakdown', userId)] }),
     };
 
     const [totalCount, rolls] = await Promise.all([
@@ -1575,8 +1579,9 @@ router.get('/:campaignId/dice-rolls', campaignMember, async (req: AuthenticatedR
       characterName: roll.characterName,
       expression: roll.expression,
       result: roll.result,
-      breakdown: roll.breakdown,
+      breakdown: withoutTold(roll.breakdown),
       purpose: roll.purpose,
+      ...(isDM ? {} : sentTo(roll.breakdown, userId)),
       secret: roll.secret,
       timestamp: roll.rolledAt.toISOString(),
     }));
