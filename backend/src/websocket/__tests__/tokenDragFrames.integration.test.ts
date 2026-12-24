@@ -228,8 +228,32 @@ describe('drag frames carried across the edge of sight', () => {
     player.disconnect();
   });
 
-  it('reach a player once the token is carried into their sight from beyond it', async () => {
+  it('do not show a player a creature picked up beyond their sight and pointed at a target, until it is put down in it', async () => {
     await litMapWith(12);
+    const dm = await server.connectAndAuth(dmCookie, campaignId);
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const told: string[] = [];
+    player.onAny((event: string, data: unknown) => { if (JSON.stringify(data ?? null).includes(FAR)) told.push(event); });
+
+    drag(dm, FAR, [13, 9]);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(told).toEqual([]);
+
+    const appeared = waitForEvent<{ token: { id: string; position: { x: number; y: number } } }>(player, 'token:appeared');
+    dm.emit('token.move.end', { tokenId: FAR, mapId, x: 9, y: 5 });
+    expect((await appeared).token).toMatchObject({ id: FAR, position: { x: 9, y: 5 } });
+
+    dm.disconnect();
+    player.disconnect();
+  });
+
+  it('reach a player once an ally is carried into their sight from beyond it', async () => {
+    await litMapWith(12);
+    const { tokens } = await prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+    await prisma.map.update({
+      where: { id: mapId },
+      data: { tokens: (tokens as Array<{ id: string }>).map((t) => (t.id === FAR ? { ...t, type: 'player' } : t)) },
+    });
     const dm = await server.connectAndAuth(dmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
 

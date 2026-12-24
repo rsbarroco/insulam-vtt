@@ -174,19 +174,21 @@ describe('the play of a combat roll', () => {
     const [toDm, toPlayer] = [logged(dm), logged(player)];
     await ask(dm, 'combat.attack', { attackerId: FAR, targetId: HERO, action: 1 });
     expect((await toDm).play?.by).toBe(FAR);
-    const { play } = await toPlayer;
-    expect(play).toEqual({ mapId, types: ['piercing'], targets: [{ id: HERO, outcome: 'hit', amount: 12 }] });
-    expect(JSON.stringify(play)).not.toContain(FAR);
+    const told = await toPlayer;
+    expect(told.play).toEqual({ mapId, types: ['piercing'], targets: [{ id: HERO, outcome: 'hit', amount: 12 }] });
+    expect(JSON.stringify(told)).not.toContain(FAR);
+    // Nor is it named in the words.
+    expect(told).toMatchObject({ characterName: 'Unknown creature' });
   });
 
-  it('sends a player no play of a fight they see nothing of, and the log all the same', async () => {
+  it('sends a player nothing of a fight they see nothing of, neither play nor log', async () => {
     await dark();
     rolls = [15, 4, 4];
-    const toPlayer = logged(player);
+    const toDm = logged(dm);
+    const nothing = expectNoEvent(player, 'dice.rolled', 500);
     const answer = await ask(dm, 'combat.attack', { attackerId: OGRE, targetId: FAR, action: 1 });
-    const seen = await toPlayer;
-    expect(seen.purpose).toBe(answer.summary);
-    expect(seen).not.toHaveProperty('play');
+    expect((await toDm).purpose).toBe(answer.summary);
+    await nothing;
   });
 
   it('names no creature the fog of war covers', async () => {

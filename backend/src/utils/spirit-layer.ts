@@ -912,6 +912,54 @@ function cutTerrain(role: string | undefined, map: TerrainMap, known: KnownSquar
 }
 
 /**
+ * Which tokens each member was found to be sent on a lit map, by the map's
+ * row: a write to a map changes its `updatedAt`, so an answer never outlives
+ * what it was worked out from. The SIGHTS_KEPT asked for last are kept.
+ */
+type KeyedMap = { id: string; updatedAt?: Date };
+const SIGHTS_KEPT = 256;
+const sights = new Map<string, ReadonlySet<string>>();
+const sightKey = (map: KeyedMap, role: string, userId: string, spirit: boolean) =>
+  `${map.id}@${+(map.updatedAt ?? 0)}|${role}|${userId}|${spirit}`;
+export const sightKept = {
+  get: (map: KeyedMap, role: string, userId: string, spirit: boolean): ReadonlySet<string> | undefined =>
+    map.updatedAt && sights.get(sightKey(map, role, userId, spirit)),
+  set(map: KeyedMap, role: string, userId: string, spirit: boolean, sent: ReadonlySet<string>): void {
+    if (!map.updatedAt) return;
+    const key = sightKey(map, role, userId, spirit);
+    sights.delete(key);
+    sights.set(key, sent);
+    if (sights.size > SIGHTS_KEPT) sights.delete(sights.keys().next().value!);
+  },
+};
+
+/** What of a map decides which of its tokens a member is sent, besides the tokens. */
+export type SightMap = Pick<
+  MapData,
+  'width' | 'height' | 'gridSize' | 'fogEnabled' | 'fogData' | 'lightingEnabled' | 'wallSegments' | 'lights' | 'globalIllumination' | 'tileHeights' | 'scene'
+>;
+
+/**
+ * Of the tokens the role filter keeps for a member (`filterTokensByRole`),
+ * those the fog and the light leave them: the tokens they are sent. The map
+ * itself, the turn order and the log of a fight all go by this one answer.
+ */
+export function tokensInSight(map: SightMap, forRole: Token[], userRole: string, userId: string | undefined): Token[] {
+  if (userRole === 'DM') return forRole;
+  const viewer = viewerIdFor(userRole, userId);
+  // Under manual fog, nobody but the DM is sent a creature standing on a
+  // hidden square, nor the terrain there.
+  const clear = filterTokensByFog(forRole, viewer, map);
+  // Apply dynamic lighting filter for non-DM members when lighting is enabled.
+  // A spectator has no viewpoint (`viewerIdFor`), so a lit map sends them
+  // nothing, like a player with no token on it.
+  if (!map.lightingEnabled || !userId) return clear;
+  return filterTokensByLighting(
+    clear, viewer, map.wallSegments, map.width, map.height, map.gridSize, true, map.lights, map.globalIllumination, map
+  );
+}
+
+/**
  * Filter entire map data based on user role and spirit layer visibility.
  *
  * This filters:
@@ -943,26 +991,9 @@ export function filterMapData(
 ): MapData & { tokens: Token[] } {
   const forRole = filterTokensByRole(mapData.tokens, userRole, spiritVisible, userId);
   const viewer = viewerIdFor(userRole, userId);
-  // Under manual fog, nobody but the DM is sent a creature standing on a
-  // hidden square, nor the terrain there.
-  let filteredTokens = userRole === 'DM' ? forRole : filterTokensByFog(forRole, viewer, mapData);
-
-  // Apply dynamic lighting filter for non-DM members when lighting is enabled.
-  // A spectator has no viewpoint (`viewerIdFor`), so a lit map sends them
-  // nothing, like a player with no token on it.
-  if (userRole !== 'DM' && mapData.lightingEnabled && userId) {
-    filteredTokens = filterTokensByLighting(
-      filteredTokens,
-      viewer,
-      mapData.wallSegments,
-      mapData.width,
-      mapData.height,
-      mapData.gridSize,
-      true,
-      mapData.lights,
-      mapData.globalIllumination,
-      mapData
-    );
+  const filteredTokens = tokensInSight(mapData, forRole, userRole, userId);
+  if (userRole !== 'DM' && userId && mapData.lightingEnabled) {
+    sightKept.set(mapData, userRole, userId, spiritVisible, new Set(filteredTokens.map(({ id }) => id)));
   }
 
   return {

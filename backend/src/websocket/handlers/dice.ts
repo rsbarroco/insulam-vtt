@@ -13,6 +13,9 @@ import { canRollDice } from '../../services/permissions';
 import { campaignSockets } from '../utils';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
+import { TOLD_TO_ALL, withTold } from '../../utils/tableLines';
+import { sendRollWithPlay } from '../combatPlay';
+import { toldAsUnknown } from '../unshownNames';
 
 export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -76,6 +79,11 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
 
+      // A roll the DM makes for a creature out of a player's sight comes to that player as one for an unknown creature,
+      // as a hidden creature's does to everyone.
+      const words = { ...(characterName ? { characterName } : {}), ...(purpose ? { purpose } : {}) };
+      const told = socket.role === 'DM' && !secret && (characterName || purpose) ? await toldAsUnknown(socket.campaignId, words) : TOLD_TO_ALL;
+
       // SECURITY: Save ALL rolls to database (including secret rolls for audit)
       // Secret rolls are marked but still saved for DM oversight and dispute resolution
       const diceRoll = await prisma.diceRoll.create({
@@ -84,7 +92,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
           userId: socket.userId!,
           expression,
           result: rollResult.total,
-          breakdown: toJson(rollResult), // Store full RollResult
+          breakdown: toJson(withTold(rollResult, told)), // Store full RollResult
           characterName: characterName || null,
           purpose: purpose || null,
           secret: secret || false, // Mark as secret for visibility filtering
@@ -143,7 +151,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         }
       } else {
         // Normal roll - broadcast to all campaign members
-        io.to(socket.campaignId).emit('dice.rolled', rollData);
+        await sendRollWithPlay(io, socket.campaignId, rollData, null, 'dice.rolled', told);
       }
       ack?.({ ok: true, id: diceRoll.id });
 

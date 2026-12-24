@@ -311,6 +311,15 @@ const answering = (...choices: Array<string | null>) => {
 const undo = () => ask(dm, 'combat.undo', {});
 const usesOf = async (name: string) => (await sheetNow()).featureUses?.[name] ?? 0;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 80));
+/** Waits for what a prompt answered after the hit brings about. */
+const comes = async (read: () => Promise<unknown>, wanted: unknown) => {
+  let now = await read();
+  for (let tries = 0; tries < 100 && now !== wanted; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    now = await read();
+  }
+  expect(now).toBe(wanted);
+};
 const until = async (done: () => boolean) => {
   for (let tries = 0; tries < 200 && !done(); tries++) await new Promise((resolve) => setTimeout(resolve, 20));
   if (!done()) throw new Error(`Never came: ${done.toString()}`);
@@ -411,8 +420,7 @@ describe('the Goliath', () => {
     answering("Storm's Thunder");
     rolls = [15, 1, 1, 7];
     await attack(OGRE, HERO, 'Greatclub');
-    await settled();
-    expect((await tokenNow(OGRE)).hp!.current).toBe(52);
+    await comes(async () => (await tokenNow(OGRE)).hp!.current, 52);
     expect(getState(campaignId).reactionsSpent).toContain(HERO);
   });
 
@@ -477,8 +485,7 @@ describe('class features', () => {
     getState(campaignId).combatants = [entry(HERO, 'Hero', 18), entry(OGRE, 'Ogre', 9)];
     expect((await cast('Holy Nimbus')).ok).toBe(true);
     await pass();
-    await settled();
-    expect((await tokenNow(OGRE)).hp!.current).toBe(48);
+    await comes(async () => (await tokenNow(OGRE)).hp!.current, 48);
   });
 
   it('Dragon Wings come back for 3 Sorcery Points once their use is spent', async () => {

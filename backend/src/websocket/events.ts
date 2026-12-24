@@ -20,7 +20,7 @@ import { registerVibeHandlers } from './handlers/vibe';
 import { registerMapHandlers } from './handlers/maps';
 import { registerAtmosphereHandlers } from './handlers/atmosphere';
 import { registerCharacterHandlers } from './handlers/characters';
-import { finishTurnStart, registerInitiativeHandlers } from './handlers/initiative';
+import { finishTurnStart, forgetListed, registerInitiativeHandlers } from './handlers/initiative';
 import { registerCombatHandlers } from './handlers/combat';
 import { registerCastHandlers } from './handlers/cast';
 import { registerWallHandlers } from './handlers/walls';
@@ -293,6 +293,7 @@ export function registerEventHandlers(io: Server): void {
     socket.on('disconnect', async (reason: string) => {
       logger.debug('ws disconnected', { socketId: socket.id, reason });
       forgetTerrain(socket.id);
+      forgetListed(socket.id);
 
       // Notify campaign members if user was in a campaign
       if (socket.campaignId) {

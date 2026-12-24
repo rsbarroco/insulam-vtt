@@ -13,6 +13,8 @@ import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
 import type { Facing, Figure } from '../figures/types';
 import { getSpiritVisibilityBatch, filterMapData, lightsSentTo, wallsSentTo, type MapData } from '../utils/spirit-layer';
+import { closeChecksLeftBehind } from './reactionPrompts';
+import { orderFollowsSight } from './handlers/initiative';
 import { forgetTerrain, noteTerrainSent, syncPlayers } from './playerFog';
 import { campaignSockets, stillInCampaign } from './utils';
 import { prisma } from '../config/database';
@@ -496,6 +498,8 @@ export async function broadcastMapData(
   /** `undone`: the map as it was before a combat action the DM took back, so no browser shows the difference as healing. */
   why: { undone?: true } = {}
 ): Promise<void> {
+  // The map sent is the one the table is on: a roll asked for on the last one is over.
+  closeChecksLeftBehind(campaignId, map.id);
   const members = await campaignSockets(io, campaignId);
   const visibility = await getSpiritVisibilityBatch(
     campaignId,
@@ -518,6 +522,8 @@ export async function broadcastMapData(
     }
   }
   if (map.fogEnabled) await syncPlayers(io, campaignId, map.id);
+  // The order names to a player only whom the map just sent shows them.
+  await orderFollowsSight(io, campaignId, map, visibility);
 }
 
 /**

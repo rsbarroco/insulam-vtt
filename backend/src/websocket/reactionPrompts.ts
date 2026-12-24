@@ -25,6 +25,7 @@ import type { AuthenticatedFields } from './auth';
 import { campaignSockets } from './utils';
 import { keepInFight, noteFight } from './fightStore';
 import { fightsStopping } from './fightWork';
+import { questionFor } from './unshownNames';
 import { canControlToken } from '../services/permissions';
 
 /** How long a player has to answer, by default. */
@@ -40,7 +41,9 @@ interface Pending {
   campaignId: string;
   controlledBy: string | null;
   options: readonly string[];
-  finish: (choice: string | null) => void;
+  finish: (choice: string | null, reason?: 'moved') => void;
+  /** For a roll the DM asked for: the map it was asked on. */
+  askedOn?: string;
   /** What its asker is shown, and until when. */
   offer: { promptId: string; tokenId: string; tokenName: string; text: string; options: string[] };
   until: number;
@@ -86,6 +89,8 @@ export interface PromptRequest {
   options: readonly string[];
   /** Whether the roll it follows already stands; 'no' when left out. */
   standing?: Standing;
+  /** A roll the DM asks for, by the map on screen: it is no longer asked for once the table is on another. */
+  askedOn?: string;
 }
 
 /**
@@ -102,29 +107,32 @@ export async function askReaction(io: Server, campaignId: string, request: Promp
     // A token a player controls is that player's to answer for; any other, the DM's.
     return controlledBy ? fields.userId === controlledBy : fields.role === 'DM';
   });
-  if (askable.length === 0 || fightsStopping()) return null;
+  if (askable.length === 0) return null;
+  // A player is not told the name of a creature out of their character's sight.
+  const text = controlledBy ? await questionFor(campaignId, controlledBy, request.text) : request.text;
+  if (fightsStopping()) return null;
   const promptId = randomUUID();
   return new Promise<string | null>((resolve) => {
     const timer = setTimeout(() => close(null), timeoutMs);
-    const close = (choice: string | null) => {
+    const close = (choice: string | null, reason?: 'moved') => {
       if (!pending.has(promptId)) return;
       pending.delete(promptId);
       clearTimeout(timer);
       openQuestions.get(campaignId)?.delete(promptId);
       noteFight(campaignId);
-      io.to(campaignId).emit('combat.promptClosed', { promptId, choice });
+      io.to(campaignId).emit('combat.promptClosed', { promptId, choice, ...(reason ? { reason } : {}) });
       resolve(choice);
     };
     const offer = {
       promptId,
       tokenId: request.token.id,
       tokenName: request.token.name,
-      text: request.text,
+      text,
       options: [...request.options],
     };
-    pending.set(promptId, { campaignId, controlledBy, options: request.options, finish: close, offer, until: Date.now() + timeoutMs });
+    pending.set(promptId, { campaignId, controlledBy, options: request.options, finish: close, askedOn: request.askedOn, offer, until: Date.now() + timeoutMs });
     const open = openQuestions.get(campaignId) ?? new Map<string, OpenQuestion>();
-    open.set(promptId, { tokenName: offer.tokenName, text: offer.text, standing: request.standing ?? 'no' });
+    open.set(promptId, { tokenName: offer.tokenName, text: request.text, standing: request.standing ?? 'no' });
     openQuestions.set(campaignId, open);
     noteFight(campaignId);
     for (const member of askable) member.emit('combat.prompt', { ...offer, expiresInMs: timeoutMs });
@@ -141,6 +149,16 @@ export function sendOpenPrompts(member: Pick<AuthenticatedFields, 'campaignId' |
     if (open.campaignId !== member.campaignId) continue;
     if (open.controlledBy ? member.userId !== open.controlledBy : member.role !== 'DM') continue;
     member.emit('combat.prompt', { ...open.offer, expiresInMs: Math.max(0, open.until - Date.now()) });
+  }
+}
+
+/**
+ * The table is on `mapId`: a roll the DM asked for on another map is no
+ * longer asked for, and whoever was asked is told so.
+ */
+export function closeChecksLeftBehind(campaignId: string, mapId: string): void {
+  for (const open of [...pending.values()]) {
+    if (open.campaignId === campaignId && open.askedOn !== undefined && open.askedOn !== mapId) open.finish(null, 'moved');
   }
 }
 

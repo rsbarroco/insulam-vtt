@@ -503,19 +503,21 @@ export default function InitiativeTracker() {
    * authority. The server enforces the same rule — this only decides whether to
    * draw the button.
    */
-  const canRollFor = useCallback((tokenId: string) => {
+  const canRollFor = useCallback(({ tokenId, initiative }: Pick<CombatantEntry, 'tokenId' | 'initiative'>) => {
     if (isDM) return true;
     // Only before the fight starts: re-rolling re-sorts the order, and the turn
     // pointer walks it by position, so a mid-combat change can skip someone's
     // turn. The server enforces the same rule, and that a spectator controls
     // no token.
     if (combatState.active) return false;
+    // Nor once the creature has its number: a player rolls once.
+    if (initiative !== null) return false;
     return tokens.some((t) => t.id === tokenId && controlsToken(t, user?.id, userRole));
   }, [isDM, user, userRole, combatState.active, tokens]);
 
   /** A player has a combatant of their own that still has no initiative value. */
   const playerNeedsToRoll = !isDM && combatState.combatants.some(
-    (c) => c.initiative === null && canRollFor(c.tokenId)
+    (c) => canRollFor(c)
   );
 
   // ── DM Actions ───────────────────────────────────────────────────────────
@@ -718,7 +720,7 @@ export default function InitiativeTracker() {
                     isActive={combatState.active && entry.tokenId === combatState.currentTokenId}
                     isPeeked={entry.tokenId === peekTokenId}
                     isDM={isDM}
-                    canRoll={canRollFor(entry.tokenId)}
+                    canRoll={canRollFor(entry)}
                     mapId={mapId}
                     isDragOver={isDM && dragOverTokenId === entry.tokenId}
                     reorderHintId={reorderHintId}
@@ -890,7 +892,7 @@ export default function InitiativeTracker() {
           anchorY={characterRolls.y}
           publicName={characterRollPublicName(tokenOf(characterRolls.tokenId), user?.id)}
           onRoll={(expression, purpose, characterName) => tableRoll({ expression, purpose, characterName })}
-          onRollInitiative={canRollFor(characterRolls.tokenId) ? () => handleRollForToken(characterRolls.tokenId) : undefined}
+          onRollInitiative={canRollFor(combatState.combatants.find((c) => c.tokenId === characterRolls.tokenId) ?? { tokenId: characterRolls.tokenId, initiative: null }) ? () => handleRollForToken(characterRolls.tokenId) : undefined}
           onClose={() => setCharacterRolls(null)}
         />
       )}

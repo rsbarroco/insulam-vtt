@@ -36,6 +36,17 @@ export function tokensNear(
     .map(({ token }) => token);
 }
 
+/** Those a finger may have meant: the one it is on first, then those near it, the dead only when nobody living is there. */
+export function meantByTap(
+  on: Token | null | undefined,
+  near: readonly Token[],
+  isDead: (token: Token) => boolean
+): Token[] {
+  const all = on ? [on, ...near.filter(({ id }) => id !== on.id)] : [...near];
+  const living = all.filter((token) => !isDead(token));
+  return living.length > 0 ? living : all;
+}
+
 export default function TapChoice({
   tapped,
   tokens,

@@ -17,8 +17,6 @@ interface PreviewControlsProps {
   choices: readonly PreviewOption[];
   memberships: readonly CampaignMembership[];
   tokens: readonly Token[];
-  /** On the tactical view, whose turn bar would lie under it: in the column below the toolbar. */
-  inColumn?: boolean;
 }
 
 export default function PreviewControls({
@@ -26,12 +24,9 @@ export default function PreviewControls({
   choices,
   memberships,
   tokens,
-  inColumn = false,
 }: PreviewControlsProps) {
   return (
-    <div
-      className={`${inColumn ? 'pointer-events-auto' : 'absolute bottom-20 right-2 z-30'} flex items-center gap-1`}
-    >
+    <div className="pointer-events-auto flex items-center gap-1">
       {preview.on && (
         <select
           value={preview.selection ? encodePreviewSelection(preview.selection) : ''}

@@ -438,3 +438,54 @@ describe('a Long Rest from the token menu', () => {
     expect(screen.queryByText('Long Rest')).not.toBeInTheDocument();
   });
 });
+
+describe('a tap that could mean several creatures', () => {
+  // At 100% two neighbours are two fingers apart; a small grid stands in for a phone showing the whole board.
+  const small = { ...MAP, gridSize: 14 } as CampaignMap;
+  const on = (x: number, y: number) => ({ clientX: x * 14 + 7, clientY: (19 - y) * 14 + 7 });
+  const tap = (point: { clientX: number; clientY: number }) => {
+    fireEvent.touchStart(surface(), { touches: [point] });
+    return fireEvent.touchEnd(surface(), { touches: [], changedTouches: [point] });
+  };
+  const several = () => {
+    h.set({ currentMap: small });
+    render(<MapCanvas />);
+    show(token('a', 'Skeleton 1', 5, 10), token('b', 'Skeleton 2', 6, 10), token('c', 'Skeleton 3', 12, 10));
+  };
+
+  it('offers their names on touch, and picks up the one chosen', () => {
+    several();
+    // The browser's own mouse events of the tap are called off.
+    expect(tap(on(5, 10))).toBe(false);
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Skeleton 1', 'Skeleton 2', 'None of these']);
+    expect(sentOf('token.move.start')).toEqual([]);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Skeleton 2' }));
+    expect(sentOf('token.move.start')).toEqual([{ tokenId: 'b', mapId: 'map-a' }]);
+    expect(screen.queryByRole('menu', { name: 'Which one?' })).toBeNull();
+  });
+
+  it('offers a player their own among them', () => {
+    several();
+    h.set({ userRole: 'PLAYER' });
+    show(token('a', 'Mira', 5, 10, { type: TokenType.PLAYER, controlledBy: 'me' }), token('b', 'Skeleton 2', 6, 10));
+    tap(on(5, 10));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mira' }));
+    expect(sentOf('token.move.start')).toEqual([{ tokenId: 'a', mapId: 'map-a' }]);
+  });
+
+  it('leaves a tap on one creature, and every click of a mouse, as they were', () => {
+    several();
+    expect(tap(on(12, 10))).toBe(true);
+    click(on(5, 10));
+    expect(screen.queryByRole('menu', { name: 'Which one?' })).toBeNull();
+    expect(sentOf('token.move.start')).toEqual([{ tokenId: 'a', mapId: 'map-a' }]);
+  });
+
+  it('closes at a tap elsewhere', () => {
+    several();
+    tap(on(5, 10));
+    expect(tap(on(1, 1))).toBe(false);
+    expect(screen.queryByRole('menu', { name: 'Which one?' })).toBeNull();
+  });
+});

@@ -669,7 +669,8 @@ describe('areas outside a fight', () => {
     expect(placed.summary).toBe('Hero casts Fog Cloud');
     const zoneNow = async () => ((await tokenNow(HERO)).metadata.running as Array<{ zone?: { spell: string } }>)[0]?.zone;
     expect(await zoneNow()).toMatchObject({ spell: 'Fog Cloud', center: { x: 6, y: 6 } });
-    const state = new Promise<{ zones: unknown[] }>((resolve) => dm.once('initiative.state', resolve));
+    // The one the start sends: an order set here by hand may be sent on its own before.
+    const state = new Promise<{ zones: unknown[] }>((resolve) => dm.on('initiative.state', (sent: { active: boolean; zones: unknown[] }) => sent.active && sent.zones.length > 0 && resolve(sent)));
     setState(campaignId, { active: false, round: 0, currentTokenId: null, combatants: [entry(HERO, 'Hero', 18), entry(OGRE, 'Ogre', 9)] });
     dm.emit('initiative.start');
     expect((await state).zones).toHaveLength(1);

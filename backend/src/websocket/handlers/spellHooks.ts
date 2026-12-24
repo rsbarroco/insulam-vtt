@@ -12,6 +12,8 @@ import type { AuthenticatedFields, AuthenticatedSocket } from '../auth';
 import { bestEffort, campaignSockets, emitCharacterUpdated, sendSystemMessage, stillInCampaign } from '../utils';
 import type { Token } from '../shared';
 import { sendRollWithPlay, type CombatPlay } from '../combatPlay';
+import { toldOf } from '../unshownNames';
+import { withTold } from '../../utils/tableLines';
 import type { CombatAction, DamageComponent } from '../../rules/dnd/actions';
 import type { AttackResult, Combatant } from '../../rules/dnd/resolveAttack';
 import { applyDamage, rollDamage } from '../../rules/dnd/damage';
@@ -201,7 +203,13 @@ export async function sayRoll(io: Server, socket: AuthenticatedSocket, campaignI
 
 /** Tell the table what was cast, with the spell's text and what it looks like on the board; the DM alone when the caster is hidden. */
 export async function tellTable(io: Server, campaignId: string, content: string, secret: boolean, play?: CombatPlay): Promise<void> {
-  if (!secret) return sendSystemMessage(campaignId, content, undefined, play && ((line) => sendRollWithPlay(io, campaignId, line, play, 'chat.system')));
+  if (!secret) {
+    const told = await toldOf(campaignId, { content }, play);
+    const kept = withTold(null, told) as Record<string, unknown>;
+    return sendSystemMessage(campaignId, content, Object.keys(kept).length > 0 ? kept : undefined, (line) =>
+      sendRollWithPlay(io, campaignId, { ...line, metadata: null }, play ?? null, 'chat.system', told)
+    );
+  }
   for (const member of stillInCampaign(await campaignSockets(io, campaignId), campaignId)) {
     if ((member as unknown as AuthenticatedFields).role === 'DM') {
       member.emit('chat.system', { id: randomUUID(), content, metadata: null, timestamp: new Date().toISOString(), ...(play ? { play } : {}) });

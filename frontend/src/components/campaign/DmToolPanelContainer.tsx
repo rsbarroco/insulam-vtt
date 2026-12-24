@@ -22,10 +22,8 @@ interface DmToolPanelContainerProps {
 const CORNER_TOP = '3.5rem';
 const CORNER_RIGHT = '0.5rem';
 /**
- * Room kept below the stack for the Preview Player View button, which sits
- * 5rem above the map's bottom edge: that, its height and a gap. A taller
- * stack scrolls inside itself; it ran over the button and hid the Lights
- * panel's Place button behind it.
+ * Room kept below the stack for the turn bar at the foot of the map. A taller
+ * stack scrolls inside itself; it ran over the bar and hid what is in it.
  */
 const ROOM_BELOW = '8rem';
 /** The stack is never cut shorter than this, wherever it is dropped. */

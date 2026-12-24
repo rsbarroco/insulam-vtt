@@ -120,6 +120,22 @@ function pruned(options: Record<string, string[]>, at: Resolved): Record<string,
   return Object.fromEntries(Object.entries(options).filter(([id]) => choiceCount(FEATURE_CHOICES.find((choice) => choice.id === id)!, at.who, options) > 0));
 }
 
+/**
+ * A sheet built before its texts told the campaign's limit on ability scores
+ * told the printed one: a feature nobody has rewritten since is put in the
+ * campaign's words.
+ */
+function inItsWords(sheet: Record<string, unknown>, printed: Record<string, unknown>, told: Record<string, unknown>): Record<string, unknown> {
+  const texts = (from: Record<string, unknown>) => (Array.isArray(from.featuresAndTraits) ? from.featuresAndTraits : []) as Array<{ description?: string }>;
+  const by = new Map(texts(printed).map((entry, index) => [entry.description, texts(told)[index].description]));
+  return {
+    ...sheet,
+    ...(Array.isArray(sheet.featuresAndTraits)
+      ? { featuresAndTraits: texts(sheet).map((entry) => (entry?.description && by.has(entry.description) ? { ...entry, description: by.get(entry.description) } : entry)) }
+      : {}),
+  };
+}
+
 /** The sheet's next level as questions, and the sheet once they are answered; or why the sheet cannot gain one here. */
 export function planLevel(
   sheet: Sheet,
@@ -508,7 +524,8 @@ export function planLevel(
   for (const name of other) notes.push(`The features and spells your ${name} subclass gives at level ${to} are yours to write on the sheet.`);
 
   level.errors.push(...at.errors);
-  const merged = mergeLevel(sheet, { state: before, at: atBefore, sheet: writeSheet(before, atBefore) }, { state, at, sheet: writeSheet(state, at), wielder: wielderOf(state, at) }, {
+  const base = writeSheet(before, atBefore, rules);
+  const merged = mergeLevel(inItsWords(sheet, writeSheet(before, atBefore), base), { state: before, at: atBefore, sheet: base }, { state, at, sheet: writeSheet(state, at, rules), wielder: wielderOf(state, at) }, {
     path: nextPath,
     pendingRoll: method === 'roll' && !rolled ? { die, average } : undefined,
   });

@@ -27,6 +27,7 @@ import {
   type MapData, type SentTerrain, type TerrainMap,
 } from '../utils/spirit-layer';
 import type { AuthenticatedFields } from './auth';
+import { orderFollowsSight } from './handlers/initiative';
 import { campaignSockets, stillInCampaign, type CampaignSocket } from './utils';
 
 /** The parts of a map's terrain, each with the event that replaces it on a page. */
@@ -191,6 +192,7 @@ async function runPass(io: Server, campaignId: string, mapId: string, change: Pe
     if (change.squares.size > 0) sendCreatures(s, map, forRole, viewer, change.squares, revealed.set);
     s.emit('fog:cells', { mapId, revealedCells: revealed.list, fogCols: map.width, fogRows: map.height, cellPx: map.gridSize });
   }
+  await orderFollowsSight(io, campaignId, map, plane);
 }
 
 const fields = (s: CampaignSocket) => s as unknown as AuthenticatedFields;

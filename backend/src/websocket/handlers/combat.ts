@@ -33,6 +33,8 @@ import { fateLabel, offerFate } from './fate';
 import { brutalMark, giveHalfMove, offerVitality, shelterOf, slipsAway, smiteOfProtection, staggeredSave, sundered, useSundering } from './martialFeatures';
 import { featureUsed, useFeatureThisTurn } from '../featureTurns';
 import { noteSlotCast, payForCast, secondSlotRefusal, slotCastThisTurn } from './slotCasts';
+import { toldOf } from '../unshownNames';
+import { TOLD_TO_ALL, withTold } from '../../utils/tableLines';
 import { canCombineMetamagic, castingMetamagic, concentratesExtended, extendCasting, extendZone, quickenedAction, raisedBy, spendMetamagic, type Metamagic } from './metamagic';
 import { resendInitiativeState } from './initiative';
 import {
@@ -2871,13 +2873,15 @@ export async function logRoll(
   if (!userId) return;
   await bestEffort('combat roll in the dice log', async () => {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
+    // Players who are not shown a creature it names are not sent the line, now or in the history.
+    const told = secret ? TOLD_TO_ALL : await toldOf(campaignId, { characterName, purpose: purpose.slice(0, 200) }, play);
     const stored = await prisma.diceRoll.create({
       data: {
         campaignId,
         userId,
         expression: rolled.expression,
         result: rolled.total,
-        breakdown: toJson(rolled.breakdown),
+        breakdown: toJson(withTold(rolled.breakdown as object, told)),
         characterName,
         purpose: purpose.slice(0, 200),
         secret,
@@ -2896,8 +2900,7 @@ export async function logRoll(
       secret,
     };
     if (!secret) {
-      if (play) await sendRollWithPlay(io, campaignId, rollData, play);
-      else io.to(campaignId).emit('dice.rolled', rollData);
+      await sendRollWithPlay(io, campaignId, rollData, play ?? null, 'dice.rolled', told);
       return;
     }
     for (const member of stillInCampaign(await campaignSockets(io, campaignId), campaignId)) {
@@ -6397,7 +6400,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.CHECK — A token on the current map makes an ability check: a skill, a bare ability, or the Hide action. A failed check with a DC by a Fighter with Tactical Mind waits while its controller is asked whether to add 1d10 (`combat.prompt`), and one by a level 20 Rogue with Stroke of Luck unspent while it is asked whether to turn the d20 into a 20. A Rogue with Reliable Talent treats a d20 of 9 or lower as a 10 on a check with a skill its sheet marks proficient. With `skill: 'sleightOfHand'` and `bonusAction: true` a Thief with Fast Hands makes the check as a Bonus Action on its own turn. A Lore Bard with Peerless Skill that fails is asked whether to add its Bardic Inspiration die, the use spent only on a success; and when a check with a DC succeeds, a Bard with Cutting Words on another side that sees the creature within 60 feet is asked whether to take its die off the total (a Reaction and a use of Bardic Inspiration). The server reads the bonus from the character's sheet or the stat block, rolls the d20 with the token's conditions (Disadvantage while Poisoned or Frightened, the Exhaustion penalty), compares the total with the DC when one is given, and records the roll in the dice log. The Hide action is a Dexterity (Stealth) check against DC 15 that gives the token the Invisible condition on a success and is its action on its own turn. A raging Barbarian with Primal Knowledge makes an Acrobatics, Intimidation, Perception, Stealth or Survival check with Strength when that is no worse than the skill's own ability, and one with Indomitable Might uses its Strength score for a Strength check that totals less. A Fiend Patron Warlock with a use of Dark One's Own Luck left is asked after a failed check, and after one with no DC, whether to add 1d10. The DM, or the player who controls the token. A character that fails a check against a DC while it holds Heroic Inspiration is asked (`combat.prompt`, option `Heroic Inspiration`): one d20 is rolled again, the new roll stands and the inspiration is expended. With `save` in place of a skill or ability it is a saving throw against `dc` that the DM calls for with no effect behind it (a slippery ledge): the bonus of the sheet or stat block, conditions, Aura of Protection, Bless and Bane count, and a character that fails may use Indomitable, Heroic Inspiration, Bardic Inspiration or Stroke of Luck. With `ask: true` (the DM only) the token's player is asked first (`combat.prompt`, option `Roll`), and nothing is rolled if they do not answer.
+   * COMBAT.CHECK — A token on the current map makes an ability check: a skill, a bare ability, or the Hide action. A failed check with a DC by a Fighter with Tactical Mind waits while its controller is asked whether to add 1d10 (`combat.prompt`), and one by a level 20 Rogue with Stroke of Luck unspent while it is asked whether to turn the d20 into a 20. A Rogue with Reliable Talent treats a d20 of 9 or lower as a 10 on a check with a skill its sheet marks proficient. With `skill: 'sleightOfHand'` and `bonusAction: true` a Thief with Fast Hands makes the check as a Bonus Action on its own turn. A Lore Bard with Peerless Skill that fails is asked whether to add its Bardic Inspiration die, the use spent only on a success; and when a check with a DC succeeds, a Bard with Cutting Words on another side that sees the creature within 60 feet is asked whether to take its die off the total (a Reaction and a use of Bardic Inspiration). The server reads the bonus from the character's sheet or the stat block, rolls the d20 with the token's conditions (Disadvantage while Poisoned or Frightened, the Exhaustion penalty), compares the total with the DC when one is given, and records the roll in the dice log. The Hide action is a Dexterity (Stealth) check against DC 15 that gives the token the Invisible condition on a success and is its action on its own turn. A raging Barbarian with Primal Knowledge makes an Acrobatics, Intimidation, Perception, Stealth or Survival check with Strength when that is no worse than the skill's own ability, and one with Indomitable Might uses its Strength score for a Strength check that totals less. A Fiend Patron Warlock with a use of Dark One's Own Luck left is asked after a failed check, and after one with no DC, whether to add 1d10. The DM, or the player who controls the token. A character that fails a check against a DC while it holds Heroic Inspiration is asked (`combat.prompt`, option `Heroic Inspiration`): one d20 is rolled again, the new roll stands and the inspiration is expended. With `save` in place of a skill or ability it is a saving throw against `dc` that the DM calls for with no effect behind it (a slippery ledge): the bonus of the sheet or stat block, conditions, Aura of Protection, Bless and Bane count, and a character that fails may use Indomitable, Heroic Inspiration, Bardic Inspiration or Stroke of Luck. With `ask: true` (the DM only) the token's player is asked first (`combat.prompt`, option `Roll`), and nothing is rolled if they do not answer, or if the table goes to another map first.
    */
   socket.on('combat.check', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6420,9 +6423,11 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         const asked = map && readTokens(map.tokens).find((t) => t.id === tokenId);
         if (!asked) return refuseRequest(socket, ack, 'Token not found on the current map');
         const what = save ? `${ABILITY_CHECK_NAMES[save]} saving throw` : `${skill ? `${ABILITY_CHECK_NAMES[SKILL_CHECKS[skill].ability]} (${SKILL_CHECKS[skill].name})` : ABILITY_CHECK_NAMES[ability!]} check`;
-        const choice = await askReaction(io, campaignId, { token: asked, text: `The DM asks ${asked.name} for ${/^[AEIOU]/.test(what) ? 'an' : 'a'} ${what}.`, options: ['Roll'] });
-        if (choice !== 'Roll') return refuseRequest(socket, ack, `${asked.name} did not roll`);
+        const choice = await askReaction(io, campaignId, { token: asked, text: `The DM asks ${asked.name} for ${/^[AEIOU]/.test(what) ? 'an' : 'a'} ${what}.`, options: ['Roll'], askedOn: map!.id });
+        const was = map!.id;
         map = await currentMap(campaignId);
+        if (map?.id !== was) return refuseRequest(socket, ack, `The table went to another map before ${asked.name} rolled`);
+        if (choice !== 'Roll') return refuseRequest(socket, ack, `${asked.name} did not roll`);
       }
       if (!map) return refuseRequest(socket, ack, 'Combat is resolved for D&D campaigns, on the map on screen');
       const token = readTokens(map.tokens).find((t) => t.id === tokenId);

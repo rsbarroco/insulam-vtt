@@ -24,10 +24,17 @@ export default function ReactionPrompt({ socket }: ReactionPromptProps) {
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    const asked = (prompt: CombatPrompt) =>
+    // Those on screen, to tell a question asked here from another member's when one closes.
+    const asking = new Set<string>();
+    const asked = (prompt: CombatPrompt) => {
+      asking.add(prompt.promptId);
       setPrompts((open) => [...open.filter((p) => p.promptId !== prompt.promptId), prompt]);
-    const closed = ({ promptId }: { promptId: string }) =>
+    };
+    const closed = ({ promptId, reason }: { promptId: string; reason?: 'moved' }) => {
+      if (asking.delete(promptId) && reason === 'moved')
+        setProblem('The DM went on to another scene: the roll is no longer asked for.');
       setPrompts((open) => open.filter((p) => p.promptId !== promptId));
+    };
     // Joining again (a dropped connection, a restarted server): what was asked
     // before may have been settled meanwhile. The server asks again what is still open.
     const rejoined = () => setPrompts([]);
