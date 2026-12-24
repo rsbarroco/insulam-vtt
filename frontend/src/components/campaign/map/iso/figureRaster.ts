@@ -10,7 +10,7 @@
 // legs or beside its head lands on what is behind.
 // ============================================
 
-import { drawFigure, FIGURE_BOX } from '@/figures/drawFigure';
+import { drawFigure, figureBoxOf } from '@/figures/drawFigure';
 import type { FigureRecipe } from '@/figures/types';
 
 /** Heights a figure is kept at, in pixels. The smallest that is large enough is used. */
@@ -65,6 +65,27 @@ function blank(
   return ctx ? { canvas, ctx } : null;
 }
 
+/** How long a frame may spend drawing figures at a size not yet kept. */
+const FRAME_MS = 8;
+/** Milliseconds this frame may still spend so; no limit outside a frame. */
+let left = Infinity;
+let coarse = false;
+
+/**
+ * Begins a frame of the scene. Zooming in asks for every figure at a new size
+ * at once: past a few milliseconds the rest are drawn from a size already kept.
+ */
+export function beginRasterFrame(): void {
+  left = FRAME_MS;
+  coarse = false;
+}
+
+/** Ends it. True when some figure was drawn so, and the next frame should draw it sharper. */
+export function endRasterFrame(): boolean {
+  left = Infinity;
+  return coarse;
+}
+
 /** A made figure as a picture at least `wanted` pixels tall, if the sizes go that far. */
 export function figureRaster(
   recipe: FigureRecipe,
@@ -72,8 +93,14 @@ export function figureRaster(
   mirrored: boolean,
   wanted: number
 ): HTMLCanvasElement | null {
-  const height = rasterHeight(wanted);
-  const key = `${side}|${mirrored}|${height}|${recipeKey(recipe)}`;
+  let height = rasterHeight(wanted);
+  const keyAt = (size: number) => `${side}|${mirrored}|${size}|${recipeKey(recipe)}`;
+  if (!kept.has(keyAt(height)) && left <= 0) {
+    coarse = coarse || height !== RASTER_HEIGHTS[0];
+    height =
+      [...RASTER_HEIGHTS].reverse().find((size) => kept.has(keyAt(size))) ?? RASTER_HEIGHTS[0];
+  }
+  const key = keyAt(height);
   const found = kept.get(key);
   if (found) {
     // Moved to the end: the first in the map is the least recently used.
@@ -81,10 +108,13 @@ export function figureRaster(
     kept.set(key, found);
     return found;
   }
-  const made = blank(Math.round((height * FIGURE_BOX.width) / FIGURE_BOX.height), height);
+  const began = performance.now();
+  const box = figureBoxOf(recipe);
+  const made = blank(Math.round((height * box.width) / box.height), height);
   if (!made) return null;
-  made.ctx.scale(height / FIGURE_BOX.height, height / FIGURE_BOX.height);
+  made.ctx.scale(height / box.height, height / box.height);
   drawFigure(made.ctx, recipe, side, { mirrored });
+  left -= performance.now() - began;
   kept.set(key, made.canvas);
   keptPixels += made.canvas.width * height;
   for (const [oldest, canvas] of kept) {
@@ -153,6 +183,8 @@ export function madeFigureMask(
   return raster && maskFrom(raster, raster.width, raster.height);
 }
 
-export function pictureMask(image: HTMLImageElement): FigureMask | null {
+export function pictureMask(
+  image: (HTMLImageElement | HTMLCanvasElement) & { naturalWidth: number; naturalHeight: number }
+): FigureMask | null {
   return maskFrom(image, image.naturalWidth, image.naturalHeight);
 }

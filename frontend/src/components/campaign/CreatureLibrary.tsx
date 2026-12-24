@@ -24,6 +24,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
+import { freeSpotNearMiddle, numberedName } from '@/utils/placement';
 import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
@@ -43,6 +44,7 @@ import { GAME_SYSTEM_SHORT_LABELS } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import FigureField from '@/components/figures/FigureField';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { extractAssetId } from '@/utils/assetUrl';
 
@@ -266,10 +268,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     if (!campaign || !currentMap) return;
     setPlacingId(creature.id);
 
-    const position = {
-      x: Math.floor(currentMap.width / 2),
-      y: Math.floor(currentMap.height / 2),
-    };
+    const onMap = Object.values(useGameStore.getState().tokens);
+    const position = freeSpotNearMiddle(currentMap, creature.size || { width: 1, height: 1 }, onMap);
 
     // HP from the creature's stat block; creatures saved before HP was tracked
     // fall back to 10, which the DM can adjust via NpcQuickEditor
@@ -277,7 +277,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
     try {
       const tokenPayload = {
-        name: creature.name,
+        name: numberedName(creature.name, onMap),
         imageUrl: creature.imageUrl || '',
         position,
         size: creature.size || { width: 1, height: 1 },
@@ -1001,6 +1001,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
 
   // ── Image field ──
   const [imageUrl, setImageUrl] = useState(editingCreature?.imageUrl ?? '');
+  const [figure, setFigure] = useState(editingCreature?.figure ?? null);
 
   // ── Advanced stat block fields ──
   const [showAdvanced, setShowAdvanced] = useState(isEdit && !!(sb?.traits?.length || sb?.actions?.length));
@@ -1108,6 +1109,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
       creatureType: creatureType || null,
       alignment: alignment || null,
       imageUrl: imageUrl || null,
+      figure,
       statBlock,
       size: editingCreature?.size ?? { width: 1, height: 1 },
       disposition,
@@ -1170,6 +1172,11 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
         searchPlaceholder="Search token images..."
         emptyMessage="No token images yet. Upload one to get started."
       />
+
+      <div>
+        <span className="text-[10px] text-stone-gray block mb-0.5">Figure</span>
+        <FigureField value={figure} name={name || 'the creature'} campaignId={campaignId} onSave={setFigure} />
+      </div>
 
       {/* Type & Alignment */}
       <div className="grid grid-cols-2 gap-2">

@@ -58,18 +58,6 @@ export async function canHoldTokens(campaignId: string, userId: string): Promise
 }
 
 /**
- * Whether a token is this user's own character's. What it looks like follows
- * the character, so its owner decides that, and no one else but the DM: a
- * player lent a creature moves it and does not redraw it. Asked after
- * `canControlToken`, which refuses a spectator.
- */
-export async function ownsTokenCharacter(token: { characterId?: string | null }, userId: string): Promise<boolean> {
-  if (!token.characterId) return false;
-  const character = await prisma.character.findUnique({ where: { id: token.characterId }, select: { userId: true } });
-  return character?.userId === userId;
-}
-
-/**
  * May this member move tokens right now. The DM always: setting the scene
  * between sessions is theirs. A player not while the session is paused or
  * has ended, which is what the client greys the drag out for and the guides
@@ -407,8 +395,8 @@ async function assetUsedInUserCampaign(
 
   const [characters, creatures, tokenTemplates] = await Promise.all([
     prisma.character.findMany({
-      where: { campaignId: { in: campaignIds }, tokenImageUrl: { contains: assetId } },
-      select: { tokenImageUrl: true },
+      where: { campaignId: { in: campaignIds }, OR: [{ tokenImageUrl: { contains: assetId } }, ...figureNaming(assetId)] },
+      select: { tokenImageUrl: true, figure: true },
     }),
     prisma.creatureTemplate.findMany({
       where: { campaignId: { in: campaignIds }, OR: [{ imageUrl: { contains: assetId } }, ...figureNaming(assetId)] },
@@ -420,7 +408,7 @@ async function assetUsedInUserCampaign(
     }),
   ]);
   if (
-    characters.some((c) => names(c.tokenImageUrl)) ||
+    characters.some((c) => names(c.tokenImageUrl) || figureAddresses(c.figure).some(names)) ||
     creatures.some((c) => names(c.imageUrl) || figureAddresses(c.figure).some(names)) ||
     tokenTemplates.some((t) => names(t.imageUrl) || figureAddresses(t.figure).some(names))
   ) {
@@ -455,7 +443,7 @@ async function assetUsedInUserCampaign(
 }
 
 /**
- * The search for a template or a creature whose stored figure names an asset,
+ * The search for a character, a template or a creature whose stored figure names an asset,
  * by its id or by its whole address: the `figure` column's front or back.
  * It only narrows the rows; figureAddresses says what a figure names.
  */
@@ -696,7 +684,7 @@ async function addressUsedInCampaign(address: string, campaignId: string): Promi
   const [templates, creatures, characters] = await Promise.all([
     prisma.tokenTemplate.count({ where: { campaignId, OR: [{ imageUrl: address }, ...figureNaming(address, 'equals')] } }),
     prisma.creatureTemplate.count({ where: { campaignId, OR: [{ imageUrl: address }, ...figureNaming(address, 'equals')] } }),
-    prisma.character.count({ where: { campaignId, tokenImageUrl: address } }),
+    prisma.character.count({ where: { campaignId, OR: [{ tokenImageUrl: address }, ...figureNaming(address, 'equals')] } }),
   ]);
   if (templates + creatures + characters > 0) return true;
   const maps = await prisma.map.findMany({

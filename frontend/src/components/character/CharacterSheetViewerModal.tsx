@@ -2,8 +2,8 @@
  * Character Sheet Viewer Modal
  */
 
-import { useState, useEffect } from 'react';
-import { X, Shield, User as UserIcon } from 'lucide-react';
+import { lazy, Suspense, useState, useEffect } from 'react';
+import { X, PersonStanding, Shield, User as UserIcon } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useAuth } from '@/contexts/AuthContext';
 import { useOptionalWebSocket } from '@/contexts/WebSocketContext';
@@ -24,6 +24,8 @@ import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 // Import editor modal
 import CharacterSheetEditorModal from './CharacterSheetEditorModal';
 import { errorSummary } from '@/utils/errors';
+
+const CharacterFigureDialog = lazy(() => import('@/components/figures/CharacterFigureDialog'));
 
 interface CharacterSheetViewerModalProps {
   character: Character;
@@ -70,6 +72,7 @@ export default function CharacterSheetViewerModal({
   const tableRoll = useTableRoll(socket);
   const [character, setCharacter] = useState(initialCharacter);
   const [showEditor, setShowEditor] = useState(false);
+  const [showFigure, setShowFigure] = useState(false);
 
   // The owner's name comes with the character: GET /api/characters/:id names
   // its owner to anyone who may read it. Asking GET /api/users/:id instead was
@@ -148,8 +151,8 @@ export default function CharacterSheetViewerModal({
   };
 
   // Every open dialog hears Escape, so with the editor open over the sheet
-  // the sheet leaves it to the editor.
-  const modalRef = useFocusTrap(true, showEditor ? undefined : onClose);
+  // the sheet leaves it to the editor, as it does to the figure dialog.
+  const modalRef = useFocusTrap(true, showEditor || showFigure ? undefined : onClose);
 
   // Handle click-to-roll: rolls at the table, and says so when refused.
   // Named so the panel heads the entry with the character whose sheet this
@@ -226,10 +229,20 @@ export default function CharacterSheetViewerModal({
             )}
           </div>
 
-          {/* Actions — close only. Edit lives on the sheet itself, which
+          {/* Actions — the figure and close. Edit lives on the sheet itself, which
               receives handleEdit as onEdit below; rendering it here as well
               produced two working Edit buttons on every character. */}
           <div className="flex items-center gap-2 ml-4">
+            {canEdit && (
+              <button
+                onClick={() => setShowFigure(true)}
+                title="What this character stands as in the tactical view"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-brand-ink bg-moss-green/10 hover:bg-moss-green/20 transition-colors"
+              >
+                <PersonStanding className="w-4 h-4" aria-hidden="true" />
+                Figure
+              </button>
+            )}
             <button
               onClick={onClose}
               aria-label="Close dialog"
@@ -269,6 +282,18 @@ export default function CharacterSheetViewerModal({
           onClose={handleCloseEditor}
           onSaved={handleEditorSaved}
         />
+      )}
+      {showFigure && (
+        <Suspense fallback={null}>
+          <CharacterFigureDialog
+            character={character}
+            onClose={() => setShowFigure(false)}
+            onSaved={(stored) => {
+              setCharacter((previous) => ({ ...stored, user: stored.user ?? previous.user }));
+              onCharacterChanged?.(stored);
+            }}
+          />
+        </Suspense>
       )}
     </>
   );

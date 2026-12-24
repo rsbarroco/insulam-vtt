@@ -54,12 +54,15 @@ export default function WallPicker({
   action,
   point,
   onChange,
+  onStarted,
 }: {
   attackerId: string;
   action: CombatActionSummary;
   /** The square the menu is open on, if it is open on a square. */
   point?: Cell;
   onChange: (plan: WallPlan | null) => void;
+  /** A line's first square was chosen: what to do next. The menu closes, so the far end can be reached. */
+  onStarted: (next: string) => void;
 }) {
   const wall = action.zone?.wall;
   const key = `${attackerId}:${action.name}`;
@@ -96,6 +99,7 @@ export default function WallPicker({
   const startHere = () => {
     starts.set(key, point);
     setStart(point);
+    onStarted(`${action.name} starts at (${point.x}, ${point.y}). Open the menu where it ends.`);
   };
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 text-xs text-ink-muted">
@@ -112,7 +116,7 @@ export default function WallPicker({
         (start && !same(start, point) ? (
           <>
             <span className="text-ink">
-              From square {start.x + 1}, {start.y + 1} to here ({squaresAlong(start, point) * 5} ft)
+              From square ({start.x}, {start.y}) to here ({squaresAlong(start, point) * 5} ft)
             </span>
             <Button type="button" variant="ghost" size="sm" onClick={startHere}>
               Start here instead

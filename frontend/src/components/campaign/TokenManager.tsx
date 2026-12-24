@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
+import { freeSpotNearMiddle } from '@/utils/placement';
 import { useGameStore, useTokenListIgnoringMovement } from '@/stores/gameStore';
 import api from '@/services/api';
 import type { Asset, CreateTokenRequest, Token, TokenDisplayMode } from '@/types';
@@ -196,11 +197,9 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
     setIsAdding(true);
     setError(null);
 
-    // Place at the center of the current map
-    const position = {
-      x: Math.floor(currentMap.width / 2),
-      y: Math.floor(currentMap.height / 2),
-    };
+    // Near the middle of the current map, on a free square
+    const onMap = Object.values(useGameStore.getState().tokens);
+    const position = freeSpotNearMiddle(currentMap, tokenSize, onMap);
 
     try {
       // Build type-specific payload

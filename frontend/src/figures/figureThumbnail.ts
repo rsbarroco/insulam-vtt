@@ -6,7 +6,7 @@
 // pictures are kept, the least recently used dropped first.
 // ============================================
 
-import { drawFigure, FIGURE_BOX } from './drawFigure';
+import { drawFigure, figureBoxOf } from './drawFigure';
 import type { FigureRecipe } from './types';
 
 export interface ThumbnailOptions {
@@ -59,12 +59,13 @@ export function figureCanvas(
   const known = recall(canvases, key);
   if (known) return known;
   const height = options.height ?? 192;
+  const box = figureBoxOf(recipe);
   const canvas = document.createElement('canvas');
   canvas.height = Math.max(1, Math.round(height));
-  canvas.width = Math.max(1, Math.round((height * FIGURE_BOX.width) / FIGURE_BOX.height));
+  canvas.width = Math.max(1, Math.round((height * box.width) / box.height));
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  ctx.scale(canvas.width / FIGURE_BOX.width, canvas.height / FIGURE_BOX.height);
+  ctx.scale(canvas.width / box.width, canvas.height / box.height);
   drawFigure(ctx, recipe, options.side ?? 'front', { mirrored: options.mirrored });
   return keep(canvases, key, canvas);
 }

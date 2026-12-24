@@ -359,7 +359,7 @@ by moving one there (`PATCH /api/assets/:id/scope`), is the DM's
 own character's, and a spectator adds nothing. Every route that stores a
 reference to an asset checks it with `canReferenceAsset` first: map create and
 update (image and spirit layer), token create and update, token and creature
-templates, and a character's `tokenImageUrl`. So pointing at an asset never
+templates, and a character's `tokenImageUrl` and `figure`. So pointing at an asset never
 grants the right to read it. A map's picture and spirit layer must also be
 an asset uploaded as a map picture (`isMapPicture`, asked by the map routes
 after `canReferenceAsset`). An update may send back the address already

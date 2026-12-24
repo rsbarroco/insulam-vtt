@@ -30,6 +30,7 @@ import { BUILDS, skeleton } from '@/figures/skeleton';
 import { randomRecipe } from '@/figures/suggestRecipe';
 import type { FigureRecipe } from '@/figures/types';
 import { cn } from '@/utils/cn';
+import FigureFooter from './FigureFooter';
 import FigureCanvas, { WHOLE_FIGURE, type FigureView } from './FigureCanvas';
 
 export interface FigureMakerProps {
@@ -38,6 +39,10 @@ export interface FigureMakerProps {
   suggestion?: FigureRecipe;
   onSave(recipe: FigureRecipe): void;
   onCancel(): void;
+  /** What leaving without saving is called, where it is not a cancel. */
+  cancelLabel?: string;
+  /** While a save is under way. */
+  busy?: boolean;
 }
 
 // ── What each tab holds ─────────────────────────────────────────────────────
@@ -181,7 +186,14 @@ function change(state: History, action: Change): History {
 
 // ── The maker ───────────────────────────────────────────────────────────────
 
-export default function FigureMaker({ value, suggestion, onSave, onCancel }: FigureMakerProps) {
+export default function FigureMaker({
+  value,
+  suggestion,
+  onSave,
+  onCancel,
+  cancelLabel = 'Cancel',
+  busy = false,
+}: FigureMakerProps) {
   const [{ now, past }, dispatch] = useReducer(change, null, () => ({
     now: value ?? suggestion ?? PLAIN_RECIPE,
     past: [],
@@ -368,12 +380,12 @@ export default function FigureMaker({ value, suggestion, onSave, onCancel }: Fig
         </div>
       </div>
 
-      <div className="flex justify-end gap-2 border-t border-ink/15 pt-3">
-        <Button variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button onClick={() => onSave(now)}>Save figure</Button>
-      </div>
+      <FigureFooter
+        cancelLabel={cancelLabel}
+        busy={busy}
+        onCancel={onCancel}
+        onSave={() => onSave(now)}
+      />
     </div>
   );
 }

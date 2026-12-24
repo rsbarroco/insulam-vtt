@@ -102,6 +102,19 @@ describe('reach and range', () => {
     expect(refusal(resolveAttack(request({ target: creature('Ogre', 5) }), dice()))).toBe('Ogre is 15 ft away, beyond the reach of 5 ft');
   });
 
+  it('throws a Thrown weapon past its reach, as a ranged attack', () => {
+    const javelin: CombatAction = { ...sword, name: 'Javelin', attack: { ...sword.attack!, rangeFeet: { normal: 30, long: 120 } } };
+    const at = (square: number, over: Partial<AttackRequest> = {}) => request({ action: javelin, target: creature('Ogre', square), ...over });
+
+    expect(ok(resolveAttack(at(3), dice(12, 6))).reasons).toEqual([]);
+    expect(ok(resolveAttack(at(8), dice(12, 6))).reasons).toEqual([]);
+    expect(ok(resolveAttack(at(10), dice(12, 12, 6))).reasons).toEqual(['Disadvantage: the target is at long range']);
+    expect(refusal(resolveAttack(at(30), dice()))).toContain('beyond the range of 120 ft');
+    // In hand it is a melee attack, which an enemy at one's side does not hinder.
+    expect(ok(resolveAttack(at(3, { crowdedBy: 'Goblin' }), dice(12, 6))).reasons).toEqual([]);
+    expect(ok(resolveAttack(at(8, { crowdedBy: 'Goblin' }), dice(12, 12, 6))).reasons).toEqual(['Disadvantage: Goblin is within 5 feet']);
+  });
+
   it('refuses a ranged attack past the long range', () => {
     const far = request({ action: bow, attacker: creature('Archer', 0), target: creature('Ogre', 14) });
     expect(refusal(resolveAttack(far, dice()))).toContain('beyond the range of 60 ft');

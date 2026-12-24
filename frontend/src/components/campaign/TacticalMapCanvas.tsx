@@ -19,12 +19,15 @@ import {
   Grid3x3,
   Hammer,
   Maximize,
+  ZoomIn,
+  ZoomOut,
   Mountain,
   RotateCcw,
   RotateCw,
   Shrub,
   Undo2,
 } from 'lucide-react';
+import { characterTokenRequest, readCharacterTokenDrag } from '@/utils/characterTokenDrag';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -43,6 +46,10 @@ import { controlsToken } from '@/utils/tokenOwnership';
 import { tokenDisplayName } from '@/utils/tokenDisplayName';
 import Button from '@/components/ui/Button';
 import AttackMenu from './AttackMenu';
+import TokenMenu from './TokenMenu';
+import TacticalTokenControls from './TacticalTokenControls';
+import TacticalTokenList, { type ListedToken, type TokenListHandle } from './TacticalTokenList';
+import { useTokenMenu } from './map/useTokenMenu';
 import { useSpellZones } from './map/useSpellZones';
 import { footprintOf, zoneTerrain } from './map/zoneTerrain';
 import { useLongPress } from '@/hooks/useLongPress';
@@ -70,15 +77,12 @@ import { coverBetween, coverLabel, distanceFeet } from './map/iso/sight';
 import { cellKey, computeReach, FALL_FEET, fallDamageDice, impassableUnder, pathTo } from './map/iso/reach';
 import {
   reachObstacles,
-  speedPatch,
   isProne,
   movingSpeed,
-  readSpeedOverride,
-  walkingSpeedFromLine,
-  TACTICAL_LIMITS,
 } from './map/iso/tacticalStats';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { BrushMode } from './map/iso/heightBrush';
 import {
   isoBoardSize,
@@ -89,15 +93,17 @@ import {
   type IsoView,
   type QuarterTurn,
 } from './map/iso/projection';
+import { beginRasterFrame, endRasterFrame } from './map/iso/figureRaster';
 import {
   drawIsoScene,
   ISO_COLOURS,
   type IsoCamera,
   type IsoToken,
 } from './map/iso/drawIsoScene';
-import { pickToken, type IsoFigure } from './map/iso/drawFigures';
+import { pickToken, tokenBodyCentre, type IsoFigure, type LabelMemory } from './map/iso/drawFigures';
 import { beginWalk, onTheirWalks, type Walk } from './map/iso/figureWalk';
 import { facingAfterWalk, straightWalk, walkedPath } from '@/figures/tokenWalk';
+import { isRoundMarker, standInFor } from '@/figures/standIn';
 import type { Figure } from '@/figures/types';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 
@@ -111,6 +117,9 @@ const CLICK_SLOP_PX = 4;
 const SCENE_PANEL = { width: 336, height: 240 } as const;
 const TURN_RING = '#facc15';
 const PEEK_RING = '#60a5fa';
+
+/** The most of their own tokens a player is offered in a target's menu. */
+const MOST_ATTACKERS = 4;
 
 /** Cliff heights the DM can pick, in height steps (half a square each). */
 const CLIFF_STEPS = [2, 3, 4, 6, 8, 12] as const;
@@ -130,6 +139,7 @@ function loadedFigure(
   figure: Figure | null | undefined,
   pictures: ReadonlyMap<string, HTMLImageElement>
 ): IsoFigure | null {
+  if (isRoundMarker(figure)) return null;
   if (!figure || figure.kind === 'made') return figure ?? null;
   const front = pictures.get(figure.front);
   if (!front || front.naturalWidth === 0) return null;
@@ -213,16 +223,18 @@ function sceneKey(event: KeyboardEvent, build: SceneEditor): boolean {
 }
 
 interface TacticalMapCanvasProps {
+  onEditToken?: (token: Token) => void;
   /** The switch to the other view, shown as the toolbar's last control. */
   viewSwitch?: ReactNode;
 }
 
-export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps = {}) {
+export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalMapCanvasProps = {}) {
   const { currentMap, setCurrentMap, userRole, campaign } = useCampaign();
   const { socket } = useWebSocket();
   const { user } = useAuth();
   const { showToast } = useToast();
   const tokens = useTokenList();
+  const touch = useMediaQuery('(pointer: coarse)');
   const tokenImages = useTokenImages(tokens);
   const characterHpCache = useCharacterHp();
   const currentTurnTokenId = useCurrentTurnTokenId();
@@ -251,14 +263,21 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     moved: boolean;
     button: number;
   } | null>(null);
-  /** The token whose movement numbers the DM is editing, and where the editor sits. */
-  const [editing, setEditing] = useState<{ tokenId: string; x: number; y: number } | null>(null);
-  /** The target the held token is about to attack, and where its menu opens. */
-  // What a held token was right-clicked on: another token, or an empty square
-  // to aim an area at (targetId empty, `cell` the square).
+  // The menu of a token, opened on it by a right click, a touch held on it,
+  // the keyboard, or a click when it is not one to pick up.
+  const tokenMenu = useTokenMenu({ showToast, onEditToken });
+  const tokenListRef = useRef<TokenListHandle>(null);
+  /** The token the keyboard is on in the token list. */
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  // What is about to be attacked and by whom, the held token or one chosen in
+  // the token menu: another token, or an empty square to aim an area at
+  // (targetId empty, `cell` the square). `putDown` is the square a click on a
+  // creature was over, when the held token may be put down there.
   const [attacking, setAttacking] = useState<{
+    attackerId: string;
     targetId: string;
     cell?: { x: number; y: number };
+    putDown?: Cell;
     x: number;
     y: number;
   } | null>(null);
@@ -368,6 +387,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   const wide = canvasSize.width >= SCENE_PANEL.width * 2;
   const panelLeft = building && wide ? SCENE_PANEL.width : 0;
   const panelBottom = building && !wide ? SCENE_PANEL.height : 0;
+  /** The camera the last fit gave: while it stands, nobody has moved the view. */
+  const fittedCameraRef = useRef<IsoCamera | null>(null);
   const fit = useCallback(() => {
     if (!view || canvasSize.width === 0 || canvasSize.height === 0) return;
     const room = {
@@ -375,7 +396,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       height: canvasSize.height - panelBottom,
     };
     const { zoom, pan } = fitCamera(view, room, tallest);
-    setCamera({ zoom, pan: { x: pan.x + panelLeft, y: pan.y } });
+    fittedCameraRef.current = { zoom, pan: { x: pan.x + panelLeft, y: pan.y } };
+    setCamera(fittedCameraRef.current);
   }, [view, canvasSize, tallest, panelLeft, panelBottom]);
   const panelRef = useRef({ left: 0, bottom: 0 });
   useEffect(() => {
@@ -397,6 +419,44 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     fittedKeyRef.current = fitKey;
     fit();
   }, [fitKey, canvasSize.width, fit]);
+
+  // A side panel shown or hidden changes the room for the board. A view
+  // nobody has moved is fitted again; one they have keeps what was in its
+  // middle in the middle. Without this the board stayed where it was, half
+  // of it off a phone's screen.
+  const sizedForRef = useRef(canvasSize);
+  useEffect(() => {
+    const before = sizedForRef.current;
+    if (canvasSize.width === 0 || canvasSize.height === 0 || before === canvasSize) return;
+    sizedForRef.current = canvasSize;
+    if (before.width === 0) return;
+    if (camera === fittedCameraRef.current) fit();
+    else
+      setCamera((current) => ({
+        zoom: current.zoom,
+        pan: {
+          x: current.pan.x + (canvasSize.width - before.width) / 2,
+          y: current.pan.y + (canvasSize.height - before.height) / 2,
+        },
+      }));
+  }, [canvasSize, camera, fit]);
+
+  /** Zooms about a point of the canvas, which stays where it is. */
+  const zoomAbout = useCallback((at: { x: number; y: number }, factor: number) => {
+    setCamera((current) => {
+      const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, current.zoom * factor));
+      const scale = zoom / current.zoom;
+      return {
+        zoom,
+        pan: {
+          x: at.x - (at.x - current.pan.x) * scale,
+          y: at.y - (at.y - current.pan.y) * scale,
+        },
+      };
+    });
+  }, []);
+  const zoomBy = (factor: number) =>
+    zoomAbout({ x: canvasSize.width / 2, y: canvasSize.height / 2 }, factor);
 
   // ── Live map changes this view depends on ──────────────────────────────
   // MapCanvas applies these while it is on screen; this view must too, above
@@ -444,6 +504,25 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       socket.off('map.changed', onMapChanged);
     };
   }, [socket, setCurrentMap]);
+
+  // On a lit map, tokens coming into and leaving sight. Moves are taken
+  // below, where the token is also set walking.
+  const shownMapId = currentMap?.id;
+  useEffect(() => {
+    if (!socket || !shownMapId) return;
+    const onAppeared = (event: { token: Token; mapId: string }) => {
+      if (event.mapId === shownMapId) useGameStore.getState().revealToken(event.token);
+    };
+    const onDisappeared = (event: { tokenId: string; mapId: string }) => {
+      if (event.mapId === shownMapId) useGameStore.getState().removeToken(event.tokenId);
+    };
+    socket.on('token:appeared', onAppeared);
+    socket.on('token:disappeared', onDisappeared);
+    return () => {
+      socket.off('token:appeared', onAppeared);
+      socket.off('token:disappeared', onDisappeared);
+    };
+  }, [socket, shownMapId]);
 
   // ── Tokens ─────────────────────────────────────────────────────────────
   const canMoveToken = useCallback(
@@ -539,7 +618,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           image: cachedTokenImage(token, tokenImages),
           colour: placeholderColor(token),
           initial: (token.name || '?').charAt(0).toUpperCase(),
-          figure: loadedFigure(token.figure, figurePictures),
+          figure: loadedFigure(token.figure ?? standInFor(token, isDM), figurePictures),
           facing: token.facing,
           name: tokenDisplayName(token),
           hp: visibleTokenHp(token, characterHpCache, isDM),
@@ -547,13 +626,13 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           ring:
             token.id === currentTurnTokenId
               ? TURN_RING
-              : token.id === peekTokenId
+              : token.id === peekTokenId || token.id === focusedId
                 ? PEEK_RING
                 : undefined,
           alpha,
         };
       }),
-    [visibleTokens, characterHpCache, held?.id, tokenImages, figurePictures, currentTurnTokenId, peekTokenId, isDM]
+    [visibleTokens, characterHpCache, held?.id, tokenImages, figurePictures, currentTurnTokenId, peekTokenId, focusedId, isDM]
   );
 
   const hoverToken = useMemo(() => {
@@ -580,7 +659,12 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   // from its stat block, or set on it by the DM. What is in the way is what
   // this viewer can see.
   const reachToken = held ?? (brushMode ? null : hoverToken);
-  const ownSpeed = reachToken ? movingSpeed(reachToken) : null;
+  const ownSpeed = reachToken
+    ? movingSpeed(
+        reachToken,
+        Boolean(reachToken.characterId) && isTokenDowned(reachToken, characterHpCache)
+      )
+    : null;
   // A Slow mastery on the creature takes 10 feet off; Haste doubles it, Slow halves it.
   const fullSpeed = ownSpeed === null || !reachToken ? ownSpeed : fightSpeed(ownSpeed, combat.marks, reachToken.id);
   // On its own turn in combat a token has what is left of its movement.
@@ -648,6 +732,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     cell: { x: Math.floor(token.position.x), y: Math.floor(token.position.y) },
     size: token.size,
   });
+  const attacker = attacking ? (tokens.find((token) => token.id === attacking.attackerId) ?? null) : null;
   const aimTarget = attacking
     ? (tokens.find((token) => token.id === attacking.targetId) ?? null)
     : null;
@@ -658,8 +743,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       ? { cell: attacking.cell, size: { width: 1, height: 1 } }
       : null;
   const cellsOfArea = (area: AreaOfEffect): Set<string> =>
-    held && aimStanding && currentMap
-      ? areaCells(area, standingOf(held), aimStanding, {
+    attacker && aimStanding && currentMap
+      ? areaCells(area, standingOf(attacker), aimStanding, {
           cols: currentMap.width,
           rows: currentMap.height,
           feetPerSquare: currentMap.feetPerSquare,
@@ -668,14 +753,14 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   const aimedCells = useMemo(
     () => (aimedArea ? cellsOfArea(aimedArea) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- cellsOfArea reads only what is listed here
-    [aimedArea, held, aimTarget, attacking?.cell?.x, attacking?.cell?.y, currentMap]
+    [aimedArea, attacker, aimTarget, attacking?.cell?.x, attacking?.cell?.y, currentMap]
   );
   const caughtBy = (area: AreaOfEffect) => {
     const cells = cellsOfArea(area);
     return visibleTokens
       .filter(
         (token) =>
-          token.layer === held?.layer &&
+          token.layer === attacker?.layer &&
           token.type !== TokenType.OBJECT &&
           standsIn(standingOf(token), cells)
       )
@@ -691,23 +776,25 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   );
 
   // ── Sight ──────────────────────────────────────────────────────────────
-  // While a token is carried over another, how far that one is from where
-  // the carried token stands, and the cover it has from there.
-  const sightTarget = held && hoverToken && hoverToken.id !== held.id ? hoverToken : null;
+  // While a token is carried over another, or is about to attack it, how far
+  // that one is from where the first stands, and the cover it has from there.
+  const sightFrom = attacker ?? held;
+  const pointedAt = attacking ? aimTarget : hoverToken;
+  const sightTarget = sightFrom && pointedAt && pointedAt.id !== sightFrom.id ? pointedAt : null;
   const sight = useMemo(() => {
-    if (!held || !sightTarget || !currentMap) return null;
+    if (!sightFrom || !sightTarget || !currentMap) return null;
     const standing = (token: Token) => ({
       cell: { x: Math.floor(token.position.x), y: Math.floor(token.position.y) },
       size: token.size,
     });
-    const attacker = standing(held);
+    const attacker = standing(sightFrom);
     const target = standing(sightTarget);
     const others = visibleTokens
       .filter(
         (token) =>
-          token.id !== held.id &&
+          token.id !== sightFrom.id &&
           token.id !== sightTarget.id &&
-          token.layer === held.layer &&
+          token.layer === sightFrom.layer &&
           !isTokenDowned(token, characterHpCache)
       )
       .map(standing);
@@ -719,10 +806,10 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       }),
       cover: coverBetween(attacker, target, { heights: boardHeights, others }),
     };
-  }, [held, sightTarget, currentMap, visibleTokens, characterHpCache, boardHeights]);
+  }, [sightFrom, sightTarget, currentMap, visibleTokens, characterHpCache, boardHeights]);
   const sightLine = useMemo(() => {
-    if (!sight || !held || !sightTarget) return null;
-    const from = sceneTokens.find((token) => token.id === held.id);
+    if (!sight || !sightFrom || !sightTarget) return null;
+    const from = sceneTokens.find((token) => token.id === sightFrom.id);
     const to = sceneTokens.find((token) => token.id === sightTarget.id);
     if (!from || !to) return null;
     const colour =
@@ -732,7 +819,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           ? ISO_COLOURS.sightBlocked
           : ISO_COLOURS.sightCover;
     return { from, to, colour };
-  }, [sight, held, sightTarget, sceneTokens]);
+  }, [sight, sightFrom, sightTarget, sceneTokens]);
 
   // What putting the token down here costs, for the hint.
   const dropStop = reach && dropCell ? (reach.stops.get(cellKey(dropCell)) ?? null) : null;
@@ -780,6 +867,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     [spellZones]
   );
 
+  const labelMemoryRef = useRef<LabelMemory>({ placement: null });
+
   // ── Drawing ────────────────────────────────────────────────────────────
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -794,6 +883,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         canvas.width = width;
         canvas.height = height;
       }
+      beginRasterFrame();
       drawIsoScene(
         ctx,
         {
@@ -804,7 +894,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           showGrid,
           tokens: onTheirWalks(sceneTokens, walksRef.current, performance.now(), boardHeights),
           pixelRatio: ratio,
-          pointedId: hoverToken?.id,
+          pointedId: hoverToken?.id ?? focusedId,
+          labelMemory: labelMemoryRef.current,
           hoverCell: held ? null : hoverCell,
           drop,
           reach: sceneReach,
@@ -816,7 +907,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         { width, height }
       );
       // One frame more after a walk ends draws the token standing.
-      if (walksRef.current.size > 0) frame = requestAnimationFrame(draw);
+      if (endRasterFrame() || walksRef.current.size > 0) frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
@@ -829,6 +920,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     showGrid,
     sceneTokens,
     hoverToken,
+    focusedId,
     hoverCell,
     held,
     drop,
@@ -880,66 +972,144 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   const mapId = currentMap?.id;
   useEffect(() => () => cancelHoldRef.current(), [mapId]);
 
+  /** Put the held token down with its footprint's corner on a square. */
+  const putDown = (target: Cell) => {
+    if (!held || !currentMap) return;
+    const from = cellOf(held.position);
+    const known = reach ? walkedPath(pathTo(reach, target), from, target) : null;
+    if (canEmit())
+      socket!.emitTokenMoveEnd({
+        tokenId: held.id,
+        mapId: currentMap.id,
+        x: target.x,
+        y: target.y,
+        ...(known && { path: known }),
+      });
+    const squares = known ?? straightWalk(from, target);
+    startWalk(held, squares);
+    useGameStore.getState().applyTokenMove(held.id, target, facingAfterWalk(from, squares, held.facing));
+    // On its own turn, a move inside its reach is counted against its
+    // movement. One outside it is the table's to settle, and counts nothing.
+    const walked = actingTurn && reach ? reach.stops.get(cellKey(target)) : undefined;
+    if (walked && walked.feet > 0 && canEmit()) {
+      socket!.emitTurnUpdate({ movementSpent: actingTurn!.movementSpent + walked.feet });
+    }
+    // A drop of 10 feet or more on the way is a fall: the server rolls its
+    // damage and lands the creature Prone.
+    const fell = reach?.stops.get(cellKey(target))?.fallFeet ?? 0;
+    if (fell >= FALL_FEET && canEmit()) {
+      void socket!.resolveFall(held.id, fell).then((answer) =>
+        showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'info' : 'error')
+      );
+    }
+    setHeld(null);
+    setAttacking(null);
+  };
+
+  /** Where in this view a point of the page is. */
+  const inView = (at: { clientX: number; clientY: number }) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    return { x: at.clientX - (rect?.left ?? 0), y: at.clientY - (rect?.top ?? 0) };
+  };
+
+  // The board itself cannot hold the keyboard's focus, so a menu opened on it
+  // gives focus back to the token's button in the token list.
+  const readyFocus = (tokenId: string) => {
+    if (!document.activeElement || document.activeElement === document.body)
+      tokenListRef.current?.focus(tokenId);
+  };
+
+  const attack = (
+    attackerId: string,
+    target: Token,
+    at: { clientX: number; clientY: number },
+    putDownAt?: Cell
+  ) => {
+    readyFocus(target.id);
+    tokenMenu.dismiss();
+    setAttacking({ attackerId, targetId: target.id, putDown: putDownAt, ...inView(at) });
+  };
+
+  /**
+   * The tokens a viewer may attack one with straight from its menu: the one
+   * whose turn it is, when it is theirs to act with, or else those a player
+   * controls. The DM, who controls them all, picks up any other attacker.
+   */
+  const attackersOf = (target: Token): Token[] => {
+    const able = visibleTokens.filter(
+      (token) =>
+        token.id !== target.id &&
+        token.type !== TokenType.OBJECT &&
+        token.layer === target.layer &&
+        canMoveToken(token) &&
+        !isTokenDowned(token, characterHpCache)
+    );
+    const acting = able.filter((token) => token.id === currentTurnTokenId);
+    return acting.length > 0 || isDM ? acting : able.slice(0, MOST_ATTACKERS);
+  };
+
+  /** Open a token's menu, or the attack menu when that is all there is in it. */
+  const openTokenMenu = (token: Token, at: { clientX: number; clientY: number }) => {
+    const attackers = attackersOf(token);
+    if (!tokenMenu.hasItems(token) && attackers.length < 2) {
+      tokenMenu.dismiss();
+      if (attackers.length === 1) attack(attackers[0].id, token, at);
+      return;
+    }
+    setAttacking(null);
+    readyFocus(token.id);
+    tokenMenu.openAt(token, at.clientX, at.clientY);
+  };
+
   const click = (event: React.PointerEvent) => {
     const iso = toIso(event);
     if (!iso || !view || !currentMap) return;
-    if (attacking) {
+    if (attacking || tokenMenu.open) {
       setAttacking(null);
+      tokenMenu.dismiss();
       return;
     }
     if (held) {
       const cell = pickCell(iso.x, iso.y, view, boardHeights);
-      if (!cell) return;
-      const target = footprintOriginAt(cell, held.size, {
-        cols: currentMap.width,
-        rows: currentMap.height,
-      });
-      if (!isDM) {
-        if (impassableUnder(target, held.size, boardHeights)) {
-          showToast('Nobody can stand there: the square is impassable.', 'info');
-          cancelHold();
-          return;
-        }
-        if (terrain?.(target).blocked) {
-          showToast('Nobody can stand there: a wall stands in the square.', 'info');
-          cancelHold();
-          return;
-        }
-        const blockedBy = blockingTokensAt(tokens, held, target, characterHpCache);
-        if (blockedBy.length > 0) {
-          showToast(`${tokenDisplayName(blockedBy[0])} is already standing there.`, 'info');
-          cancelHold();
-          return;
-        }
+      const target =
+        cell &&
+        footprintOriginAt(cell, held.size, { cols: currentMap.width, rows: currentMap.height });
+      // Back on its own square, a token is only put back.
+      const inTheWay =
+        target && cellKey(target) !== cellKey(cellOf(held.position))
+          ? blockingTokensAt(tokens, held, target, characterHpCache)
+          : [];
+      const refusal =
+        isDM || !target
+          ? null
+          : impassableUnder(target, held.size, boardHeights)
+            ? 'Nobody can stand there: the square is impassable.'
+            : terrain?.(target).blocked
+              ? 'Nobody can stand there: a wall stands in the square.'
+              : inTheWay.length > 0
+                ? `${tokenDisplayName(inTheWay[0])} is already standing there.`
+                : null;
+      // A click on a creature is about the creature, so it opens the attack
+      // menu, as a right click does. The square clicked may be one behind it
+      // that its body covers, so the menu can also put the token down there.
+      const body = bodyUnder(
+        iso,
+        sceneTokens.filter((token) => token.id !== held.id)
+      );
+      const creature = [visibleTokens.find((token) => token.id === body?.id), ...inTheWay].find(
+        (token) => token && token.type !== TokenType.OBJECT
+      );
+      if (creature) {
+        attack(held.id, creature, event, target && !refusal ? target : undefined);
+        return;
       }
-      const from = cellOf(held.position);
-      const known = reach ? walkedPath(pathTo(reach, target), from, target) : null;
-      if (canEmit())
-        socket!.emitTokenMoveEnd({
-          tokenId: held.id,
-          mapId: currentMap.id,
-          x: target.x,
-          y: target.y,
-          ...(known && { path: known }),
-        });
-      const squares = known ?? straightWalk(from, target);
-      startWalk(held, squares);
-      useGameStore.getState().applyTokenMove(held.id, target, facingAfterWalk(from, squares, held.facing));
-      // On its own turn, a move inside its reach is counted against its
-      // movement. One outside it is the table's to settle, and counts nothing.
-      const walked = actingTurn && reach ? reach.stops.get(cellKey(target)) : undefined;
-      if (walked && walked.feet > 0 && canEmit()) {
-        socket!.emitTurnUpdate({ movementSpent: actingTurn!.movementSpent + walked.feet });
+      if (!target) return;
+      if (refusal) {
+        showToast(refusal, 'info');
+        cancelHold();
+        return;
       }
-      // A drop of 10 feet or more on the way is a fall: the server rolls its
-      // damage and lands the creature Prone.
-      const fell = reach?.stops.get(cellKey(target))?.fallFeet ?? 0;
-      if (fell >= FALL_FEET && canEmit()) {
-        void socket!.resolveFall(held.id, fell).then((answer) =>
-          showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'info' : 'error')
-        );
-      }
-      setHeld(null);
+      putDown(target);
       return;
     }
 
@@ -954,7 +1124,12 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         : cell
           ? pickMovableTokenAt(tokens, cell.x, cell.y, canMoveToken, tokenView)
           : null;
-    if (!token) return;
+    if (!token) {
+      // Not one to pick up: a click on it opens its menu.
+      const pointed = tokenUnder(event);
+      if (pointed) openTokenMenu(pointed, event);
+      return;
+    }
     heldOnMapRef.current = currentMap.id;
     setHeld(token);
     if (canEmit()) socket!.emitTokenMoveStart({ tokenId: token.id, mapId: currentMap.id });
@@ -971,61 +1146,87 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   };
 
   /**
-   * Right-click on another token while one is held: the held one attacks it.
-   * On an empty square, it can aim an area effect there.
+   * A right click, or a touch held still. While a token is held it is aimed:
+   * at a creature to attack it, at an empty square to put an area there.
+   * Otherwise, and on the held token itself, it opens the token's menu.
    */
-  const openAttackMenu = (event: { clientX: number; clientY: number }) => {
+  const secondary = (event: { clientX: number; clientY: number }) => {
     const target = tokenUnder(event);
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!held || !rect || target?.id === held.id) {
+    if (!held || target?.id === held.id) {
+      if (held) cancelHold();
       setAttacking(null);
+      if (target) openTokenMenu(target, event);
+      else tokenMenu.dismiss();
       return;
     }
-    if (!target) {
-      const iso = toIso(event);
-      const cell = iso && view ? pickCell(iso.x, iso.y, view, boardHeights) : null;
-      setAttacking(
-        cell ? { targetId: '', cell: { x: cell.x, y: cell.y }, x: event.clientX - rect.left, y: event.clientY - rect.top } : null
-      );
+    if (target) {
+      attack(held.id, target, event);
       return;
     }
-    setAttacking({
-      targetId: target.id,
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
-    });
+    const iso = toIso(event);
+    const cell = iso && view ? pickCell(iso.x, iso.y, view, boardHeights) : null;
+    setAttacking(cell ? { attackerId: held.id, targetId: '', cell, ...inView(event) } : null);
   };
 
-  const openStatsEditor = (event: { clientX: number; clientY: number }) => {
-    if (held) {
-      openAttackMenu(event);
-      return;
-    }
-    if (!isDM) return;
-    const token = tokenUnder(event);
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!token || !rect) {
-      setEditing(null);
-      return;
-    }
-    setEditing({ tokenId: token.id, x: event.clientX - rect.left, y: event.clientY - rect.top });
+  /** Open a token's menu from the keyboard, beside the token. */
+  const openFromKeyboard = (tokenId: string) => {
+    const token = visibleTokens.find((candidate) => candidate.id === tokenId);
+    const at = tokenOnScreen(tokenId);
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!token || !at || !rect) return;
+    if (held) cancelHold();
+    openTokenMenu(token, { clientX: rect.left + at.x, clientY: rect.top + at.y });
   };
 
-  const saveSpeed = async (tokenId: string, speed: number | null) => {
-    if (!campaign?.id || !currentMap?.id) return;
-    const token = useGameStore.getState().tokens[tokenId];
-    if (!token) return;
-    const before = token.metadata;
-    const metadata = { ...(before ?? {}), ...speedPatch(speed) };
-    useGameStore.getState().patchToken(tokenId, { metadata });
-    setEditing(null);
+  /** The middle of a token's body, in the canvas's CSS pixels. */
+  const tokenOnScreen = (tokenId: string): { x: number; y: number } | null => {
+    const token = sceneTokens.find((candidate) => candidate.id === tokenId);
+    if (!token || !view) return null;
+    const at = tokenBodyCentre(token, { view, heights: boardHeights });
+    return { x: at.x * camera.zoom + camera.pan.x, y: at.y * camera.zoom + camera.pan.y };
+  };
+
+  /** The keyboard is on a token in the list: ring it, and bring it into view. */
+  const focusToken = (tokenId: string | null) => {
+    setFocusedId(tokenId);
+    const at = tokenId ? tokenOnScreen(tokenId) : null;
+    if (!at) return;
+    const { width, height } = canvasSize;
+    if (at.x >= 0 && at.x <= width && at.y >= 0 && at.y <= height) return;
+    setCamera((current) => ({
+      zoom: current.zoom,
+      pan: { x: current.pan.x + width / 2 - at.x, y: current.pan.y + height / 2 - at.y },
+    }));
+  };
+
+  // The menu goes with its token: removed, hidden from this viewer or left
+  // behind on another map.
+  const menuTokenId = tokenMenu.open?.token.id;
+  const menuTokenGone =
+    menuTokenId !== undefined && !visibleTokens.some((token) => token.id === menuTokenId);
+  const dismissMenu = tokenMenu.dismiss;
+  useEffect(() => {
+    if (menuTokenGone) dismissMenu();
+  }, [menuTokenGone, dismissMenu]);
+
+  // A character dragged in from the campaign roster goes on the square it is
+  // dropped on, as in the top-down view.
+  const placeCharacter = async (event: React.DragEvent) => {
+    event.preventDefault();
+    const dragged = readCharacterTokenDrag(event.dataTransfer.getData('text/plain'));
+    const iso = toIso(event);
+    if (!dragged || !iso || !view || !isDM || !campaign?.id || !currentMap) return;
+    const cell = pickCell(iso.x, iso.y, view, boardHeights);
+    if (!cell) return;
     try {
-      await api.updateToken(campaign.id, currentMap.id, tokenId, {
-        metadata: speedPatch(speed),
-      });
+      const result = await api.addToken(
+        campaign.id,
+        currentMap.id,
+        characterTokenRequest(dragged, { x: cell.x, y: cell.y }, TokenLayer.TOKEN)
+      );
+      useGameStore.getState().addToken(result.token);
     } catch (error) {
-      useGameStore.getState().patchToken(tokenId, { metadata: before });
-      showToast(apiErrorMessage(error) ?? 'The speed could not be saved', 'error');
+      showToast(apiErrorMessage(error) ?? `Could not place ${dragged.name} on the map`, 'error');
     }
   };
 
@@ -1037,7 +1238,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   };
 
   // A touch screen has no right click: a long press does what one does.
-  const longPress = useLongPress((at) => openStatsEditor(at));
+  const longPress = useLongPress(secondary);
 
   // Two fingers zoom and move the map, whatever one finger was doing.
   const pinch = usePinch({
@@ -1058,7 +1259,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   const onPointerDown = (event: React.PointerEvent) => {
     if (pinch.down(event)) return;
     // The right button always pans, so the map can be moved with a brush up.
-    // A right click that does not travel opens a token's movement numbers.
+    // A right click that does not travel opens a token's menu.
     if (event.button === 2) {
       event.currentTarget.setPointerCapture(event.pointerId);
       pressRef.current = {
@@ -1110,6 +1311,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       if (!press.moved && Math.hypot(dx, dy) > CLICK_SLOP_PX) {
         press.moved = true;
         longPress.cancel();
+        tokenMenu.dismiss();
       }
       if (press.moved) {
         setCamera((current) => ({
@@ -1173,7 +1375,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     const press = pressRef.current;
     pressRef.current = null;
     if (!press || press.moved) return;
-    if (press.button === 2) openStatsEditor(event);
+    if (press.button === 2) secondary(event);
     else click(event);
   };
 
@@ -1184,26 +1386,16 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     if (!canvas) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      dismissMenu();
       const rect = canvas.getBoundingClientRect();
-      const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-      setCamera((current) => {
-        const zoom = Math.max(
-          MIN_ZOOM,
-          Math.min(MAX_ZOOM, current.zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1))
-        );
-        const scale = zoom / current.zoom;
-        return {
-          zoom,
-          pan: {
-            x: at.x - (at.x - current.pan.x) * scale,
-            y: at.y - (at.y - current.pan.y) * scale,
-          },
-        };
-      });
+      zoomAbout(
+        { x: event.clientX - rect.left, y: event.clientY - rect.top },
+        event.deltaY < 0 ? 1.1 : 1 / 1.1
+      );
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [dismissMenu, zoomAbout]);
 
   // ── Keyboard ───────────────────────────────────────────────────────────
   const brushActiveRef = useRef(false);
@@ -1242,13 +1434,25 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const attackTarget =
-    attacking && held ? (tokens.find((token) => token.id === attacking.targetId) ?? null) : null;
-  const aimedSquare = attacking && held && !attackTarget ? (attacking.cell ?? null) : null;
+  const attackTarget = aimTarget;
+  const aimedSquare = attacking && !attackTarget ? (attacking.cell ?? null) : null;
 
-  const editingToken = editing
-    ? (tokens.find((token) => token.id === editing.tokenId) ?? null)
-    : null;
+  const listedTokens: ListedToken[] = visibleTokens
+    .filter((token) => tokenMenu.hasItems(token) || attackersOf(token).length > 0)
+    .map((token) => {
+      const hp = visibleTokenHp(token, characterHpCache, isDM);
+      return {
+        id: token.id,
+        name: tokenDisplayName(token),
+        detail: [
+          `at (${token.position.x}, ${token.position.y})`,
+          hp && `${hp.current} of ${hp.max} hit points`,
+          ...(token.conditions ?? []),
+        ]
+          .filter(Boolean)
+          .join(', '),
+      };
+    });
 
   if (!currentMap) return null;
 
@@ -1257,10 +1461,16 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       ref={containerRef}
       className="absolute inset-0 overflow-hidden bg-surface"
       data-testid="tactical-map"
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={(event) => void placeCharacter(event)}
     >
       <canvas
         ref={canvasRef}
         className={`absolute inset-0 h-full w-full touch-none ${held ? 'cursor-grabbing' : 'cursor-default'}`}
+        data-token-board
         aria-label={`Tactical view of ${currentMap.name}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -1280,6 +1490,18 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           editor.pointerLeave();
         }}
         onContextMenu={(event) => event.preventDefault()}
+        // The mouse events a browser makes of a tap would land on the menu the
+        // tap has just opened under the finger.
+        onTouchEnd={(event) => {
+          if (event.cancelable) event.preventDefault();
+        }}
+      />
+
+      <TacticalTokenList
+        ref={tokenListRef}
+        tokens={listedTokens}
+        onFocusToken={focusToken}
+        onOpen={openFromKeyboard}
       />
 
       {/* The toolbar and the DM's height tools, one under the other: either
@@ -1307,6 +1529,25 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
             aria-label="Turn the view right"
             title="Turn the view right (E)"
             onClick={() => setRotation((current) => turnCamera(current, 1))}
+          />
+          {/* A touch screen has no wheel. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={ZoomOut}
+            iconOnly
+            aria-label="Zoom out"
+            title="Zoom out"
+            onClick={() => zoomBy(1 / 1.25)}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={ZoomIn}
+            iconOnly
+            aria-label="Zoom in"
+            title="Zoom in"
+            onClick={() => zoomBy(1.25)}
           />
           <Button
             variant="ghost"
@@ -1337,7 +1578,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
               title="Build the scene: ground and scenery"
               onClick={() => {
                 cancelHold();
-                setEditing(null);
+                tokenMenu.dismiss();
                 brush.setMode(null);
                 editor.setOpen(!editor.open);
               }}
@@ -1435,49 +1676,57 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           </div>
         )}
         {building && <SceneTools editor={editor} />}
+
+        {/* What a click does and what is under the pointer. Up here because
+            the turn bar takes the bottom of the view during a fight. */}
+        {held && (
+          <div className="bg-black/75 text-white text-xs px-3 py-1.5 rounded-xl">
+            {`${touch ? 'Tap' : 'Click'} a square to put ${tokenDisplayName(held)} down, or a creature to attack it. ${touch ? 'Press and hold' : 'Right-click'} an empty square for a spell with an area${touch ? '' : ', or press Esc to cancel'}`}
+            {sight && sightTarget
+              ? ` · ${formatFeet(sight.feet)} ft to ${tokenDisplayName(sightTarget)}, ${coverLabel(sight.cover)}`
+              : reachSpeed !== null && drop && ` · ${moveSummary}`}
+          </div>
+        )}
+        {hoverCell && !building && (
+          <div className="glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs text-sm text-ink">
+            {hoverToken && <span className="font-medium">{tokenDisplayName(hoverToken)} · </span>}
+            <span>
+              ({hoverCell.x}, {hoverCell.y})
+            </span>
+            <span> · height {heightAt(boardHeights, hoverCell.x, hoverCell.y)}</span>
+          </div>
+        )}
       </div>
 
-      {hoverCell && !building && (
-        <div className="absolute bottom-4 left-4 glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs text-sm text-ink">
-          {hoverToken && <span className="font-medium">{tokenDisplayName(hoverToken)} · </span>}
-          <span>
-            ({hoverCell.x}, {hoverCell.y})
-          </span>
-          <span> · height {heightAt(boardHeights, hoverCell.x, hoverCell.y)}</span>
-        </div>
-      )}
+      <TokenMenu
+        menu={tokenMenu}
+        board={
+          tokenMenu.open && view ? (
+            <TacticalTokenControls
+              key={tokenMenu.open.token.id}
+              menu={tokenMenu}
+              view={view}
+              attackers={attackersOf(tokenMenu.open.token)}
+              onAttackWith={(attacker) =>
+                attack(attacker.id, tokenMenu.open!.token, {
+                  clientX: tokenMenu.open!.x,
+                  clientY: tokenMenu.open!.y,
+                })
+              }
+            />
+          ) : null
+        }
+      />
 
-      {held && (
-        <div className="absolute bottom-28 left-1/2 -translate-x-1/2 bg-black/60 text-white text-xs px-3 py-1.5 rounded-full pointer-events-none">
-          Click a square to put {tokenDisplayName(held)} down, right-click a creature to attack it,
-          or press Esc to cancel
-          {sight && sightTarget
-            ? ` · ${formatFeet(sight.feet)} ft to ${tokenDisplayName(sightTarget)}, ${coverLabel(sight.cover)}`
-            : reachSpeed !== null && drop && ` · ${moveSummary}`}
-        </div>
-      )}
-
-      {editing && editingToken && (
-        <TacticalStatsEditor
-          key={editing.tokenId}
-          name={tokenDisplayName(editingToken)}
-          override={readSpeedOverride(editingToken)}
-          printed={walkingSpeedFromLine(editingToken.statBlock?.speed)}
-          style={{ left: Math.max(8, editing.x), top: Math.max(8, editing.y) }}
-          onSave={(speed) => void saveSpeed(editing.tokenId, speed)}
-          onClose={() => setEditing(null)}
-        />
-      )}
-
-      {attacking && (attackTarget || aimedSquare) && held && socket && (
+      {attacking && (attackTarget || aimedSquare) && attacker && socket && (
         <AttackMenu
-          key={`${held.id}:${attackTarget?.id ?? `${aimedSquare!.x},${aimedSquare!.y}`}`}
+          key={`${attacker.id}:${attackTarget?.id ?? `${aimedSquare!.x},${aimedSquare!.y}`}`}
           socket={socket}
-          attacker={{ id: held.id, name: tokenDisplayName(held) }}
+          attacker={{ id: attacker.id, name: tokenDisplayName(attacker) }}
           target={
             attackTarget
               ? { id: attackTarget.id, name: tokenDisplayName(attackTarget) }
-              : { id: '', name: `the square ${aimedSquare!.x + 1}, ${aimedSquare!.y + 1}` }
+              : { id: '', name: `the square (${aimedSquare!.x}, ${aimedSquare!.y})` }
           }
           point={aimedSquare ?? undefined}
           situation={
@@ -1495,10 +1744,25 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
           }}
           caughtBy={caughtBy}
           onAim={setAimedArea}
+          onHint={(text) => showToast(text, 'info')}
           onClose={() => {
             setAimedArea(null);
             setAttacking(null);
           }}
+          onOther={
+            attackTarget && tokenMenu.hasItems(attackTarget)
+              ? () => {
+                  const rect = containerRef.current?.getBoundingClientRect();
+                  setAimedArea(null);
+                  cancelHold();
+                  openTokenMenu(attackTarget, {
+                    clientX: attacking.x + (rect?.left ?? 0),
+                    clientY: attacking.y + (rect?.top ?? 0),
+                  });
+                }
+              : undefined
+          }
+          onPutDown={held && attacking.putDown ? () => putDown(attacking.putDown!) : undefined}
         />
       )}
 
@@ -1509,82 +1773,5 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         </div>
       )}
     </div>
-  );
-}
-
-interface TacticalStatsEditorProps {
-  name: string;
-  /** The speed the DM set on this token, if any. */
-  override: number | null;
-  /** The walking speed its stat block gives, if it has one. */
-  printed: number | null;
-  style: React.CSSProperties;
-  onSave: (speed: number | null) => void;
-  onClose: () => void;
-}
-
-/** The DM's small form for a token's walking speed. */
-function TacticalStatsEditor({
-  name,
-  override,
-  printed,
-  style,
-  onSave,
-  onClose,
-}: TacticalStatsEditorProps) {
-  const [text, setText] = useState(String(override ?? printed ?? 30));
-  const value = Number(text);
-  const valid =
-    text.trim() !== '' &&
-    Number.isInteger(value) &&
-    value >= 0 &&
-    value <= TACTICAL_LIMITS.maxSpeed;
-
-  return (
-    <form
-      className="absolute z-30 glass-panel p-3 space-y-2 w-60 bg-parchment/95 backdrop-blur-xs shadow-lg"
-      style={style}
-      aria-label={`Speed of ${name}`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (valid) onSave(value);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose();
-      }}
-    >
-      <p className="text-sm font-medium text-ink truncate">{name}</p>
-      <label className="flex items-center justify-between gap-2 text-sm text-ink">
-        Speed (feet)
-        <input
-          type="number"
-          min={0}
-          max={TACTICAL_LIMITS.maxSpeed}
-          step={5}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          className="input-cozy w-20 text-sm py-1"
-          autoFocus
-        />
-      </label>
-      <p className="text-xs text-ink-muted">
-        {printed !== null
-          ? `Its stat block says ${printed} ft.`
-          : 'This token has no stat block speed; set one to see how far it can move.'}
-      </p>
-      <div className="flex items-center justify-end gap-1 pt-1">
-        {override !== null && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => onSave(null)}>
-            {printed !== null ? 'Use stat block' : 'Clear'}
-          </Button>
-        )}
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" size="sm" disabled={!valid}>
-          Save
-        </Button>
-      </div>
-    </form>
   );
 }

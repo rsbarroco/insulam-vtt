@@ -362,7 +362,7 @@ describe('death saving throws', () => {
 
     expect(answer).toMatchObject({ ok: true, natural: 12, result: 'continues', saves: { successes: 1, failures: 0 } });
     expect(await saves()).toEqual({ successes: 1, failures: 0 });
-    expect(await logged).toMatchObject({ result: 12, purpose: 'Hero death save: success (1 successes, 0 failures)' });
+    expect(await logged).toMatchObject({ result: 12, purpose: 'Hero death save: success (1 success, 0 failures)' });
     expect((await sheetSent).characterId).toBe(heroCharacterId);
   });
 
@@ -390,15 +390,31 @@ describe('death saving throws', () => {
     expect((await ask(player, 'combat.deathSave', { tokenId: OGRE })).error).toBe('You can only act for your own token');
   });
 
-  it('counts a hit on a character at 0 Hit Points as a failure, two on a critical hit', async () => {
+  it('treats a character at 0 Hit Points as Unconscious: Advantage, and a hit from beside it is Critical, two failures', async () => {
     await downed();
-    rolls = [15, 4, 4];
-    await ask(dm, 'combat.attack', { attackerId: OGRE, targetId: HERO, action: 0 });
-    expect(await saves()).toEqual({ successes: 0, failures: 1 });
+    rolls = [3, 15, 4, 4, 4, 4];
+    const answer = await ask(dm, 'combat.attack', { attackerId: OGRE, targetId: HERO, action: 0 });
+    expect(answer).toMatchObject({ hit: true, critical: true });
+    expect(await saves()).toEqual({ successes: 0, failures: 2 });
+  });
 
-    rolls = [20, 4, 4, 4, 4];
-    await ask(dm, 'combat.attack', { attackerId: OGRE, targetId: HERO, action: 0 });
-    expect(await saves()).toEqual({ successes: 0, failures: 3 });
+  it('lets a character at 0 Hit Points make no attack', async () => {
+    await downed();
+    const answer = await ask(player, 'combat.attack', { attackerId: HERO, targetId: OGRE, action: 0 });
+    expect(answer.ok).toBe(false);
+    expect(answer.error).toContain('Incapacitated');
+  });
+
+  it('gives a player one death save each turn, and the DM may roll another', async () => {
+    setState(campaignId, { active: true, round: 1, currentTokenId: HERO, combatants: [entry(HERO, 'Hero', 18), entry(OGRE, 'Ogre', 9)] });
+    await downed();
+    rolls = [12];
+    expect((await ask(player, 'combat.deathSave', { tokenId: HERO })).ok).toBe(true);
+    expect((await ask(player, 'combat.deathSave', { tokenId: HERO })).error).toBe('Hero has made its death save for this turn');
+    expect(await saves()).toEqual({ successes: 1, failures: 0 });
+    rolls = [13];
+    expect((await ask(dm, 'combat.deathSave', { tokenId: HERO })).ok).toBe(true);
+    expect(await saves()).toEqual({ successes: 2, failures: 0 });
   });
 
   it('starts the saves afresh when a hit drops a character to 0', async () => {

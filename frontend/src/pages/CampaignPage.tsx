@@ -73,6 +73,9 @@ const NARROW_SCREEN_KEY = 'cozyvtt.continueOnNarrowScreen';
 // Campaign Page Content (inside provider)
 // ============================================
 
+/** The panels a narrow screen opens with: the map alone. */
+const NARROW_LAYOUT = { party: 0, map: 100, rail: 0 };
+
 function CampaignPageContent() {
   const navigate = useNavigate();
   const { campaign, currentMap, loading, error, userRole, updateCampaignStatus, setActiveSession, refreshCurrentMap, catchUpAfterReconnect } = useCampaign();
@@ -447,8 +450,11 @@ function CampaignPageContent() {
         <Group
           orientation="horizontal"
           className="h-full w-full"
-          defaultLayout={defaultLayout}
-          onLayoutChanged={onLayoutChanged}
+          // A narrow screen opens on the map, both side panels hidden: the
+          // party panel's least width left a phone a strip of map too thin to
+          // use. What is shown there is not kept for a wide window.
+          defaultLayout={narrowScreen ? NARROW_LAYOUT : defaultLayout}
+          onLayoutChanged={narrowScreen ? undefined : onLayoutChanged}
         >
           {/* Left Panel — party & campaign info */}
           <Panel
@@ -606,16 +612,17 @@ function CampaignPageContent() {
             role={narrowScreen ? 'dialog' : undefined}
             aria-modal={narrowScreen ? true : undefined}
             aria-labelledby={narrowNoticeTitleId}
-            className="card-cozy max-w-md text-center space-y-4"
+            // An opaque surface: a card shows what is under it, here the black veil.
+            className="max-w-md p-6 rounded-cozy bg-surface-light shadow-2xl text-center space-y-4"
           >
             <h2 id={narrowNoticeTitleId} className="text-xl font-bold text-brand-ink">
               Desktop Required
             </h2>
-            <p className="text-stone-gray">
+            <p className="text-ink-secondary">
               The campaign view is optimized for desktop screens (1024px+). Mobile
               support will be added in future updates.
             </p>
-            <p className="text-stone-gray">
+            <p className="text-ink-secondary">
               On a narrow window or a tablet you can continue anyway. The page keeps
               its desktop layout, so some panels will be cramped.
             </p>

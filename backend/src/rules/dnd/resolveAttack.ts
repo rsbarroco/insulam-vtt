@@ -58,6 +58,11 @@ export interface AttackRequest {
   mode?: RollMode;
   /** Who cannot see whom, for a reason the conditions do not give: darkness on a lit map. */
   unseen?: { attacker?: boolean; target?: boolean };
+  /**
+   * An enemy within 5 feet of the attacker that sees it and is not
+   * Incapacitated: a ranged attack roll has Disadvantage beside it.
+   */
+  crowdedBy?: string;
   /** Reasons the caller found, written as the engine writes its own: "Advantage: Vex". */
   extraReasons?: readonly string[];
   /**
@@ -162,7 +167,9 @@ export function resolveAttack(request: AttackRequest, roll: RollDie = rollDie): 
   const cover = coverBetween(attacker.standing, target.standing, board);
   if (cover === 'total') return refuse(`${target.name} is behind total cover`);
 
-  const ranged = profile.kind === 'ranged';
+  // A Thrown weapon is a melee attack within its reach and a ranged one beyond it.
+  const thrown = profile.kind === 'melee' && profile.rangeFeet !== undefined && distance > (profile.reachFeet ?? 5);
+  const ranged = profile.kind === 'ranged' || thrown;
   let longRange = false;
   if (ranged) {
     const range = profile.rangeFeet;
@@ -185,6 +192,7 @@ export function resolveAttack(request: AttackRequest, roll: RollDie = rollDie): 
     unseenTarget: request.unseen?.target,
   });
   const reasons = [...modifiers.reasons];
+  if (ranged && request.crowdedBy) reasons.push(`Disadvantage: ${request.crowdedBy} is within 5 feet`);
   if (longRange) reasons.push('Disadvantage: the target is at long range');
   if (profile.heavy && attacker.scores) {
     const score = ranged ? attacker.scores.dex : attacker.scores.str;

@@ -4,6 +4,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { areaCells, standsIn } from '../boardArea';
+import { zoneCells } from '@/components/campaign/map/zoneCells';
+import type { SpellZone } from '@/types';
 
 const board = { cols: 20, rows: 20, feetPerSquare: 5 };
 const at = (x: number, y: number, size = 1) => ({
@@ -58,6 +60,32 @@ describe('areaCells', () => {
     expect(cells.has('9,9')).toBe(true);
     expect(cells.has('11,11')).toBe(true);
     expect(cells.has('12,10')).toBe(false);
+  });
+
+  it('makes a cube an even number of squares wide that wide, on the squares its zone takes', () => {
+    // Web is a 20-foot Cube: 4 by 4, never 5 by 5.
+    const cells = areaCells({ shape: 'cube', sizeFeet: 20 }, at(0, 0), at(10, 10), board);
+    const zone = zoneCells(
+      { shape: 'cube', sizeFeet: 20, center: { x: 10, y: 10 } } as SpellZone,
+      null,
+      { ...board, diagonalRule: 'flat' }
+    );
+    expect(cells.size).toBe(16);
+    expect(sorted(cells)).toEqual(zone.map(({ x, y }) => `${x},${y}`).sort());
+  });
+
+  it('lays a cube that starts at the caster against the caster, never over it', () => {
+    const thunderwave = { shape: 'cube', sizeFeet: 15, fromCaster: true } as const;
+    const beside = areaCells(thunderwave, at(10, 10), at(11, 10), board);
+    expect(sorted(beside)).toEqual(
+      ['11,10', '11,11', '11,9', '12,10', '12,11', '12,9', '13,10', '13,11', '13,9'].sort()
+    );
+    for (const target of [at(11, 11), at(9, 10), at(10, 9), at(9, 11), at(13, 12), at(8, 10, 2)]) {
+      const cells = areaCells(thunderwave, at(10, 10), target, board);
+      expect(cells.size).toBe(9);
+      expect(cells.has('10,10')).toBe(false);
+      expect(standsIn(target, cells)).toBe(true);
+    }
   });
 
   it('spreads an emanation from the edges of the caster, leaving its own squares out', () => {

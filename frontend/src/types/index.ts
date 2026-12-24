@@ -802,6 +802,8 @@ export interface Character {
   name: string;
   data: CharacterData;
   tokenImageUrl: string | null;
+  /** What it stands as in the tactical view; its tokens follow. Null is the round marker. */
+  figure?: Figure | null;
   createdAt: string;
   updatedAt: string;
   /**
@@ -898,7 +900,7 @@ export interface Token {
   sightRadius?: number;
   /** Display mode: pog (circular + border), top-down (circular, no border), full-art (rectangular, alpha). Default: pog */
   displayMode?: TokenDisplayMode;
-  /** How it stands in the tactical view; none is a round marker. Never sent of an obscured token. */
+  /** How it stands in the tactical view; none is a creature's stand-in (figures/standIn.ts) or a round marker. Never sent of an obscured token. */
   figure?: Figure | null;
   /** Which way it faces there: 0 north, 1 east, 2 south, 3 west. Only for looks; a move sets it. */
   facing?: Facing;
@@ -1216,6 +1218,7 @@ export interface CreateCharacterRequest {
   name: string;
   data?: CharacterData;
   tokenImageUrl?: string;
+  figure?: Figure | null;
   gameSystem?: GameSystem | null;
   campaignId?: string;
 }
@@ -1224,6 +1227,7 @@ export interface UpdateCharacterRequest {
   name?: string;
   data?: CharacterData;
   tokenImageUrl?: string;
+  figure?: Figure | null;
   /**
    * The character's `updatedAt` as the sheet was loaded. The server refuses the
    * save with 409 if the character has changed since.
@@ -1653,6 +1657,8 @@ export interface TurnState {
   disengaged?: boolean;
   /** A Rogue's Steady Aim, taken this turn: Speed 0 until the turn ends, Advantage on its next attack roll (`ready`, then `used`). */
   steadyAim?: 'ready' | 'used';
+  /** The death save of this turn is rolled. */
+  deathSaved?: true;
 }
 
 export interface CombatState {
@@ -1763,7 +1769,7 @@ export interface CombatActionSummary {
     halfOnSuccess: boolean;
     damage: string;
     rangeFeet?: number;
-    area?: { shape: 'sphere' | 'cone' | 'cube' | 'line' | 'cylinder' | 'emanation'; sizeFeet: number };
+    area?: { shape: 'sphere' | 'cone' | 'cube' | 'line' | 'cylinder' | 'emanation'; sizeFeet: number; fromCaster?: true };
     /** The most creatures it can choose, when it chooses them: Abjure Foes, Hold Person. */
     maxTargets?: number;
     /** The conditions a failed save gives, for a spell the server applies them for (Hold Person: Paralyzed). */

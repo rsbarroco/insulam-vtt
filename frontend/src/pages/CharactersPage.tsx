@@ -26,6 +26,8 @@ import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { canEditCharacterIn } from '@/services/permissions';
 import type { CharacterData } from '@/types';
+import { firstFigure } from '@/figures/characterFigure';
+import type { Figure } from '@/figures/types';
 
 export default function CharactersPage() {
   const { logout, user } = useAuth();
@@ -162,12 +164,13 @@ export default function CharactersPage() {
     }
   };
 
-  const handleImport = async (data: { name: string; gameSystem: string | null; data: CharacterData }) => {
+  const handleImport = async (data: { name: string; gameSystem: string | null; data: CharacterData; figure?: Figure }) => {
     // Errors propagate to the modal, which handles the display
     const importedCharacter = await characterService.createCharacter({
       name: data.name,
       data: data.data,
       gameSystem: data.gameSystem as import('@/types').GameSystem | null,
+      figure: data.figure ?? firstFigure(data.gameSystem, data.data),
     });
 
     setCharactersData((prev) => [toCharacterSummary(importedCharacter), ...prev]);

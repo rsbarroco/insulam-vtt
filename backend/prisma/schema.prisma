@@ -418,6 +418,7 @@ model Character {
   // Character Data
   name          String
   tokenImageUrl String?
+  figure        Json? // How its tokens stand in the tactical view (figures/types.ts); null is a round marker
 
   // Flexible Schema (JSON)
   data Json // {notes, stats, inventory, etc.}

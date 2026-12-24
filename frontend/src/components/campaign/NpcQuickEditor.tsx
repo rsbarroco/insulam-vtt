@@ -39,6 +39,9 @@ import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/Slide
 import AssetGrid from '@/components/assets/AssetGrid';
 import TokenVisionField from './TokenVisionField';
 import TokenRotationField from './TokenRotationField';
+import FigureField from '@/components/figures/FigureField';
+import { standInFor } from '@/figures/standIn';
+import type { Figure } from '@/figures/types';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import { assetNameFrom } from '@/utils/assetName';
 import { extractAssetId } from '@/utils/assetUrl';
@@ -355,6 +358,12 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       setIsUploadingImage(false);
     }
   }, [campaign, saveUpdate, showToast]);
+
+  // Rejects when refused, so the dialog stays open and says why.
+  const handleSaveFigure = useCallback(async (figure: Figure | null) => {
+    const result = await api.updateToken(campaignId, mapId, token.id, { figure });
+    if (result.token) onTokenUpdate(result.token);
+  }, [campaignId, mapId, token.id, onTokenUpdate]);
 
   // Step 1: DM clicks save — try direct update, or prompt for name if SRD
   const handleSaveImageToCreature = useCallback(async () => {
@@ -748,6 +757,25 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             )}
           </section>
         )}
+
+        {/* ── Standing figure ── */}
+        <section>
+          <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+            Figure
+          </h3>
+          <FigureField
+            value={current.figure}
+            standIn={standInFor({ ...current, figure: null }, true)}
+            name={current.name}
+            campaignId={campaignId}
+            note={
+              current.characterId
+                ? 'This changes this token only, until the character’s own figure changes. To change it everywhere, set it on the character’s sheet.'
+                : undefined
+            }
+            onSave={handleSaveFigure}
+          />
+        </section>
 
         {/* ── HP Section (NPC only) ── */}
         {isNpc && (

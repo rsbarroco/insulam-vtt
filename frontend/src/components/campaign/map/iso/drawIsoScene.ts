@@ -26,6 +26,7 @@ import {
   standAnchor,
   tokenBodyCentre,
   type IsoToken,
+  type LabelMemory,
 } from './drawFigures';
 import { paintBuiltScene, type BuiltScene } from './drawTerrain';
 
@@ -51,6 +52,8 @@ export interface IsoScene {
   readonly pixelRatio?: number;
   /** The token pointed at, whose name is shown at any zoom. */
   readonly pointedId?: string | null;
+  /** Where the names went last frame, which steadies where they go in this one. */
+  readonly labelMemory?: LabelMemory;
   /** The cell under the pointer. */
   readonly hoverCell: Cell | null;
   /** Where a held token would be put down, and whether it may be. */
@@ -385,6 +388,7 @@ export function drawIsoScene(
     zoom: camera.zoom,
     pixelRatio: scene.pixelRatio,
     pointedId: scene.pointedId,
+    memory: scene.labelMemory,
   });
 
   // Each spell area's name, over its centre square (or its caster), above everything on the board.

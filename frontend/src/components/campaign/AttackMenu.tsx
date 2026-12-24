@@ -17,6 +17,7 @@ import type {
   PactDamageType,
 } from '@/types';
 import type socketService from '@/services/socket';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import Button from '@/components/ui/Button';
 import { useGameStore } from '@/stores/gameStore';
 import LandsAidPicker from './LandsAidPicker';
@@ -59,8 +60,14 @@ interface AttackMenuProps {
     answer: { ok: true; summary: string; landed: boolean } | { ok: false; error: string }
   ) => void;
   onClose: () => void;
+  /** Says what to do next when the menu closes with a spell half placed. */
+  onHint?: (text: string) => void;
   /** An empty square the area is aimed at, rather than a creature: only area effects are offered. */
   point?: { x: number; y: number };
+  /** Open the target's own menu instead. Left out when it has none for this viewer. */
+  onOther?: () => void;
+  /** Put the carried attacker down on the square clicked after all, where that is allowed. */
+  onPutDown?: () => void;
 }
 
 type Area = NonNullable<NonNullable<CombatActionSummary['save']>['area']>;
@@ -79,10 +86,11 @@ const CUNNING_OPTIONS: Record<CunningEffect, string> = {
 const signed = (bonus: number) => (bonus >= 0 ? `+${bonus}` : String(bonus));
 
 function rangeText(attack: NonNullable<CombatActionSummary['attack']>): string {
-  if (attack.kind === 'melee') return `reach ${attack.reachFeet ?? 5} ft`;
   const range = attack.rangeFeet;
-  if (!range) return 'ranged';
-  return range.long ? `range ${range.normal}/${range.long} ft` : `range ${range.normal} ft`;
+  const far = range && (range.long ? `range ${range.normal}/${range.long} ft` : `range ${range.normal} ft`);
+  // A Thrown weapon has both.
+  if (attack.kind === 'melee') return `reach ${attack.reachFeet ?? 5} ft${far ? `, thrown ${far}` : ''}`;
+  return far ?? 'ranged';
 }
 
 function attackText(attack: NonNullable<CombatActionSummary['attack']>): string {
@@ -117,7 +125,7 @@ function areaOf(action: CombatActionSummary): Area | null {
 function saveText(save: NonNullable<CombatActionSummary['save']>): string {
   const parts = [`DC ${save.dc} ${ABILITY_LABELS[save.ability]} save`];
   if (save.damage) parts.push(save.halfOnSuccess ? `${save.damage}, half on a save` : save.damage);
-  if (save.area) parts.push(`${save.area.sizeFeet} ft ${save.area.shape}`);
+  if (save.area) parts.push(`${save.area.sizeFeet} ft ${save.area.shape}${save.area.fromCaster ? ' from you' : ''}`);
   return parts.join(' · ');
 }
 
@@ -316,8 +324,12 @@ export default function AttackMenu({
   onAim,
   onResolved,
   onClose,
+  onHint,
   point,
+  onOther,
+  onPutDown,
 }: AttackMenuProps) {
+  const dialogRef = useFocusTrap(true, onClose);
   const [actions, setActions] = useState<CombatActionSummary[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [mode, setMode] = useState<AttackMode>('normal');
@@ -474,9 +486,13 @@ export default function AttackMenu({
   /** The other creatures a spell cast on chosen creatures can also take: those within its range, the caster too. */
   const buffOthers = (action: CombatActionSummary) =>
     action.buff && !action.buff.self && buffCap(action) > 1
-      ? caughtBy({ shape: 'emanation', sizeFeet: Math.max(5, action.buff.rangeFeet) }).filter(
-          (creature) => creature.id !== target.id
-        )
+      ? [
+          // An Emanation leaves its caster out, and the spell does not.
+          attacker,
+          ...caughtBy({ shape: 'emanation', sizeFeet: Math.max(5, action.buff.rangeFeet) }).filter(
+            (creature) => creature.id !== attacker.id
+          ),
+        ].filter((creature) => creature.id !== target.id)
       : [];
   /** Whether this attack is, or is being made, a Sacred Weapon: a Melee weapon attack of the sheet's. */
   const sacredFor = (action: CombatActionSummary) =>
@@ -711,6 +727,7 @@ export default function AttackMenu({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-label={`${attacker.name} attacks ${target.name}`}
       className="absolute z-30 glass-panel p-3 space-y-2 w-72 overflow-y-auto overscroll-contain bg-parchment/95 backdrop-blur-xs shadow-lg"
@@ -723,7 +740,7 @@ export default function AttackMenu({
       }}
     >
       <div>
-        <p className="text-sm font-medium text-ink truncate">
+        <p className="text-sm font-medium text-ink truncate outline-none" data-autofocus tabIndex={-1}>
           {attacker.name} attacks {target.name}
         </p>
         {situation && <p className="text-xs text-ink-muted">{situation}</p>}
@@ -854,6 +871,10 @@ export default function AttackMenu({
                       action={action}
                       point={point}
                       onChange={(plan) => setWallPlans((all) => ({ ...all, [action.index]: plan }))}
+                      onStarted={(next) => {
+                        onHint?.(next);
+                        onClose();
+                      }}
                     />
                   )}
                   {othersInRange(action).length > 0 && (
@@ -1249,7 +1270,7 @@ export default function AttackMenu({
         </>
       )}
 
-      <div className="flex justify-between gap-2">
+      <div className="flex flex-wrap justify-between gap-2">
         {!point && (
           <Button
             type="button"
@@ -1272,6 +1293,16 @@ export default function AttackMenu({
             onClick={() => void mark(huntersMark)}
           >
             {huntersMark}
+          </Button>
+        )}
+        {onOther && (
+          <Button type="button" variant="ghost" size="sm" disabled={busy} title={`Open the menu of ${target.name}`} onClick={onOther}>
+            Other actions…
+          </Button>
+        )}
+        {onPutDown && (
+          <Button type="button" variant="ghost" size="sm" disabled={busy} title={`Put ${attacker.name} down on the square you clicked`} onClick={onPutDown}>
+            Move here instead
           </Button>
         )}
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>

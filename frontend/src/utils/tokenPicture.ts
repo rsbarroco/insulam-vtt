@@ -21,11 +21,11 @@ export function tokenPictureProblem(file: File, serverConfig: ServerConfig | und
 /**
  * Upload a character's token picture and give the URL its token reads. It goes
  * into the character's campaign's library, or the owner's own without one,
- * named after the character. The file is sent last: the server reads the parts
+ * named after the character and what the picture is for. The file is sent last: the server reads the parts
  * in order, so it knows the asset type even when it stops an oversize file
  * part way.
  */
-export async function uploadTokenPicture(file: File, characterName: string, campaignId: string | null | undefined): Promise<string> {
+export async function uploadTokenPicture(file: File, characterName: string, campaignId: string | null | undefined, use: 'Token' | 'Figure' = 'Token'): Promise<string> {
   const form = new FormData();
   form.append('type', 'TOKEN');
   if (campaignId) {
@@ -34,7 +34,7 @@ export async function uploadTokenPicture(file: File, characterName: string, camp
   } else {
     form.append('scope', 'USER');
   }
-  form.append('name', assetNameFrom(`${characterName.trim() || 'Character'} Token`));
+  form.append('name', assetNameFrom(`${characterName.trim() || 'Character'} ${use}`));
   form.append('file', file);
   const { asset } = await api.uploadAsset(form);
   return `/api/assets/tokens/${asset.id}`;

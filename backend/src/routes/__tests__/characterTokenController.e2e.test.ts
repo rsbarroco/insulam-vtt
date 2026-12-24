@@ -156,4 +156,13 @@ describe('POST /api/campaigns/:campaignId/maps/:id/tokens with a characterId', (
     expect((await create({ characterId })).body.token.sightRadius).toBe(0);
     await prisma.character.delete({ where: { id: dwarf.id } });
   });
+
+  // Without one the tactical view had no reach to show a player's own token.
+  it("moves at its sheet's Speed unless the request sets one", async () => {
+    const elf = await prisma.character.create({ data: { userId: playerId, campaignId, name: 'Rook', data: { race: 'Elf (Wood Elf)', speed: 35 } } });
+    expect((await create({ characterId: elf.id })).body.token.metadata).toEqual({ tactical: { speed: 35 } });
+    expect((await create({ characterId: elf.id, metadata: { tactical: { speed: 20 } } })).body.token.metadata).toEqual({ tactical: { speed: 20 } });
+    expect((await create({ characterId })).body.token.metadata).toEqual({});
+    await prisma.character.delete({ where: { id: elf.id } });
+  });
 });

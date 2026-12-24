@@ -3,9 +3,9 @@
 //
 // A creature's walking speed, in feet. A token made from a creature carries
 // a stat block whose speed line gives it. The DM can set a speed on any
-// token, which wins over the stat block and is how a player character gets
-// one until the server reads character sheets (phase 9). It is kept in the
-// token's `metadata.tactical`, which only the DM can write.
+// token, which wins over the stat block; a player character's token is given
+// its sheet's as it is placed. It is kept in the token's `metadata.tactical`,
+// which only the DM can write.
 //
 // A token with no speed has no reach to show and moves as freely as it
 // always did.
@@ -55,10 +55,18 @@ export function tokenSpeed(
   return printed !== null ? { feet: printed, source: 'statBlock' } : null;
 }
 
-/** The feet the token can move in a turn as it is now, conditions counted, or null when it has no speed. */
-export function movingSpeed(token: Pick<Token, 'metadata' | 'statBlock' | 'conditions'>): number | null {
+/**
+ * The feet the token can move in a turn as it is now, conditions counted, or
+ * null when it has no speed. `down`: a character at 0 Hit Points, which is
+ * Unconscious without its token carrying the condition.
+ */
+export function movingSpeed(
+  token: Pick<Token, 'metadata' | 'statBlock' | 'conditions'>,
+  down = false
+): number | null {
   const speed = tokenSpeed(token);
-  return speed === null ? null : speedWithConditions(speed.feet, token);
+  if (speed === null) return null;
+  return down ? 0 : speedWithConditions(speed.feet, token);
 }
 
 const carries = (token: Pick<Token, 'conditions'>, ...names: string[]) =>

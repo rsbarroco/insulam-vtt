@@ -1,0 +1,223 @@
+/**
+ * The tactical view during play, as the first round of play-testing left it.
+ *
+ * It only ever drew the tokens where they stood when it opened: another
+ * person's move, or a creature coming into sight, reached the top-down view
+ * alone. A character dragged in from the roster was not taken, a touch screen
+ * had no way to zoom, and the board stayed where it was when a side panel
+ * changed the room for it.
+ *
+ * The contexts are small stand-ins, as in MapCanvasInput.test.tsx; what is
+ * drawn is read from the scene handed to `drawIsoScene`.
+ */
+
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { TokenLayer, TokenType, type CampaignMap, type Token } from '@/types';
+import type { IsoCamera, IsoToken } from '../map/iso/drawIsoScene';
+
+const h = vi.hoisted(() => ({
+  handlers: new Map<string, (event: unknown) => void>(),
+  scene: null as unknown,
+  camera: null as unknown,
+  size: { width: 800, height: 600 },
+  measure: [] as Array<() => void>,
+  addToken: vi.fn(),
+  map: null as unknown,
+}));
+
+vi.mock('../map/iso/drawIsoScene', async (original) => ({
+  ...(await original<typeof import('../map/iso/drawIsoScene')>()),
+  drawIsoScene: (_ctx: unknown, scene: unknown, camera: unknown) => {
+    h.scene = scene;
+    h.camera = camera;
+  },
+}));
+vi.mock('@/contexts/ToastContext', () => {
+  const toast = { showToast: () => undefined };
+  return { useToast: () => toast };
+});
+vi.mock('@/contexts/CampaignContext', () => {
+  const campaign = { id: 'campaign-1', memberships: [], characters: [] };
+  const setCurrentMap = () => undefined;
+  return {
+    useCampaign: () => ({ campaign, currentMap: h.map, setCurrentMap, userRole: 'DM' }),
+  };
+});
+vi.mock('@/contexts/WebSocketContext', () => {
+  const client = new Proxy({} as Record<string, unknown>, {
+    get: (_target, prop: string) => {
+      if (prop === 'on')
+        return (event: string, handler: (e: unknown) => void) => h.handlers.set(event, handler);
+      if (prop === 'onTokenMoved')
+        return (handler: (e: unknown) => void) => h.handlers.set('token.moved', handler);
+      if (prop === 'getSocket') return () => null;
+      return () => () => undefined;
+    },
+  });
+  const value = { socket: client, joinedEpoch: 1, status: 'connected' };
+  return { useWebSocket: () => value };
+});
+vi.mock('@/contexts/AuthContext', () => {
+  const value = { user: { id: 'me', displayName: 'Me' } };
+  return { useAuth: () => value };
+});
+vi.mock('@/services/api', () => {
+  const client = { addToken: h.addToken };
+  return { api: client, default: client };
+});
+
+import TacticalMapCanvas from '../TacticalMapCanvas';
+import { useGameStore } from '@/stores/gameStore';
+import { footprintCentre } from '../map/iso/projection';
+import { characterTokenDrag } from '@/utils/characterTokenDrag';
+
+const MAP = {
+  id: 'map-a',
+  campaignId: 'campaign-1',
+  name: 'Ash road',
+  width: 10,
+  height: 8,
+  gridSize: 50,
+  feetPerSquare: 5,
+  tokens: [],
+} as unknown as CampaignMap;
+
+const goblin = {
+  id: 'goblin',
+  name: 'Goblin',
+  type: TokenType.NPC,
+  position: { x: 2, y: 2 },
+  size: { width: 1, height: 1 },
+  layer: TokenLayer.TOKEN,
+  visible: true,
+  conditions: [],
+  metadata: {},
+} as unknown as Token;
+
+const drawn = () =>
+  Object.fromEntries((h.scene as { tokens: IsoToken[] }).tokens.map((t) => [t.id, t.cell]));
+const camera = () => h.camera as IsoCamera;
+/** One frame, so that what changed is drawn. */
+const frame = () =>
+  act(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done, 0))));
+const tell = async (event: string, payload: unknown) => {
+  act(() => h.handlers.get(event)!(payload));
+  await frame();
+};
+
+beforeAll(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as never);
+});
+
+beforeEach(async () => {
+  h.handlers.clear();
+  h.measure.length = 0;
+  h.size = { width: 800, height: 600 };
+  h.map = MAP;
+  h.addToken.mockReset();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(measure: () => void) {
+        h.measure.push(measure);
+      }
+      observe() {}
+      disconnect() {}
+    }
+  );
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => h.size.width);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => h.size.height);
+  useGameStore.getState().setTokens([goblin]);
+  render(<TacticalMapCanvas viewSwitch={null} />);
+  await frame();
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('tokens other people move', () => {
+  it('stand where they were while carried, and go where they are put down', async () => {
+    expect(drawn()).toEqual({ goblin: { x: 2, y: 2 } });
+
+    await tell('token.moved', { tokenId: 'goblin', x: 4, y: 3, dragging: true });
+    expect(drawn()).toEqual({ goblin: { x: 2, y: 2 } });
+
+    await tell('token.moved', { tokenId: 'goblin', x: 5, y: 3 });
+    expect(drawn()).toEqual({ goblin: { x: 5, y: 3 } });
+    expect(useGameStore.getState().heldAt).toEqual({});
+  });
+
+  it('come into sight and leave it, on this map only', async () => {
+    const ogre = { ...goblin, id: 'ogre', name: 'Ogre', position: { x: 7, y: 1 } };
+    await tell('token:appeared', { mapId: 'map-b', token: ogre });
+    expect(Object.keys(drawn())).toEqual(['goblin']);
+
+    await tell('token:appeared', { mapId: 'map-a', token: ogre });
+    expect(drawn().ogre).toEqual({ x: 7, y: 1 });
+
+    await tell('token:disappeared', { mapId: 'map-a', tokenId: 'ogre' });
+    expect(Object.keys(drawn())).toEqual(['goblin']);
+  });
+});
+
+describe('the camera', () => {
+  it('zooms with the buttons about the middle of the view', async () => {
+    const before = camera();
+    const middle = (c: IsoCamera) => (400 - c.pan.x) / c.zoom;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    await frame();
+    expect(camera().zoom).toBeCloseTo(before.zoom * 1.25);
+    expect(middle(camera())).toBeCloseTo(middle(before));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    await frame();
+    expect(camera().zoom).toBeCloseTo(before.zoom);
+  });
+
+  it('fits the board again when the room for it changes, unless the view was moved', async () => {
+    const resize = async (width: number, height: number) => {
+      h.size = { width, height };
+      act(() => h.measure.forEach((measure) => measure()));
+      await frame();
+    };
+    const wide = camera().zoom;
+    await resize(300, 600);
+    const narrow = camera().zoom;
+    expect(narrow).toBeLessThan(wide);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    await frame();
+    const { zoom, pan } = camera();
+    await resize(500, 600);
+    expect(camera().zoom).toBeCloseTo(zoom);
+    expect(camera().pan.x).toBeCloseTo(pan.x + 100);
+  });
+});
+
+it('puts a character dragged in from the roster on the square it is dropped on', async () => {
+  h.addToken.mockResolvedValue({
+    token: { ...goblin, id: 'kael', name: 'Kael', position: { x: 6, y: 4 } },
+  });
+  const view = { cols: 10, rows: 8, gridSize: 50, rotation: 0 as const };
+  const at = footprintCentre({ x: 6, y: 4 }, { width: 1, height: 1 }, 0, view);
+  const { zoom, pan } = camera();
+  const dragged = characterTokenDrag({ id: 'char-1', name: 'Kael', userId: 'ana' } as never);
+
+  const drop = new Event('drop', { bubbles: true, cancelable: true });
+  Object.assign(drop, {
+    clientX: at.x * zoom + pan.x,
+    clientY: at.y * zoom + pan.y,
+    dataTransfer: { getData: () => JSON.stringify(dragged) },
+  });
+  act(() => void screen.getByTestId('tactical-map').dispatchEvent(drop));
+
+  await waitFor(() => expect(h.addToken).toHaveBeenCalled());
+  expect(h.addToken.mock.calls[0]).toEqual([
+    'campaign-1',
+    'map-a',
+    expect.objectContaining({ characterId: 'char-1', position: { x: 6, y: 4 } }),
+  ]);
+  await frame();
+  expect(drawn().kael).toEqual({ x: 6, y: 4 });
+});

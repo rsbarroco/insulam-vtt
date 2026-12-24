@@ -3,11 +3,11 @@
 // Allows editing characters for any game system
 // ============================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { canEditCharacterIn, characterEditRefusal } from '@/services/permissions';
 import { useParams, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, AlertCircle, Loader2, Lock, Download, FileText } from 'lucide-react';
+import { ArrowLeft, AlertCircle, Loader2, Lock, Download, FileText, PersonStanding } from 'lucide-react';
 import NewCharacterTemplateModal from '@/components/character/NewCharacterTemplateModal';
 import CharacterSheetSkeleton from '@/components/skeletons/CharacterSheetSkeleton';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -28,6 +28,8 @@ import { isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
 import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
+
+const CharacterFigureDialog = lazy(() => import('@/components/figures/CharacterFigureDialog'));
 
 export default function CharacterEditorPage() {
   const { id } = useParams<{ id: string }>();
@@ -51,6 +53,7 @@ export default function CharacterEditorPage() {
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [showSaveAsTemplate, setShowSaveAsTemplate] = useState(false);
+  const [showFigure, setShowFigure] = useState(false);
   // The version the open editor's form was made from. `character` is the
   // newest version this page knows of, which is what the read-only sheet,
   // Export and Save as Template show; the two part company when a refused
@@ -414,6 +417,16 @@ export default function CharacterEditorPage() {
                 disabled. Whatever hosts a sheet leaves Save, Cancel and Edit to
                 the sheet itself. */}
 
+            {/* Figure — saved on its own, apart from the sheet's edits */}
+            <Button
+              onClick={() => setShowFigure(true)}
+              variant="secondary" className="flex items-center gap-2"
+              title="What this character stands as in the tactical view"
+            >
+              <PersonStanding className="w-4 h-4" />
+              Figure
+            </Button>
+
             {/* Save as Template — publishes this sheet for everyone to copy */}
             <Button
               onClick={() => setShowSaveAsTemplate(true)}
@@ -452,6 +465,26 @@ export default function CharacterEditorPage() {
     </div>
 
     {staleSaveDialog}
+
+    {showFigure && character && (
+      <Suspense fallback={null}>
+        <CharacterFigureDialog
+          character={character}
+          onClose={() => setShowFigure(false)}
+          onSaved={(stored, current) => {
+            // The open editor goes on from the version the figure made, but
+            // only if nothing else is new in it: otherwise its next save must
+            // still be refused and carried over (see handleSave).
+            if (current && editingFromRef.current?.updatedAt === character.updatedAt) {
+              editingFromRef.current = stored;
+            }
+            setCharacter(stored);
+            storeCharacterInList(queryClient, stored);
+            showToast('Figure saved!', 'success');
+          }}
+        />
+      </Suspense>
+    )}
 
     {showSaveAsTemplate && character && (
       <NewCharacterTemplateModal

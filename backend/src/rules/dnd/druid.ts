@@ -181,7 +181,8 @@ export function withPotentSpellcasting(sheet: Sheet, actions: readonly CombatAct
       if (changed.attack && changed.attack.damage.length > 0) changed = { ...changed, attack: { ...changed.attack, damage: add(changed.attack.damage) } };
       if (changed.save && changed.save.damage.length > 0) changed = { ...changed, save: { ...changed.save, damage: add(changed.save.damage) } };
     }
-    if (farther && changed.rangeFeet !== undefined && changed.rangeFeet >= 10) {
+    // Produce Flame's range is Self, however far the flame is then hurled.
+    if (farther && changed.rangeFeet !== undefined && changed.rangeFeet >= 10 && findSpell(action.name)?.range !== 'Self') {
       changed = { ...changed, rangeFeet: changed.rangeFeet + POTENT_RANGE_FEET };
       if (changed.attack?.rangeFeet) {
         changed = { ...changed, attack: { ...changed.attack, rangeFeet: { ...changed.attack.rangeFeet, normal: changed.attack.rangeFeet.normal + POTENT_RANGE_FEET } } };

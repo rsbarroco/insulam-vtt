@@ -1,5 +1,5 @@
 import { Router, Response, NextFunction } from 'express';
-import { darkvisionFeet } from '../rules/dnd/species';
+import { darkvisionFeet, sheetSpeed } from '../rules/dnd/species';
 import { devilsSightFeet } from '../rules/dnd/warlock';
 import { randomUUID } from 'crypto';
 import fs from 'fs/promises';
@@ -17,8 +17,8 @@ import {
 } from '../utils/spirit-layer';
 import { emitToMapReaders, emitToMapReadersAs, getSocketInstance } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId } from '../utils/asset-urls';
-import { storableFigure, FIGURE_PICTURE_REFUSAL } from '../services/figures';
-import { canReadAssetById, canReferenceAsset, isMapPicture, canControlToken, ownsTokenCharacter, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
+import { readFigure, storableFigure, FIGURE_PICTURE_REFUSAL } from '../services/figures';
+import { canReadAssetById, canReferenceAsset, isMapPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from '../validators/tokens';
 import { withMapsLocked, clampTokenPosition } from '../utils/mapTokens';
@@ -1563,7 +1563,7 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
     }
 
     // The pictures of its figure, by the same rule.
-    const figure = shapes.value.figure
+    let figure = shapes.value.figure
       ? await storableFigure(shapes.value.figure, req.session.userId!, undefined, campaignId)
       : null;
     if (shapes.value.figure && !figure) {
@@ -1594,10 +1594,14 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
     // A character's token sees in the dark as far as its species' Darkvision,
     // unless the request sets a sight radius of its own.
     let speciesSight = 0;
+    // And it moves at the Speed on its sheet, unless the request carries one:
+    // without it the tactical view showed a player no reach at all until the
+    // DM typed the Speed into the token. The DM can still change it there.
+    let ownSpeed: number | null = null;
     if (characterId) {
       const character = await prisma.character.findUnique({
         where: { id: characterId },
-        select: { userId: true, campaignId: true, data: true },
+        select: { userId: true, campaignId: true, data: true, figure: true },
       });
       if (!character || character.campaignId !== campaignId) {
         return res.status(400).json({
@@ -1608,6 +1612,11 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
       if (!controllerGiven && (await canHoldTokens(campaignId, character.userId))) {
         controlledBy = character.userId;
       }
+      ownSpeed = sheetSpeed((character.data ?? {}) as Record<string, unknown>);
+      // It stands as its character does, unless the request says how (null:
+      // as a round marker). Whose pictures those are was checked when the
+      // character was saved.
+      if (shapes.value.figure === undefined) figure = readFigure(character.figure);
       // A Warlock's Devil's Sight sees in Darkness within 120 feet, farther than any species' Darkvision.
       const feet = Math.max(
         darkvisionFeet((character.data ?? {}) as Record<string, unknown>),
@@ -1629,7 +1638,7 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
       controlledBy,
       rotation: shapes.value.rotation ?? 0,
       conditions: shapes.value.conditions ?? [],
-      metadata: shapes.value.metadata ?? {},
+      metadata: { ...(ownSpeed !== null ? { tactical: { speed: ownSpeed } } : {}), ...(shapes.value.metadata ?? {}) },
       type: tokenType,
       disposition: disposition,
       hp: shapes.value.hp ?? null,
@@ -1808,8 +1817,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       return res.status(400).json({ error: 'Validation Error', message: 'Invalid display mode' });
     }
 
-    // Players may only update position, rotation, facing and conditions on tokens they control,
-    // and the figure of one bound to their own character
+    // Players may only update position, rotation, facing and conditions on tokens they control
     // All stat fields (hp, notes, showHpBar, type, disposition, initiative) require DM role
     if (!isDM) {
       // `metadata` is here because nothing reads it structurally and nothing
@@ -1820,20 +1828,15 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       // `size` and `sightRadius` are here because both decide what the server
       // sends this player: a token always sees half its own footprint, so a
       // player who could enlarge their token would enlarge their sight.
-      const restrictedFields = ['hp', 'notes', 'showHpBar', 'type', 'disposition', 'initiative', 'visible', 'name', 'imageUrl', 'layer', 'controlledBy', 'displayMode', 'statBlock', 'creatureTemplateId', 'metadata', 'sightRadius', 'size', 'obscured'];
+      // `imageUrl` and `figure` are here because a player's token looks as the
+      // character it is bound to: the owner changes the character, and
+      // routes/characters.ts repaints its tokens. One place to set them, so a
+      // player cannot leave the two saying different things.
+      const restrictedFields = ['hp', 'notes', 'showHpBar', 'type', 'disposition', 'initiative', 'visible', 'name', 'imageUrl', 'figure', 'layer', 'controlledBy', 'displayMode', 'statBlock', 'creatureTemplateId', 'metadata', 'sightRadius', 'size', 'obscured'];
       for (const field of restrictedFields) {
         if (updates[field] !== undefined) {
           return res.status(403).json({ error: 'Forbidden', message: `Only DM can update token field: ${field}` });
         }
-      }
-      // A token's figure follows the rule its picture does. The picture of a
-      // player's token is the one on their character (routes/characters.ts
-      // repaints the tokens bound to it), so whoever owns the character says
-      // what it looks like; a token bound to none, such as a creature lent to
-      // the player, looks as the DM made it. `imageUrl` itself stays above,
-      // since the character holds it; the token is what holds a figure.
-      if (updates.figure !== undefined && !(await ownsTokenCharacter(existingToken, userId))) {
-        return res.status(403).json({ error: 'Forbidden', message: 'Only DM can update token field: figure' });
       }
     }
 
@@ -1891,11 +1894,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
 
-    // And of its figure. A player's own reference is checked as the picture on
-    // their character is, without the exception a DM has for pictures already
-    // stored somewhere in the campaign: that may be on a map they are not shown.
+    // And of its figure, which only the DM sets here.
     const nextFigure = shapes.value.figure
-      ? await storableFigure(shapes.value.figure, userId, existingToken.figure, isDM ? campaignId : undefined)
+      ? await storableFigure(shapes.value.figure, userId, existingToken.figure, campaignId)
       : null;
     if (shapes.value.figure && !nextFigure) {
       return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });

@@ -41,6 +41,7 @@ import {
   dnd5eCustomSkillBonus,
   dnd5eSkillBonus,
   dnd5eSaveBonus,
+  DND5E_ABILITY_NAMES,
 } from '../../../utils/rules/dnd5e';
 import { dnd5eInitiativeModifier } from '../../../utils/rules/initiative';
 import { collectSheetFeatures } from '../../../utils/featureEntries';
@@ -291,7 +292,8 @@ export const DnD5eCharacterView: React.FC<DnD5eCharacterViewProps> = ({ characte
         <div>
           <h3 className="text-lg font-semibold text-ink mb-3">Saving Throws</h3>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-2 bg-ink/5 border border-ink/10 rounded-lg p-4">
-            {(Object.entries(data.savingThrows ?? {}) as [string, DnD5eSavingThrow][]).map(([key, save]) => {
+            {DND5E_ABILITY_NAMES.filter((key) => data.savingThrows?.[key]).map((key) => {
+              const save = data.savingThrows?.[key] as DnD5eSavingThrow;
               // Worked out from the scores plus the other bonus, as the dice
               // roll it, so a stored total that has gone stale is not shown.
               const bonus = dnd5eSaveBonus(data, key);

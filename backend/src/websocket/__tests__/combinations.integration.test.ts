@@ -212,6 +212,8 @@ async function setSheet(characterId: string, data: Record<string, unknown>) {
 }
 const setTokens = (change: (entry: ReturnType<typeof token>) => Record<string, unknown>) =>
   prisma.map.update({ where: { id: mapId }, data: { tokens: toJson(freshTokens().map(change)) } });
+/** Every enemy three squares off, so a ranged attack is not made beside one. */
+const enemiesApart = () => setTokens((t) => (t.id === FOE || t.id === OGRE ? { ...t, position: { x: t.position.x, y: 5 } } : t));
 const tokenNow = async (id: string) =>
   ((await prisma.map.findUnique({ where: { id: mapId } }))!.tokens as unknown as Array<ReturnType<typeof token>>).find((t) => t.id === id)!;
 const sheetNow = async (characterId: string) =>
@@ -329,6 +331,7 @@ describe('Shield, and the attacker turning the miss back into a hit', () => {
 
   it('Seeking Spell after a Shield keeps the Shield in the line', async () => {
     fight(HERO);
+    await enemiesApart();
     await setSheet(heroCharacterId, sheet('Sorcerer', 5, ['Seeking Spell']));
     await setSheet(foeCharacterId, mage());
     answering(player, ['Seeking Spell']);
@@ -606,6 +609,7 @@ describe('Countercharm against the features that frighten', () => {
 describe('a Sorcerer’s Fire Bolt and an Evoker’s', () => {
   it('Transmuted Spell, then Elemental Affinity of the new type, then Empowered Spell on the dice', async () => {
     fight(HERO);
+    await enemiesApart();
     await setSheet(heroCharacterId, sheet('Sorcerer', 5, ['Elemental Affinity: Cold (Sorcerer 6)', 'Transmuted Spell', 'Empowered Spell']));
     const asked = answering(player, ['Empowered Spell']);
     // 15 + 6 hits AC 11; 2d10 of 1 and 2, + 3 Cold; both dice rolled again: 9 and 8, + 3.
@@ -626,6 +630,7 @@ describe('a Sorcerer’s Fire Bolt and an Evoker’s', () => {
 
   it('a Potent Cantrip miss asks a Lore Bard nothing', async () => {
     fight(HERO);
+    await enemiesApart();
     await setSheet(heroCharacterId, sheet('Wizard', 14, ['Potent Cantrip']));
     await setSheet(foeCharacterId, sheet('Bard', 5, ['Cutting Words']));
     const bardAsked = answering(dm, ['Cutting Words']);
@@ -635,5 +640,22 @@ describe('a Sorcerer’s Fire Bolt and an Evoker’s', () => {
     expect(bolt).toMatchObject({ ok: true, hit: false, dealt: 7 });
     expect(bardAsked).toHaveLength(0);
     expect(await used(foeCharacterId, 'Bardic Inspiration')).toBe(0);
+  });
+
+  it('has Disadvantage beside an enemy that can act, and none beside one that cannot', async () => {
+    fight(HERO);
+    await setSheet(heroCharacterId, sheet('Wizard', 5));
+    // The Foe is at the Hero's side; the Ogre, the target, is not. 15 and 2: the 2 counts, and misses AC 11.
+    const bolt = async () => ask(player, 'combat.attack', { attackerId: HERO, targetId: OGRE, action: await actionIndex(player, HERO, 'Fire Bolt') });
+    await setTokens((t) => (t.id === OGRE ? { ...t, position: { x: 1, y: 6 } } : t));
+    rolls = [15, 2];
+    expect(await bolt()).toMatchObject({ ok: true, hit: false });
+    // One d20 would have hit: both were rolled.
+    expect(rolls).toEqual([]);
+
+    fight(HERO);
+    await setTokens((t) => (t.id === OGRE ? { ...t, position: { x: 1, y: 6 } } : t.id === FOE ? { ...t, conditions: ['Incapacitated'] } : t));
+    rolls = [15, 5, 5];
+    expect(await bolt()).toMatchObject({ ok: true, hit: true });
   });
 });

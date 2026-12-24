@@ -150,3 +150,19 @@ describe('Create & Publish as Template', () => {
     expect(onSuccess.mock.calls[0][1]).toBeUndefined();
   });
 });
+
+// The guided form is several screens long and is sent from its foot: a
+// refusal shown above the first field was off the screen, and pressing Create
+// Character looked as if it did nothing.
+it('says why nothing was created beside the button that was pressed', async () => {
+  createCharacter.mockRejectedValue(new Error('No room for another character'));
+  show();
+  typeName('Aldra');
+  const create = screen.getByRole('button', { name: /Create Character/ });
+  fireEvent.click(create);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('No room for another character');
+  const nameBox = screen.getByLabelText(/Character Name/);
+  expect(nameBox.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(alert.nextElementSibling).toContainElement(create);
+});

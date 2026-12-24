@@ -6,6 +6,7 @@
  */
 
 import type { Character, CharacterData } from '@/types';
+import type { Figure } from '@/figures/types';
 import { downloadTextFile } from '@/utils/download';
 
 export interface ExportMetadata {
@@ -15,6 +16,8 @@ export interface ExportMetadata {
     name: string;
     gameSystem: string | null;
     data: CharacterData;
+    /** A made figure only: a picture's address means nothing on another server. */
+    figure?: Figure;
     createdAt?: string;
     updatedAt?: string;
   };
@@ -31,6 +34,7 @@ export function exportCharacterToJSON(character: Character): ExportMetadata {
       name: character.name,
       gameSystem: character.gameSystem,
       data: character.data,
+      ...(character.figure?.kind === 'made' && { figure: character.figure }),
       createdAt: character.createdAt,
       updatedAt: character.updatedAt,
     },
@@ -63,6 +67,7 @@ export function validateImportedCharacter(data: unknown): {
     name: string;
     gameSystem: string | null;
     data: CharacterData;
+    figure?: Figure;
   };
 } {
   // Check basic structure
@@ -75,7 +80,7 @@ export function validateImportedCharacter(data: unknown): {
   // checked for, and leaves the values `unknown` so each one still has to be.
   const candidate = data as {
     cozyVttVersion?: unknown;
-    character?: { name?: unknown; gameSystem?: unknown; data?: unknown };
+    character?: { name?: unknown; gameSystem?: unknown; data?: unknown; figure?: unknown };
   };
 
   // Check for cozyVttVersion
@@ -106,6 +111,9 @@ export function validateImportedCharacter(data: unknown): {
     return { valid: false, error: 'Character data is required' };
   }
 
+  // The server checks the recipe itself.
+  const figure = candidate.character.figure as Figure | null | undefined;
+
   // Return validated character data
   return {
     valid: true,
@@ -113,6 +121,7 @@ export function validateImportedCharacter(data: unknown): {
       name: candidate.character.name as string,
       gameSystem: (candidate.character.gameSystem as string | null) || null,
       data: candidate.character.data as CharacterData,
+      ...(figure?.kind === 'made' && { figure }),
     },
   };
 }
