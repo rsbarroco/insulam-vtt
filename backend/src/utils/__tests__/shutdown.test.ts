@@ -385,10 +385,17 @@ setTimeout(() => {
     const shutdown = createShutdown(targets);
     void shutdown('SIGTERM').then(() => shutdown('SIGTERM'));
   } else if (process.argv[2] === 'deadline') {
-    // The server closes on the deadline's own timer tick, just after it has
-    // exited, so the steps after it report while the log files are written.
+    // The server closes as the deadline's exit closes the log, so the steps
+    // after it report while the log files are written. Two timers of the same
+    // length did not always fire together, and then the process was gone first.
+    const logger = require(process.env.LOGGER_MODULE).default;
+    const endLog = logger.end.bind(logger);
+    let serverClosed;
+    // What a request still open does for the real server: the deadline alone does not keep the process up.
+    setInterval(() => {}, 1000);
+    logger.end = () => { endLog(); serverClosed(); };
     const targets = {
-      io: { close: (done) => setTimeout(done, 50) },
+      io: { close: (done) => { serverClosed = done; } },
       prisma: { $disconnect: async () => { throw new Error('already gone'); } },
       sessionPool: { end: async () => {} },
     };
@@ -415,6 +422,7 @@ setTimeout(() => {
           LOG_LEVEL: 'info',
           TS_NODE_PROJECT: path.join(backend, 'tsconfig.json'),
           SHUTDOWN_MODULE: path.resolve(__dirname, '../shutdown.ts'),
+          LOGGER_MODULE: path.resolve(__dirname, '../logger.ts'),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
