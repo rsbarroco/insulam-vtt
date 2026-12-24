@@ -16,20 +16,35 @@ import {
   type MapScene,
   type PropKindId,
   type PropTurn,
+  LIGHT_KINDS,
   type SceneProp,
 } from './mapScene';
+import { roomWalls, type StampWall, type StampWallType } from './sceneStamp';
 
-type Piece = readonly [kind: PropKindId, x: number, y: number, turn?: PropTurn, tint?: string];
+type Piece = readonly [
+  kind: PropKindId,
+  x: number,
+  y: number,
+  turn?: PropTurn,
+  tint?: string,
+  /** A house with a room inside: its walls and door are added to the map's. */
+  room?: 'room',
+];
+/** A wall along the corners of squares, x east and y north from the bottom-left corner. */
+type Line = readonly [x1: number, y1: number, x2: number, y2: number, type?: StampWallType];
 
 interface Plan {
   readonly name: string;
   readonly about: string;
   readonly ground: readonly string[];
-  /** Height of each square, `.` for 0. */
+  /** Height of each square, `.` for 0, `a` for 10 and so on. */
   readonly heights: readonly string[];
   /** Pieces of one square, by {@link SMALL}. */
   readonly small: readonly string[];
   readonly pieces: readonly Piece[];
+  readonly walls?: readonly Line[];
+  /** Walls along every face too tall to see over, so that rock hides what is behind it. */
+  readonly rockWalls?: true;
 }
 
 const GROUND_OF: Record<string, Ground> = {
@@ -64,6 +79,8 @@ const SMALL: Record<string, readonly [PropKindId, PropTurn]> = {
   k: ['bookshelf', 0],
   F: ['campfire', 0],
   S: ['statue', 0],
+  i: ['torch', 0],
+  j: ['candle', 0],
 };
 
 const PLANS = {
@@ -306,6 +323,241 @@ const PLANS = {
       ['ruin', 17, 3],
       ['campfire', 18, 1],
     ],
+    rockWalls: true,
+  },
+  tavernInside: {
+    name: 'Tavern inside',
+    about: 'A common room with a hearth and a bar, a kitchen and two rooms to let.',
+    ground: [
+      'gggggggggggggggggggggg',
+      'gwwwwwwwwwwwwwwssssssg',
+      'gwwwwwwwwwwwwwwssssssg',
+      'gwwwwwwwwwwwwwwssssssg',
+      'gwwwwwwwwwwwwwwssssssg',
+      'gwwwwwwwwwwwwwwssssssg',
+      'gwwwwwwwwwwwwwwwwwwwwg',
+      'gwwwwwwwwwwwwwwwwwwwwg',
+      'gwwwwwwwwwwwwwwwwwwwwg',
+      'gwwwwwwwwwwwwwwwwwwwwg',
+      'gwwwwwwwwwwwwwwwwwwwwg',
+      'gwwwwwwwwwwwwwwwwwwwwg',
+      'gwwwwwwwwwwwwwwwwwwwwg',
+      'gwwwwwwwwwwwwwwwwwwwwg',
+      'cccccccccccccccccccccc',
+      'cccccccccccccccccccccc',
+    ],
+    heights: [
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+      '......................',
+    ],
+    small: [
+      '..t......b........t...',
+      '........i...kkkxx..ee.',
+      '...h..........e.......',
+      '.F............e.......',
+      '...h......j...e.......',
+      '...hh...............i.',
+      '......j.hh......k.....',
+      '...hh.................',
+      '........hh............',
+      '...hh...........j.....',
+      '......j.........x.....',
+      '...hh......hh.........',
+      '......................',
+      '.i............i.x..j..',
+      '..e..l....l......b.b..',
+      '..e...................',
+    ],
+    pieces: [
+      ['table', 11, 12, 1],
+      ['table', 11, 10, 1],
+      ['table', 3, 9],
+      ['table', 8, 8],
+      ['table', 3, 5],
+      ['table', 11, 5],
+      ['table', 17, 12],
+      ['bed', 20, 8, 0, '#7a4f8a'],
+      ['bed', 20, 4],
+      ['banner', 6, 14],
+    ],
+    walls: [
+      [1, 15, 21, 15],
+      [1, 2, 1, 5],
+      [1, 5, 1, 7, 'window'],
+      [1, 7, 1, 15],
+      [21, 2, 21, 7],
+      [21, 7, 21, 8, 'window'],
+      [21, 8, 21, 15],
+      [1, 2, 3, 2],
+      [3, 2, 5, 2, 'window'],
+      [5, 2, 7, 2],
+      [7, 2, 8, 2, 'door-closed'],
+      [8, 2, 9, 2, 'door-closed'],
+      [9, 2, 11, 2],
+      [11, 2, 13, 2, 'window'],
+      [13, 2, 21, 2],
+      [15, 2, 15, 3],
+      [15, 3, 15, 4, 'door-closed'],
+      [15, 4, 15, 7],
+      [15, 7, 15, 8, 'door-closed'],
+      [15, 8, 15, 11],
+      [15, 11, 15, 12, 'door-closed'],
+      [15, 12, 15, 15],
+      [15, 6, 21, 6],
+      [15, 10, 21, 10],
+    ],
+  },
+  cave: {
+    name: 'Cave',
+    about: 'Two lairs joined by narrow ways round a dark pool, lit by a few torches.',
+    ground: [
+      'ssssssssssssssssssssssss',
+      'ssssssssssssssssssssssss',
+      'ssssssssssssssssssssssss',
+      'ssssssssssssssssssssssss',
+      'ssssssssssssssssssssssss',
+      'ssssssdddddsssssssssssss',
+      'ssssssdddddddsssssssssss',
+      'sssssssddsssssssssssssss',
+      'sssssssddsssssssssssssss',
+      'sssssssddsssssssssssssss',
+      'ssssssdddsssssssssssssss',
+      'ssssssdddssssss~~~ssssss',
+      'ssssssdddsssss~~~~~sssss',
+      'sssssdddddssss~~~~~sssss',
+      'sssssdddssssss~~~~~sssss',
+      'sssssdddsssssss~~~ssssss',
+      'sssssdddssssssssssssssss',
+      'sssssdddssssssssssssssss',
+    ],
+    heights: [
+      '666666666666666666666666',
+      '66666....66666666...6666',
+      '6666......666666.....666',
+      '666........6666.......66',
+      '666........666...22...66',
+      '6666..................66',
+      '66666................666',
+      '6666666..66666.....66666',
+      '666666...666666...666666',
+      '66666....666666...666666',
+      '666......66666.....66666',
+      '66.......6666......66666',
+      '66........66........6666',
+      '66..................6666',
+      '666.......6.........6666',
+      '6666.....666.......66666',
+      '66666...66666.....666666',
+      '44444...4444444444444444',
+    ],
+    small: [
+      '........................',
+      '..................k.....',
+      '......i.x........j......',
+      '....xe..............i...',
+      '......F..u.....i.Sj.....',
+      '....r...h...........r...',
+      '..............r....t....',
+      '........................',
+      '........i......r........',
+      '........................',
+      '..............t...r.....',
+      '.......r................',
+      '...r....................',
+      '............r......b....',
+      '........i...i...........',
+      '....i...................',
+      '........................',
+      '........................',
+    ],
+    pieces: [
+      ['boulder', 3, 6],
+      ['boulder', 11, 11],
+      ['bed', 8, 14, 0, '#6b6f4a'],
+      ['log', 5, 12],
+    ],
+    rockWalls: true,
+  },
+  riverBridge: {
+    name: 'Bridge over a river',
+    about: 'A road crosses the water by a toll house, with woods and high ground on both banks.',
+    ground: [
+      'ggggggggggg~~~gggggggggg',
+      'gggggggggga~~~aggggggggg',
+      'ggggggggga~~~ggggggggggg',
+      'gggggggggg~~~agggggggggg',
+      'gggggggga~~~gggggggggggg',
+      'gggggggga~~~aggggggggggg',
+      'gggggggggg~~~ggggggggggg',
+      'dddddddddd~~~ddddddddddd',
+      'dddddddddd~~~ddddddddddd',
+      'gggggggggg~~~agggggggggg',
+      'ggggggggga~~~ggggggggggg',
+      'gggggggggga~~~aggggggggg',
+      'ggggggggggg~~~gggggggggg',
+      'ggggggggggga~~~agggggggg',
+      'ggggggggggga~~~ggggggggg',
+      'ggggggggggg~~~aggggggggg',
+    ],
+    heights: [
+      '33221..............11222',
+      '33211..............11222',
+      '3221................1122',
+      '211..................112',
+      '11....................11',
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+      '......................11',
+      '.....................112',
+      '11..................1122',
+      '221.................1223',
+      '3321...............12233',
+    ],
+    small: [
+      '..P....P.......B....P...',
+      '.....O...r.......O......',
+      '.P.....t..............P.',
+      '....b..f...........b....',
+      'O......................O',
+      '...r...t................',
+      '......l.......i.====....',
+      '........................',
+      '........................',
+      '........i.....l.....r...',
+      '..O...f........t.....f..',
+      '.....b............b...B.',
+      '.P.....t........O.......',
+      '....O...............P...',
+      '......B.r........P......',
+      '.P.............t......O.',
+    ],
+    pieces: [
+      ['bridge', 10, 7],
+      ['bridge', 10, 8],
+      ['houseSmall', 15, 10, 0, '#5f7f9c', 'room'],
+      ['cart', 19, 6],
+      ['boulder', 7, 10],
+      ['log', 4, 6],
+      ['banner', 9, 6, 0, '#3f6f8f'],
+    ],
   },
 } satisfies Record<string, Plan>;
 
@@ -331,34 +583,81 @@ export function readySceneInfo(id: ReadySceneId): {
   };
 }
 
-/** A ready scene and its heights, row-major from the bottom-left square. */
-export function buildReadyScene(id: ReadySceneId): { scene: MapScene; heights: number[] } {
+/** The rise, in height steps, from which a face of rock is a wall. */
+const FACE = 4;
+
+/** A wall along each face at least that tall, one for each straight run of it. */
+function rockWalls(heights: readonly number[], cols: number, rows: number): StampWall[] {
+  const walls: StampWall[] = [];
+  const level = (x: number, y: number) => heights[y * cols + x];
+  const runs = (long: number, isFace: (at: number) => boolean, add: (a: number, b: number) => void) => {
+    let from: number | null = null;
+    for (let at = 0; at <= long; at++) {
+      if (at < long && isFace(at)) from ??= at;
+      else if (from !== null) {
+        add(from, at);
+        from = null;
+      }
+    }
+  };
+  for (let y = 1; y < rows; y++) {
+    runs(
+      cols,
+      (x) => Math.abs(level(x, y) - level(x, y - 1)) >= FACE,
+      (a, b) => walls.push({ x1: a, y1: y, x2: b, y2: y, type: 'wall' })
+    );
+  }
+  for (let x = 1; x < cols; x++) {
+    runs(
+      rows,
+      (y) => Math.abs(level(x, y) - level(x - 1, y)) >= FACE,
+      (a, b) => walls.push({ x1: x, y1: a, x2: x, y2: b, type: 'wall' })
+    );
+  }
+  return walls;
+}
+
+/** A ready scene, its heights, row-major from the bottom-left square, and its walls in squares. */
+export function buildReadyScene(id: ReadySceneId): {
+  scene: MapScene;
+  heights: number[];
+  walls: StampWall[];
+} {
   const plan: Plan = PLANS[id];
   const { cols, rows } = readySceneInfo(id);
   const ground: number[] = [];
   const heights: number[] = [];
   const props: SceneProp[] = [];
-  const add = ([kind, x, y, turn = 0, tint]: Piece) =>
-    props.push({
+  const walls = (plan.walls ?? []).map(
+    ([x1, y1, x2, y2, type = 'wall']): StampWall => ({ x1, y1, x2, y2, type })
+  );
+  const add = ([kind, x, y, turn = 0, tint, room]: Piece) => {
+    const prop: SceneProp = {
       id: `${id}-${props.length + 1}`,
       kind,
       x,
       y,
       turn,
       ...(tint ? { tint } : {}),
-      ...(PROP_KINDS[kind].blocks ? { blocks: true as const } : {}),
-    });
+      ...(PROP_KINDS[kind].blocks && !room ? { blocks: true as const } : {}),
+      ...(LIGHT_KINDS.includes(kind) ? { light: true as const } : {}),
+      ...(room ? { room: true as const } : {}),
+    };
+    props.push(prop);
+    if (room) walls.push(...roomWalls(prop));
+  };
   for (const piece of plan.pieces) add(piece);
-  const taken = new Set(props.flatMap((prop) => propSquares(prop, cols)));
+  const taken = new Set(props.flatMap((prop) => (prop.room ? [] : propSquares(prop, cols))));
   for (let y = 0; y < rows; y++) {
     const row = rows - 1 - y;
     for (let x = 0; x < cols; x++) {
       ground.push(GROUNDS.indexOf(GROUND_OF[plan.ground[row][x]]));
       const height = plan.heights[row][x];
-      heights.push(height === '.' ? 0 : Number(height));
+      heights.push(height === '.' ? 0 : parseInt(height, 36));
       const small = SMALL[plan.small[row][x]];
       if (small && !taken.has(y * cols + x)) add([small[0], x, y, small[1]]);
     }
   }
-  return { scene: { cols, rows, ground, props }, heights };
+  if (plan.rockWalls) walls.push(...rockWalls(heights, cols, rows));
+  return { scene: { cols, rows, ground, props, rules: true }, heights, walls };
 }

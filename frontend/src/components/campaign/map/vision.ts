@@ -9,6 +9,7 @@
 import type { Token } from '@/types';
 import type { LightSource, WallSegment } from '@/types/walls';
 import { computeVisibility, type VisibilityPolygon } from '@/utils/raycasting';
+import { wallsBefore, wallsRound } from '@/utils/sceneRules';
 import { mapSizePx, type Viewport } from './layers/types';
 import { tokenCentre } from '@/utils/tokenCentre';
 
@@ -82,7 +83,7 @@ export function computeVisionState(
   // Line of sight is always computed; it is what every other test is clipped to.
   const tokenSight: VisionSource[] = myTokens.map((token) => {
     const { cx, cy } = tokenSource(token, viewport);
-    const poly = computeVisibility({ x: cx, y: cy }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, 0);
+    const poly = computeVisibility({ x: cx, y: cy }, wallsBefore(wallSegments, token) as WallSegment[], mapWidthPx, mapHeightPx, 0);
     return { poly, cx, cy };
   });
 
@@ -91,13 +92,13 @@ export function computeVisionState(
   const tokenVision: VisionSource[] = myTokens.map((token) => {
     const { cx, cy, r } = tokenSource(token, viewport);
     if (globalIllumination || r <= 0) return { poly: NO_REACH, cx, cy };
-    const poly = computeVisibility({ x: cx, y: cy }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, r);
+    const poly = computeVisibility({ x: cx, y: cy }, wallsBefore(wallSegments, token) as WallSegment[], mapWidthPx, mapHeightPx, r);
     return { poly, cx, cy };
   });
 
   const lightVision: VisionSource[] = enabledLights.map((light) => {
     const dimRadiusPx = light.dimRadius * viewport.gridSize;
-    const poly = computeVisibility({ x: light.x, y: light.y }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, dimRadiusPx);
+    const poly = computeVisibility({ x: light.x, y: light.y }, wallsRound(wallSegments, light) as WallSegment[], mapWidthPx, mapHeightPx, dimRadiusPx);
     return { poly, cx: light.x, cy: light.y };
   });
 
@@ -162,7 +163,7 @@ export function createVisionCache(): VisionCache {
         seenTokens.add(token.id);
         const hit = sightCache.get(token.id);
         if (hit && hit.x === cx && hit.y === cy) return hit.src;
-        const poly = computeVisibility({ x: cx, y: cy }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, 0);
+        const poly = computeVisibility({ x: cx, y: cy }, wallsBefore(wallSegments, token) as WallSegment[], mapWidthPx, mapHeightPx, 0);
         const src: VisionSource = { poly, cx, cy };
         sightCache.set(token.id, { x: cx, y: cy, r: 0, src });
         return src;
@@ -179,7 +180,7 @@ export function createVisionCache(): VisionCache {
         if (hit && hit.x === cx && hit.y === cy && hit.r === r) return hit.src;
         const poly = r <= 0
           ? NO_REACH
-          : computeVisibility({ x: cx, y: cy }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, r);
+          : computeVisibility({ x: cx, y: cy }, wallsBefore(wallSegments, token) as WallSegment[], mapWidthPx, mapHeightPx, r);
         const src: VisionSource = { poly, cx, cy };
         tokenCache.set(token.id, { x: cx, y: cy, r, src });
         return src;
@@ -192,7 +193,7 @@ export function createVisionCache(): VisionCache {
         seenLights.add(light.id);
         const hit = lightCache.get(light.id);
         if (hit && hit.x === light.x && hit.y === light.y && hit.r === r) return hit.src;
-        const poly = computeVisibility({ x: light.x, y: light.y }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, r);
+        const poly = computeVisibility({ x: light.x, y: light.y }, wallsRound(wallSegments, light) as WallSegment[], mapWidthPx, mapHeightPx, r);
         const src: VisionSource = { poly, cx: light.x, cy: light.y };
         lightCache.set(light.id, { x: light.x, y: light.y, r, src });
         return src;

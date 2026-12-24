@@ -6,14 +6,38 @@
 // ============================================
 
 import { useEffect, useRef, useState } from 'react';
-import { MousePointer2, PaintBucket, Redo2, RotateCw, Trash2, Undo2, X } from 'lucide-react';
+import {
+  MousePointer2,
+  PaintBucket,
+  Redo2,
+  RotateCw,
+  Sprout,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react';
 import Button from '@/components/ui/Button';
-import { GROUNDS, PROP_KINDS, SCENE_LIMITS, type Ground, type PropKindId } from '@/utils/mapScene';
+import {
+  COVERS,
+  GROUNDS,
+  LIGHT_KINDS,
+  PROP_KINDS,
+  ROOM_KINDS,
+  SCENE_LIMITS,
+  type Ground,
+  type PropCover,
+  type PropKindId,
+  type SceneProp,
+} from '@/utils/mapScene';
+import { PROP_RULES, propRule } from '@/utils/sceneRules';
 import { drawPropPreview } from './drawProps';
 import { groundSwatch } from './groundArt';
 import { PROP_ART } from './propArt';
 import { BRUSH_SIZES } from './sceneBrush';
-import type { SceneEditor } from './useSceneEditor';
+import { DENSITIES, SCATTERS, type Density, type ScatterTheme } from './sceneScatter';
+import type { WallMode } from './sceneWalls';
+import StampTools from './StampTools';
+import type { SceneEditor, SceneTool } from './useSceneEditor';
 
 const KINDS = Object.keys(PROP_KINDS) as PropKindId[];
 const GROUPS = [...new Set(KINDS.map((kind) => PROP_KINDS[kind].group))];
@@ -84,19 +108,191 @@ function PropPreview({
   );
 }
 
+const COVER_NAMES: Record<PropCover, string> = {
+  none: 'No cover',
+  half: 'Half cover',
+  'three-quarters': 'Three-quarters',
+  total: 'Total cover',
+};
+
+/** What a piece on the board does in the rules, where the DM wants it otherwise than its kind. */
+function PropRules({
+  prop,
+  rules,
+  onChange,
+  onRoom,
+}: {
+  prop: SceneProp;
+  /** Whether any of it counts on this map. */
+  rules: boolean;
+  onChange: SceneEditor['changeChosen'];
+  onRoom: (on: boolean) => void;
+}) {
+  const usual = PROP_RULES[prop.kind];
+  const box = 'h-4 w-4 accent-moss-green';
+  return (
+    <div className="space-y-1.5 border-t border-moss-green/20 pt-1.5 text-sm text-ink">
+      {ROOM_KINDS.includes(prop.kind) && (
+        <label className="flex min-h-8 cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            checked={Boolean(prop.room)}
+            onChange={(event) => onRoom(event.target.checked)}
+            className={box}
+          />
+          Its inside is a room, with walls and a door
+        </label>
+      )}
+      {!prop.room && (
+        <>
+          <label className="flex min-h-8 items-center gap-2">
+            <span className="flex-1">Gives cover</span>
+            <select
+              value={prop.cover ?? ''}
+              onChange={(event) =>
+                onChange({ cover: (event.target.value || undefined) as PropCover | undefined })
+              }
+              className="input-cozy w-auto! py-1 text-sm"
+            >
+              <option value="">Usual: {COVER_NAMES[usual.cover].toLowerCase()}</option>
+              {COVERS.map((cover) => (
+                <option key={cover} value={cover}>
+                  {COVER_NAMES[cover]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-h-8 cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              checked={propRule(prop).sight}
+              onChange={({ target }) =>
+                onChange({ sight: target.checked === usual.sight ? undefined : target.checked })
+              }
+              className={box}
+            />
+            Blocks sight and light
+          </label>
+        </>
+      )}
+      {!rules && !prop.room && (
+        <p className="text-xs text-ink-muted">
+          Neither counts yet: switch on “Scenery counts in the rules” below.
+        </p>
+      )}
+    </div>
+  );
+}
+
+const WALL_MODES: [WallMode, string, string][] = [
+  ['room', 'Room', 'Drag from one corner of a room to the other.'],
+  ['line', 'Wall', 'Drag from corner to corner of the squares.'],
+  ['door', 'Door', 'Click a wall to put a door in it, or the edge of a square.'],
+  ['locked', 'Locked', 'Click a wall, or a door to lock it.'],
+  ['window', 'Window', 'Click a wall. A window can be seen and shot through.'],
+  ['erase', 'Erase', 'Click a wall, a door or a window, or drag over several.'],
+];
+
+function WallTools({ editor }: { editor: SceneEditor }) {
+  return (
+    <div className="min-h-0 space-y-2 overflow-y-auto p-0.5">
+      <div className="grid grid-cols-3 gap-1" role="group" aria-label="Walls and doors">
+        {WALL_MODES.map(([mode, label]) => (
+          <Button
+            key={mode}
+            size="sm"
+            variant={editor.wallMode === mode ? 'secondary' : 'ghost'}
+            aria-pressed={editor.wallMode === mode}
+            className="px-2!"
+            onClick={() => editor.setWallMode(mode)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      <p className="text-sm text-ink-muted">
+        {WALL_MODES.find(([mode]) => mode === editor.wallMode)?.[2]}
+      </p>
+      <p className="text-xs text-ink-muted max-sm:hidden">
+        These are the map’s own walls: the top-down view has the same ones.
+      </p>
+    </div>
+  );
+}
+
+function ScatterTools({ editor }: { editor: SceneEditor }) {
+  const choices = <T extends string>(
+    label: string,
+    list: [T, string][],
+    now: T,
+    pick: (value: T) => void
+  ) => (
+    <div className="flex gap-1" role="group" aria-label={label}>
+      {list.map(([value, name]) => (
+        <Button
+          key={value}
+          size="sm"
+          variant={now === value ? 'secondary' : 'ghost'}
+          aria-pressed={now === value}
+          onClick={() => pick(value)}
+        >
+          {name}
+        </Button>
+      ))}
+    </div>
+  );
+  return (
+    <div className="min-h-0 space-y-1.5 overflow-y-auto p-0.5">
+      {choices(
+        'What to scatter',
+        Object.entries(SCATTERS).map(([id, { label }]) => [id as ScatterTheme, label]),
+        editor.theme,
+        editor.setTheme
+      )}
+      {choices(
+        'How thick',
+        (Object.keys(DENSITIES) as Density[]).map((id) => [id, id[0].toUpperCase() + id.slice(1)]),
+        editor.density,
+        editor.setDensity
+      )}
+      {choices(
+        'Brush size',
+        BRUSH_SIZES.map((size) => [String(size), `${size}×${size}`]),
+        String(editor.size),
+        (size) => editor.setSize(Number(size) as SceneEditor['size'])
+      )}
+      <p className="text-xs text-ink-muted">
+        Drag over the squares. Water and squares in use stay as they are.
+      </p>
+    </div>
+  );
+}
+
+const TABS: { label: string; tool: SceneTool; tools: SceneTool[] }[] = [
+  { label: 'Ground', tool: 'ground', tools: ['ground', 'fill'] },
+  { label: 'Scenery', tool: 'place', tools: ['place', 'pick', 'scatter'] },
+  { label: 'Walls', tool: 'wall', tools: ['wall'] },
+  { label: 'Stamps', tool: 'select', tools: ['select', 'stamp'] },
+];
+
 /** Blocks, size and colour: the same for a piece about to be placed and one on the board. */
 function PropSettings({
   kind,
   blocks,
   scale,
   tint,
+  light,
+  room,
   onChange,
 }: {
   kind: PropKindId;
   blocks: boolean;
+  light: boolean;
+  /** The walls round it say who gets in, so there is nothing to block. */
+  room: boolean;
   scale: number;
   tint: string | undefined;
-  onChange: (patch: { blocks?: true; scale?: number; tint?: string }) => void;
+  onChange: (patch: { blocks?: true; light?: true; scale?: number; tint?: string }) => void;
 }) {
   // The size is saved when the slider is let go, not at every step on the way.
   const [size, setSize] = useState(scale);
@@ -104,7 +300,25 @@ function PropSettings({
   const settle = () => size !== scale && onChange({ scale: size });
   return (
     <div className="flex items-center gap-3 text-sm text-ink sm:block sm:space-y-1.5">
-      <label className="flex min-h-8 cursor-pointer items-center gap-2">
+      {LIGHT_KINDS.includes(kind) && (
+        <label
+          className="flex min-h-8 cursor-pointer items-center gap-2"
+          title="On a map with dynamic lighting"
+        >
+          <input
+            type="checkbox"
+            checked={light}
+            onChange={(event) =>
+              onChange({ light: event.target.checked || undefined } as { light?: true })
+            }
+            aria-label="Gives light on a map with dynamic lighting"
+            className="h-4 w-4 accent-moss-green"
+          />
+          <span className="sm:hidden">Light</span>
+          <span className="max-sm:hidden">Gives light</span>
+        </label>
+      )}
+      <label className={`flex min-h-8 cursor-pointer items-center gap-2 ${room ? 'hidden' : ''}`}>
         <input
           type="checkbox"
           checked={blocks}
@@ -153,30 +367,32 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
   const [group, setGroup] = useState<(typeof GROUPS)[number]>(GROUPS[0]);
   const { tool, choice, chosen } = editor;
   const onGround = tool === 'ground' || tool === 'fill';
+  const onScenery = tool === 'place' || tool === 'pick' || tool === 'scatter';
 
   return (
     <section
       aria-label="Build the scene"
       className="glass-panel pointer-events-auto flex min-h-0 w-full flex-col gap-2 bg-parchment/95 p-3 backdrop-blur-xs max-sm:mt-auto max-sm:max-h-[60%] max-sm:shrink-0 max-sm:gap-1.5 max-sm:p-2 sm:w-80"
     >
-      <div className="flex items-center gap-1">
-        <div className="flex flex-1 gap-1" role="group" aria-label="What to build">
-          <Button
-            size="sm"
-            variant={onGround ? 'secondary' : 'ghost'}
-            aria-pressed={onGround}
-            onClick={() => editor.setTool('ground')}
-          >
-            Ground
-          </Button>
-          <Button
-            size="sm"
-            variant={onGround ? 'ghost' : 'secondary'}
-            aria-pressed={!onGround}
-            onClick={() => editor.setTool('place')}
-          >
-            Scenery
-          </Button>
+      <div className="flex items-center gap-1 max-sm:gap-0 sm:flex-wrap">
+        <span className="hidden flex-1 font-medium text-ink sm:block">Build the scene</span>
+        <div
+          className="flex flex-1 gap-0.5 sm:order-last sm:basis-full"
+          role="group"
+          aria-label="What to build"
+        >
+          {TABS.map(({ label, tool: first, tools }) => (
+            <Button
+              key={label}
+              size="sm"
+              variant={tools.includes(tool) ? 'secondary' : 'ghost'}
+              aria-pressed={tools.includes(tool)}
+              className="max-sm:px-1! max-sm:text-xs! sm:flex-1 sm:px-2!"
+              onClick={() => editor.setTool(first)}
+            >
+              {label}
+            </Button>
+          ))}
         </div>
         <Button
           size="sm"
@@ -209,7 +425,9 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
         />
       </div>
 
-      {onGround ? (
+      {tool === 'wall' && <WallTools editor={editor} />}
+      {(tool === 'select' || tool === 'stamp') && <StampTools editor={editor} />}
+      {onGround && (
         <div className="min-h-0 space-y-2 overflow-y-auto p-0.5">
           <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Ground">
             {GROUNDS.map((ground) => (
@@ -256,7 +474,8 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
             />
           </div>
         </div>
-      ) : (
+      )}
+      {onScenery && (
         <>
           <div
             className="flex shrink-0 items-center gap-1 overflow-x-auto p-0.5 sm:flex-wrap"
@@ -272,6 +491,16 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
               title="Choose a piece on the map, to move or change it"
               aria-pressed={tool === 'pick'}
               onClick={() => editor.setTool('pick')}
+            />
+            <Button
+              size="sm"
+              variant={tool === 'scatter' ? 'secondary' : 'ghost'}
+              icon={Sprout}
+              iconOnly
+              aria-label="Scatter trees, rocks or grass over an area"
+              title="Scatter trees, rocks or grass over an area"
+              aria-pressed={tool === 'scatter'}
+              onClick={() => editor.setTool('scatter')}
             />
             {GROUPS.map((name) => {
               const on = tool === 'place' && group === name;
@@ -293,6 +522,7 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
             })}
           </div>
 
+          {tool === 'scatter' && <ScatterTools editor={editor} />}
           {tool === 'place' && (
             <>
               <div
@@ -333,6 +563,8 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
                     blocks={choice.blocks}
                     scale={choice.scale}
                     tint={choice.tint}
+                    light={Boolean(choice.light)}
+                    room={Boolean(choice.room)}
                     onChange={(patch) =>
                       editor.setChoice(
                         (before) =>
@@ -344,6 +576,19 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
                       )
                     }
                   />
+                  {ROOM_KINDS.includes(choice.kind) && (
+                    <label className="flex min-h-8 cursor-pointer items-center gap-2 text-sm text-ink">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(choice.room)}
+                        onChange={(event) =>
+                          editor.setChoice((before) => ({ ...before, room: event.target.checked }))
+                        }
+                        className="h-4 w-4 accent-moss-green"
+                      />
+                      Its inside is a room
+                    </label>
+                  )}
                 </div>
               </div>
             </>
@@ -381,7 +626,15 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
                   blocks={Boolean(chosen.blocks)}
                   scale={chosen.scale ?? 1}
                   tint={chosen.tint}
+                  light={Boolean(chosen.light)}
+                  room={Boolean(chosen.room)}
                   onChange={editor.changeChosen}
+                />
+                <PropRules
+                  prop={chosen}
+                  rules={editor.rules}
+                  onChange={editor.changeChosen}
+                  onRoom={editor.setRoom}
                 />
               </div>
             ) : (
@@ -391,10 +644,38 @@ export default function SceneTools({ editor }: { editor: SceneEditor }) {
             ))}
         </>
       )}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 border-t border-moss-green/20 pt-1 text-sm text-ink">
+        <label
+          className="flex min-h-7 cursor-pointer items-center gap-2"
+          title="Scenery and walls give cover, tall scenery blocks sight, and undergrowth and furniture are Difficult Terrain"
+        >
+          <input
+            type="checkbox"
+            checked={editor.rules}
+            onChange={(event) => editor.setRules(event.target.checked)}
+            className="h-4 w-4 accent-moss-green"
+          />
+          Scenery counts in the rules
+        </label>
+        <label
+          className="flex min-h-7 cursor-pointer items-center gap-2"
+          title="Show the roofs of houses with a room inside while building"
+        >
+          <input
+            type="checkbox"
+            checked={editor.roofs}
+            onChange={(event) => editor.setRoofs(event.target.checked)}
+            className="h-4 w-4 accent-moss-green"
+          />
+          Roofs
+        </label>
+      </div>
       <p className="text-xs text-ink-muted max-sm:hidden">
         {tool === 'pick' || tool === 'place'
           ? `${editor.count} of ${SCENE_LIMITS.maxProps} pieces. `
-          : 'Drag over squares to paint. '}
+          : onGround
+            ? 'Drag over squares to paint. '
+            : ''}
         Drag with the right button, or with two fingers, to move the map.
       </p>
     </section>

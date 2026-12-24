@@ -105,6 +105,7 @@ import '@/styles/spirit-effects.css';
 import { mapImageState } from './map/mapImageState';
 import { useMapPicture } from './map/iso/sceneFromAbove';
 import { readScene } from '@/utils/mapScene';
+import { withScenery } from '@/utils/sceneRules';
 import { useTokenImages } from './map/useTokenImages';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
@@ -1217,18 +1218,32 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
   // Canvas Rendering
   // ============================================
 
+  // The walls and lights sight goes by: the drawn ones and what the scenery
+  // stands for (utils/sceneRules.ts). Only the drawn ones are shown and edited.
+  const sightLayers = useMemo(
+    () =>
+      withScenery(wallSegments, lightSources, {
+        scene: builtScene,
+        heights: currentMap?.tileHeights,
+        rows: currentMap?.height ?? 0,
+        gridSize: currentMap?.gridSize ?? 1,
+        feetPerSquare: currentMap?.feetPerSquare ?? 5,
+      }),
+    [wallSegments, lightSources, builtScene, currentMap?.tileHeights, currentMap?.height, currentMap?.gridSize, currentMap?.feetPerSquare]
+  );
+
   /**
    * The visibility rule's inputs for a set of viewer tokens on this map, from
    * the memoized raycasts. The token layer (what to draw in preview), the
    * lighting layer and the door filter all ask this, so they cannot disagree.
    */
   const ruleFor = useCallback((myTokens: readonly Token[], viewport: Viewport) => {
-    const enabledLights = lightSources.filter((l) => l.enabled);
+    const enabledLights = (sightLayers.lights as readonly LightSource[]).filter((l) => l.enabled);
     const globalIllumination = currentMap?.globalIllumination ?? true;
-    const vision = visionCacheRef.current.compute(myTokens, enabledLights, wallSegments, viewport, { globalIllumination });
+    const vision = visionCacheRef.current.compute(myTokens, enabledLights, sightLayers.walls as readonly WallSegment[], viewport, { globalIllumination });
     const { canSee } = sightRule(myTokens, enabledLights, vision, globalIllumination, viewport.gridSize);
     return { vision, enabledLights, globalIllumination, canSee };
-  }, [lightSources, wallSegments, currentMap?.globalIllumination]);
+  }, [sightLayers, currentMap?.globalIllumination]);
 
   /**
    * Who is asking which doors the map offers (doorAccess.ts): the viewer's

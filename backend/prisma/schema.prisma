@@ -244,9 +244,23 @@ model Campaign {
   diceMacros         DiceMacro[]
   documentLinks      CampaignDocument[]
   fight              CampaignFight?
+  sceneStamps        SceneStamp[]
 
   @@index([ownerId])
   @@index([status])
+}
+
+/// An area of a built scene the DM saved, to put down again on any map of the
+/// campaign: `data` is a SceneStamp (utils/sceneStamp.ts).
+model SceneStamp {
+  id         String   @id @default(uuid())
+  campaignId String
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  name       String
+  data       Json
+  createdAt  DateTime @default(now())
+
+  @@index([campaignId, createdAt])
 }
 
 /// The fight under way in a campaign, so that a restart of the server does not
@@ -523,7 +537,7 @@ model Map {
   explorationEnabled Boolean @default(true) // Players' explored areas are remembered (greyed in) on this map
   lights          Json    @default("[]") // Array of LightSource objects
   tileHeights     Json? // Tactical view: { cols, rows, heights } with one whole number per cell; null is a flat board
-  scene           Json? // Built scene: { cols, rows, ground, props } (utils/mapScene.ts); null is a map with none
+  scene           Json? // Built scene: { cols, rows, ground, props, rules } (utils/mapScene.ts); null is a map with none
 
   // Metadata
   createdAt DateTime @default(now())

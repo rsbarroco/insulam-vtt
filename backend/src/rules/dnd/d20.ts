@@ -50,6 +50,8 @@ export function coverBonus(cover: Cover): number {
 
 export interface AttackOutcome {
   roll: D20Roll;
+  /** What cover did to it and what gave the cover, for the summary: "half cover: barrel". */
+  coverNote?: string;
   /** The Armor Class the roll had to meet, cover included. */
   armorClass: number;
   hit: boolean;

@@ -7609,10 +7609,10 @@ paths:
                     empty string), with a scene covered in this ground.
                 readyScene:
                   type: string
-                  enum: [forestClearing, villageSquare, dungeonHall]
+                  enum: [forestClearing, villageSquare, dungeonHall, tavernInside, cave, riverBridge]
                   description: >-
                     Create the map without a picture from a ready scene, with
-                    its ground, scenery, tile heights and size. `width` and
+                    its ground, scenery, walls, tile heights and size. `width` and
                     `height` are not read.
                 width:
                   type: integer
@@ -8818,7 +8818,12 @@ paths:
         is the map's own; a `ground` of another length, more than 1000 pieces,
         a piece of an unknown kind, off the board or with an id used twice
         answers 400 and changes nothing. A scene with no ground and no scenery
-        is stored as none on a map that has a picture.
+        is stored as none on a map that has a picture, unless it is sent with
+        `rules: true`.
+
+        `rules` says whether the scenery counts in the rules; left out, it
+        stays as stored. `walls` and `heights` change the map's walls and tile
+        heights in the same step, and nothing is stored when either is refused.
 
         A piece with `blocks` makes the open squares it covers impassable: they
         are marked in the tile heights' `blocked`, and listed in the piece's
@@ -8855,10 +8860,31 @@ paths:
                   maxItems: 1000
                   items:
                     $ref: '#/components/schemas/SceneProp'
+                rules:
+                  type: boolean
+                walls:
+                  type: object
+                  properties:
+                    add:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Wall'
+                    remove:
+                      type: array
+                      description: Ids of walls to take away.
+                      items:
+                        type: string
+                heights:
+                  type: array
+                  description: The height of every square, as in TileHeights.
+                  items:
+                    type: integer
+                    minimum: 0
+                    maximum: 32
               required: [ground, props]
       responses:
         '200':
-          description: The scene and the tile heights now stored.
+          description: The scene and the tile heights now stored, and the walls when the request changed them.
           content:
             application/json:
               schema:
@@ -8868,8 +8894,107 @@ paths:
                     $ref: '#/components/schemas/MapScene'
                   tileHeights:
                     $ref: '#/components/schemas/TileHeights'
+                  walls:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Wall'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/campaigns/{campaignId}/scene-stamps:
+    parameters:
+      - $ref: '#/components/parameters/CampaignId'
+    get:
+      tags:
+        - Walls & Lighting
+      summary: List the campaign's scene stamps
+      description: The areas the DM saved, oldest first. DM only.
+      operationId: listSceneStamps
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: The stamps.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stamps:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SavedSceneStamp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags:
+        - Walls & Lighting
+      summary: Save a scene stamp
+      description: |
+        Saves an area of a built scene under a name of 1 to 60 characters. DM
+        only. A campaign keeps 50; one more, or a stamp that is not a sound
+        scene, answers 400.
+      operationId: createSceneStamp
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 60
+                stamp:
+                  $ref: '#/components/schemas/SceneStamp'
+              required: [name, stamp]
+      responses:
+        '201':
+          description: The stamp as stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stamp:
+                    $ref: '#/components/schemas/SavedSceneStamp'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/campaigns/{campaignId}/scene-stamps/{stampId}:
+    delete:
+      tags:
+        - Walls & Lighting
+      summary: Delete a scene stamp
+      description: DM only. What was put down from it stays on its maps.
+      operationId: deleteSceneStamp
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: stampId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Deleted.
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -14532,7 +14657,7 @@ components:
           description: Unlike any other piece's on the map.
         kind:
           type: string
-          enum: [oak, pine, birch, deadTree, bush, rocks, boulder, stump, log, flowers, tallGrass, houseSmall, houseLarge, tower, ruin, wall, gate, stairs, bridge, fence, well, cart, lamp, campfire, banner, statue, barrel, crate, table, bench, bed, bookshelf]
+          enum: [oak, pine, birch, deadTree, bush, rocks, boulder, stump, log, flowers, tallGrass, houseSmall, houseLarge, tower, ruin, wall, gate, stairs, bridge, fence, well, cart, lamp, campfire, banner, statue, barrel, crate, table, bench, bed, bookshelf, torch, candle]
         x:
           type: integer
           description: Bottom-left square of what it covers; the whole piece must be on the map.
@@ -14553,6 +14678,21 @@ components:
         blocks:
           type: boolean
           description: Makes the squares it covers impassable.
+        cover:
+          type: string
+          enum: [none, half, three-quarters, total]
+          description: The most cover it gives where the scene counts in the rules, when not what its kind gives.
+        sight:
+          type: boolean
+          description: Whether it blocks sight and light there, when not as its kind does.
+        light:
+          type: boolean
+          description: Gives light on a map with dynamic lighting. Kept only on a lamp, torch, campfire or candle.
+        room:
+          type: boolean
+          description: >
+            Its inside is a room, with walls and a door of the map round it; it
+            blocks and covers nothing itself. Kept only on a house or a tower.
         holds:
           type: array
           description: The squares it made impassable itself. Written by the server.
@@ -14585,7 +14725,67 @@ components:
           maxItems: 1000
           items:
             $ref: '#/components/schemas/SceneProp'
+        rules:
+          type: boolean
+          description: >
+            True when the scenery counts in the rules: cover, sight and
+            Difficult Terrain. Absent when it does not.
       required: [cols, rows, ground, props]
+    SavedSceneStamp:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        stamp:
+          $ref: '#/components/schemas/SceneStamp'
+      required: [id, name, stamp]
+    SceneStamp:
+      type: object
+      description: >
+        An area of a built scene, in squares from its own bottom-left corner,
+        walls included, so that it fits a map of any grid size.
+      properties:
+        cols:
+          type: integer
+          minimum: 1
+          maximum: 60
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 60
+        ground:
+          type: array
+          description: As in MapScene.
+          items:
+            type: integer
+        heights:
+          type: array
+          description: As in TileHeights. Absent for level ground.
+          items:
+            type: integer
+        props:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/SceneProp'
+        walls:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            properties:
+              x1: { type: number }
+              y1: { type: number, description: Counted up from the south edge. }
+              x2: { type: number }
+              y2: { type: number }
+              type:
+                type: string
+                enum: [wall, door-closed, door-open, door-locked, window]
+            required: [x1, y1, x2, y2, type]
+      required: [cols, rows, ground, props, walls]
     TileHeights:
       type: object
       nullable: true

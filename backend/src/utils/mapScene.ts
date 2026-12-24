@@ -83,6 +83,8 @@ export const PROP_KINDS = {
   bench: kind('Bench', 'Indoors', [1, 1], false),
   bed: kind('Bed', 'Indoors', [1, 2], false, true),
   bookshelf: kind('Bookshelf', 'Indoors', [1, 1], true),
+  torch: kind('Standing torch', 'Street', [1, 1], false),
+  candle: kind('Candles', 'Indoors', [1, 1], false, true),
 } satisfies Record<string, PropKind>;
 export type PropKindId = keyof typeof PROP_KINDS;
 
@@ -94,6 +96,15 @@ export const SCENE_LIMITS = {
   /** Characters in a piece's id. */
   maxIdLength: 64,
 } as const;
+
+/** How much a piece hides of what is behind it. */
+export const COVERS = ['none', 'half', 'three-quarters', 'total'] as const;
+export type PropCover = (typeof COVERS)[number];
+
+/** Kinds that can give light on a map with dynamic lighting. */
+export const LIGHT_KINDS: readonly PropKindId[] = ['lamp', 'campfire', 'torch', 'candle'];
+/** Kinds whose inside can be a room: real walls and a door in place of a solid block. */
+export const ROOM_KINDS: readonly PropKindId[] = ['houseSmall', 'houseLarge', 'tower'];
 
 /** Quarter turns clockwise, seen from above. */
 export type PropTurn = 0 | 1 | 2 | 3;
@@ -111,6 +122,17 @@ export interface SceneProp {
   tint?: string;
   /** The DM asked for its squares to be impassable. */
   blocks?: true;
+  /** The cover it gives where the scene counts in the rules, when not its kind's (sceneRules.ts). */
+  cover?: PropCover;
+  /** Whether it blocks sight and light there, when not as its kind does. */
+  sight?: boolean;
+  /** Gives light on a map with dynamic lighting. Only for {@link LIGHT_KINDS}. */
+  light?: true;
+  /**
+   * Its inside is a room: the map's own walls and door stand round it, and it
+   * hides and blocks nothing itself. Only for {@link ROOM_KINDS}.
+   */
+  room?: true;
   /**
    * The squares (as numbers into the map's lists) that were open and that it
    * made impassable, so that taking it away opens these and no others. Kept
@@ -125,6 +147,12 @@ export interface MapScene {
   /** A number into {@link GROUNDS} for each square. */
   ground: number[];
   props: SceneProp[];
+  /**
+   * Whether the scenery counts in the rules: cover, sight and difficult
+   * terrain. Absent on scenes from before it could, which stay a picture until
+   * the DM turns it on.
+   */
+  rules?: true;
 }
 
 export function isPropKind(value: unknown): value is PropKindId {
@@ -182,6 +210,10 @@ function checkProp(value: unknown, board: { cols: number; rows: number }): Check
     tint,
     blocks,
     holds,
+    cover,
+    sight,
+    light,
+    room,
   } = value as Record<string, unknown>;
   if (
     typeof id !== 'string' ||
@@ -214,6 +246,16 @@ function checkProp(value: unknown, board: { cols: number; rows: number }): Check
   if (blocks !== undefined && typeof blocks !== 'boolean')
     return refuse('blocks must be true or false');
   if (blocks) prop.blocks = true;
+  if (cover !== undefined) {
+    if (!COVERS.includes(cover as PropCover)) return refuse(`cover must be one of ${COVERS.join(', ')}`);
+    prop.cover = cover as PropCover;
+  }
+  for (const [field, set] of Object.entries({ sight, light, room })) {
+    if (set !== undefined && typeof set !== 'boolean') return refuse(`${field} must be true or false`);
+  }
+  if (sight !== undefined) prop.sight = sight as boolean;
+  if (light && LIGHT_KINDS.includes(name)) prop.light = true;
+  if (room && ROOM_KINDS.includes(name)) prop.room = true;
   // Only squares it covers can be its own, whatever a file says.
   if (blocks && Array.isArray(holds)) {
     const own = propSquares(prop, board.cols).filter((square) => holds.includes(square));
@@ -229,13 +271,14 @@ export function checkScene(
 ): Checked<MapScene> {
   if (typeof value !== 'object' || value === null)
     return refuse('A scene must have ground and props');
-  const { ground, props } = value as Record<string, unknown>;
+  const { ground, props, rules } = value as Record<string, unknown>;
   const squares = board.cols * board.rows;
   if (!Array.isArray(ground) || ground.length !== squares)
     return refuse(`ground must have one number for each of the map's ${squares} squares`);
   if (!ground.every((g) => whole(g) && g >= 0 && g < GROUNDS.length))
     return refuse(`Each square's ground must be a whole number from 0 to ${GROUNDS.length - 1}`);
   if (!Array.isArray(props)) return refuse('props must be a list');
+  if (rules !== undefined && typeof rules !== 'boolean') return refuse('rules must be true or false');
   if (props.length > SCENE_LIMITS.maxProps)
     return refuse(`A map can hold ${SCENE_LIMITS.maxProps} pieces of scenery at most`);
   const checked: SceneProp[] = [];
@@ -249,7 +292,13 @@ export function checkScene(
   }
   return {
     ok: true,
-    value: { cols: board.cols, rows: board.rows, ground: ground as number[], props: checked },
+    value: {
+      cols: board.cols,
+      rows: board.rows,
+      ground: ground as number[],
+      props: checked,
+      ...(rules ? { rules: true as const } : {}),
+    },
   };
 }
 
@@ -262,13 +311,14 @@ export function readScene(stored: unknown): MapScene | null {
   return checked.ok ? checked.value : null;
 }
 
-/** A board covered in one ground, with nothing on it. */
+/** A board covered in one ground, with nothing on it. A new scene counts in the rules. */
 export function blankScene(cols: number, rows: number, ground: Ground = 'none'): MapScene {
   return {
     cols,
     rows,
     ground: new Array<number>(cols * rows).fill(GROUNDS.indexOf(ground)),
     props: [],
+    rules: true,
   };
 }
 

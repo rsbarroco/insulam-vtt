@@ -30,7 +30,11 @@ export const RUN_KINDS: ReadonlySet<PropKindId> = new Set<PropKindId>(['wall', '
 
 /** The scene to change: the map's own, or an empty one. */
 export function editableScene(stored: MapScene | null, cols: number, rows: number): MapScene {
-  return stored && stored.cols === cols && stored.rows === rows ? stored : blankScene(cols, rows);
+  if (stored && stored.cols === cols && stored.rows === rows) return stored;
+  // A map that had no scene goes on as it was played: its scenery is a picture
+  // until the DM says it counts. A map made blank has a scene that counts.
+  const { rules: _rules, ...empty } = blankScene(cols, rows);
+  return empty;
 }
 
 /** The squares a brush of this size covers about a square, on the board. */
@@ -144,12 +148,16 @@ export function changeProp(
   const index = scene.props.findIndex((prop) => prop.id === id);
   if (index < 0) return scene;
   const before = scene.props[index];
-  const { scale, tint, blocks, ...rest } = { ...before, ...patch };
+  const { scale, tint, blocks, cover, sight, light, room, ...rest } = { ...before, ...patch };
   const after: SceneProp = {
     ...rest,
     ...(scale !== undefined && scale !== 1 ? { scale } : {}),
     ...(tint ? { tint } : {}),
     ...(blocks ? { blocks } : {}),
+    ...(cover !== undefined ? { cover } : {}),
+    ...(sight !== undefined ? { sight } : {}),
+    ...(light ? { light } : {}),
+    ...(room ? { room } : {}),
   };
   if (!propFits(after, scene) || JSON.stringify(after) === JSON.stringify(before)) return scene;
   const props = [...scene.props];
@@ -179,10 +187,9 @@ export function turnProp(scene: MapScene, id: string): MapScene {
 /** The last piece placed that covers a square. */
 export function propOn(scene: MapScene, cell: Cell): SceneProp | null {
   const square = cell.y * scene.cols + cell.x;
-  return (
-    [...scene.props].reverse().find((prop) => propSquares(prop, scene.cols).includes(square)) ??
-    null
-  );
+  const here = scene.props.filter((prop) => propSquares(prop, scene.cols).includes(square));
+  // What stands in a room before the house round it.
+  return here.filter((prop) => !prop.room).pop() ?? here.pop() ?? null;
 }
 
 let count = 0;
@@ -194,7 +201,15 @@ export function newPropId(): string {
 
 /** A new piece as the palette describes it, on a square. */
 export function newProp(
-  choice: { kind: PropKindId; turn: PropTurn; blocks: boolean; tint?: string; scale: number },
+  choice: {
+    kind: PropKindId;
+    turn: PropTurn;
+    blocks: boolean;
+    tint?: string;
+    scale: number;
+    light?: boolean;
+    room?: boolean;
+  },
   cell: Cell,
   board: { cols: number; rows: number }
 ): SceneProp | null {
@@ -207,7 +222,9 @@ export function newProp(
       turn: choice.turn,
       ...(choice.scale !== 1 ? { scale: choice.scale } : {}),
       ...(choice.tint && PROP_KINDS[choice.kind].tint ? { tint: choice.tint } : {}),
-      ...(choice.blocks ? { blocks: true as const } : {}),
+      ...(choice.blocks && !choice.room ? { blocks: true as const } : {}),
+      ...(choice.light ? { light: true as const } : {}),
+      ...(choice.room ? { room: true as const } : {}),
     },
     cell,
     board

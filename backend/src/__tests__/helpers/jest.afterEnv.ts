@@ -18,7 +18,13 @@
  */
 afterAll(async () => {
   const cached = (global as unknown as { prisma?: { $disconnect(): Promise<void> } }).prisma;
-  if (cached) await cached.$disconnect();
+  if (cached) {
+    // What requests left to do after their answers, or it would ask for the
+    // database when this file is over and fail the next one in the worker.
+    const { settleFollowUps } = require('../../utils/followUps') as typeof import('../../utils/followUps');
+    await settleFollowUps();
+    await cached.$disconnect();
+  }
   // The helpers' client, whether or not this file imported it: an unused
   // client has no connections and disconnecting it costs nothing.
   const helpers = require('./db') as typeof import('./db');

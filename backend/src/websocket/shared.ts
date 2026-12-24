@@ -6,6 +6,7 @@
 // and the Token shape. Behaviour is unchanged — this is a verbatim lift.
 // ============================================
 
+import { followUp, followUpIn } from '../utils/followUps';
 import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
@@ -15,7 +16,6 @@ import { getSpiritVisibilityBatch, filterMapData, lightsSentTo, wallsSentTo, typ
 import { forgetTerrain, noteTerrainSent, syncPlayers } from './playerFog';
 import { campaignSockets, stillInCampaign } from './utils';
 import { prisma } from '../config/database';
-import logger from '../utils/logger';
 import { MAP_LIMITS, MAX_FOG_CELLS } from '../validators/maps';
 
 /**
@@ -538,30 +538,22 @@ export async function broadcastMapData(
  * logged and nothing else.
  */
 const SIGHT_RESEND_MS = 150;
-const pendingSightResends = new Map<string, ReturnType<typeof setTimeout>>();
+const pendingSightResends = new Map<string, { cancel: () => void }>();
 
 export function resendSightAfterChange(io: Server, campaignId: string, mapId: string): void {
   // Under fog the change itself went to the DM alone; what it changed of the
   // squares each player knows is sent now, lit map or not.
-  void syncPlayers(io, campaignId, mapId);
+  followUp(syncPlayers(io, campaignId, mapId), 'Players not brought in step after a light or wall change; the change stands', { mapId });
   const key = `${campaignId}:${mapId}`;
-  const pending = pendingSightResends.get(key);
-  if (pending) clearTimeout(pending);
-  const timer = setTimeout(() => {
+  pendingSightResends.get(key)?.cancel();
+  const pending = followUpIn(SIGHT_RESEND_MS, async () => {
     pendingSightResends.delete(key);
-    void (async () => {
-      try {
-        const [map, campaign] = await Promise.all([
-          prisma.map.findUnique({ where: { id: mapId } }),
-          prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
-        ]);
-        if (!map || map.campaignId !== campaignId || !map.lightingEnabled || campaign?.currentMapId !== mapId) return;
-        await broadcastMapData(io, campaignId, map, 'players');
-      } catch (err) {
-        logger.warn('Players not sent their sight after a light or wall change; the change stands', { err, mapId });
-      }
-    })();
-  }, SIGHT_RESEND_MS);
-  timer.unref?.();
-  pendingSightResends.set(key, timer);
+    const [map, campaign] = await Promise.all([
+      prisma.map.findUnique({ where: { id: mapId } }),
+      prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
+    ]);
+    if (!map || map.campaignId !== campaignId || !map.lightingEnabled || campaign?.currentMapId !== mapId) return;
+    await broadcastMapData(io, campaignId, map, 'players');
+  }, 'Players not sent their sight after a light or wall change; the change stands', { mapId });
+  pendingSightResends.set(key, pending);
 }

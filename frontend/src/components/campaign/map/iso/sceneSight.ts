@@ -18,6 +18,7 @@
 
 import type { MapScene } from '@/utils/mapScene';
 import { propSize } from '@/utils/mapScene';
+import { propRule } from '@/utils/sceneRules';
 import type { HeightGrid } from './heightGrid';
 import type { Cell } from './projection';
 import type { SightRaster } from './sightRaster';
@@ -273,9 +274,49 @@ export function guessedHeights(heights: HeightGrid, known: Uint8Array): HeightGr
   return { ...shown, heights: filled };
 }
 
-/** The scene with only the scenery that stands on a known square. The same scene when that is all of it. */
-export function shownScene(scene: MapScene, known: Uint8Array): MapScene {
+/**
+ * The pieces that stop sight and are seen from outside, by id. The squares
+ * behind their near side are unknown, or all of them for a house with walls
+ * round it, and the piece is shown whole all the same. Not one with a square
+ * under the fog: that part is not the viewer's to know of. `clear` holds the
+ * squares out of the fog, counted from the top left; null without fog.
+ */
+export function solidInSight(
+  scene: MapScene,
+  known: Uint8Array,
+  clear: ReadonlySet<number> | null
+): ReadonlySet<string> {
+  const { cols, rows } = scene;
+  const solid = new Set<string>();
+  for (const prop of scene.props) {
+    if (!prop.room && !(scene.rules && propRule(prop).sight)) continue;
+    const { width, height } = propSize(prop);
+    let fogged = false;
+    let seen = false;
+    for (let y = prop.y - 1; y <= prop.y + height; y++) {
+      for (let x = prop.x - 1; x <= prop.x + width; x++) {
+        if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
+        const inside = x >= prop.x && y >= prop.y && x < prop.x + width && y < prop.y + height;
+        if (inside && clear && !clear.has((rows - 1 - y) * cols + x)) fogged = true;
+        if ((inside || prop.room) && known[y * cols + x]) seen = true;
+      }
+    }
+    if (seen && !fogged) solid.add(prop.id);
+  }
+  return solid;
+}
+
+/**
+ * The scene with only the scenery that stands on a known square, and what is
+ * seen whole. The same scene when that is all of it.
+ */
+export function shownScene(
+  scene: MapScene,
+  known: Uint8Array,
+  whole?: ReadonlySet<string>
+): MapScene {
   const props = scene.props.filter((prop) => {
+    if (whole?.has(prop.id)) return true;
     const { width, height } = propSize(prop);
     for (let y = prop.y; y < prop.y + height; y++)
       for (let x = prop.x; x < prop.x + width; x++) if (known[y * scene.cols + x]) return true;

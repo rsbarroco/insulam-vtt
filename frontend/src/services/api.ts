@@ -4,6 +4,8 @@ import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { signInPath } from '@/utils/returnTo';
 import type { SceneProp } from '@/utils/mapScene';
+import type { SceneStamp } from '@/utils/sceneStamp';
+import type { WallSegment } from '@/types/walls';
 import type {
   User,
   AdminListedUser,
@@ -98,6 +100,13 @@ const CREDENTIAL_CHECK = { skipAuthRedirect: true } as const;
 export interface RestoreReply {
   message: string;
   safetyBackup: string;
+}
+
+/** An area of a scene the DM saved, as the campaign keeps it. */
+export interface SavedStamp {
+  id: string;
+  name: string;
+  stamp: SceneStamp;
 }
 
 class ApiClient {
@@ -1180,13 +1189,48 @@ class ApiClient {
     campaignId: string,
     mapId: string,
     ground: number[],
-    props: SceneProp[]
-  ): Promise<{ scene: CampaignMap['scene']; tileHeights: CampaignMap['tileHeights'] }> {
+    props: SceneProp[],
+    /**
+     * Whether the scene counts in the rules, and what changes with it: walls
+     * added and, by id, taken away, and the whole list of heights. Each left
+     * out stays as stored.
+     */
+    more: {
+      rules?: boolean;
+      walls?: { add: WallSegment[]; remove: string[] };
+      heights?: number[];
+    } = {}
+  ): Promise<{
+    scene: CampaignMap['scene'];
+    tileHeights: CampaignMap['tileHeights'];
+    /** The map's walls, when the request changed them. */
+    walls?: WallSegment[];
+  }> {
     const response = await this.client.put(`/api/campaigns/${campaignId}/maps/${mapId}/scene`, {
       ground,
       props,
+      ...more,
     });
     return response.data;
+  }
+
+  /** The campaign's scene stamps, oldest first (DM only). */
+  async getSceneStamps(campaignId: string): Promise<SavedStamp[]> {
+    const response = await this.client.get(`/api/campaigns/${campaignId}/scene-stamps`);
+    return response.data.stamps;
+  }
+
+  /** Save an area of a scene as a stamp of the campaign (DM only). */
+  async saveSceneStamp(campaignId: string, name: string, stamp: SceneStamp): Promise<SavedStamp> {
+    const response = await this.client.post(`/api/campaigns/${campaignId}/scene-stamps`, {
+      name,
+      stamp,
+    });
+    return response.data.stamp;
+  }
+
+  async deleteSceneStamp(campaignId: string, stampId: string): Promise<void> {
+    await this.client.delete(`/api/campaigns/${campaignId}/scene-stamps/${stampId}`);
   }
 
   async setCurrentMap(campaignId: string, mapId: string): Promise<{ message: string }> {

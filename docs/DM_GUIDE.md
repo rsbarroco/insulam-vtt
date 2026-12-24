@@ -155,7 +155,7 @@ Once your map is in the asset library:
 3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. If the squares chosen would stretch the picture out of shape, the window says so and offers the squares that keep it
 4. The map is now available to switch to at any time
 
-**A map without a picture.** Under **Start from** in **Create Map**, choose **Blank ground** (a name, a size and one ground all over: grass, dirt, stone and so on) or **A ready scene** (a forest clearing, a village square or a dungeon hall, each with its own size, to change as you like). Both work in the top-down view too. Build on them as described under [Building a scene](#building-a-scene). You can give such a map a picture later in **Edit Map**; the ground you painted then lies over it. **Export UVTT** needs a picture, so it does not work on a map without one; a campaign export carries the whole scene.
+**A map without a picture.** Under **Start from** in **Create Map**, choose **Blank ground** (a name, a size and one ground all over: grass, dirt, stone and so on) or **A ready scene** (a forest clearing, a village square, a dungeon hall, a tavern inside, a cave or a bridge over a river, each with its own size, walls and doors, to change as you like). Both work in the top-down view too. Build on them as described under [Building a scene](#building-a-scene). You can give such a map a picture later in **Edit Map**; the ground you painted then lies over it. **Export UVTT** needs a picture, so it does not work on a map without one; a campaign export carries the whole scene.
 
 **Where an Upload New picture goes.** The upload window offers two places for the map picture, and for the spirit layer picture, with a line under each saying what it means. **Personal** is selected at first.
 
@@ -591,7 +591,7 @@ A large campaign takes as long to export as your connection needs; nothing gives
 **Size limit.** A campaign archive can hold up to **500 MB** of pictures, sound and campaign data, which is the most an import accepts. If the campaign's files add up to more, **Export Campaign** says how large they are instead of making an archive no server could import. If leaving out audio would bring it under the limit, the message says so; otherwise remove maps or pictures the campaign no longer uses and export again. Each person can export 20 campaigns an hour, one at a time.
 
 **What's included:**
-- All maps (images, grid settings, wall segments, fog, lighting)
+- All maps (images, grid settings, built scenes, wall segments, fog, lighting), and the scene stamps you saved
 - All tokens placed on maps
 - Custom creatures and their stat blocks
 - Token templates
@@ -1049,17 +1049,17 @@ The **Tactical view** button at the top of the map draws the current map on a di
 - **Giving a token its figure.** **Figure** in the token editor, the creature form and the token template form opens a dialog with two ways: **Upload a picture** (a PNG or WebP with a clear background, a front and, if you have one, a back, with the feet and the size set by hand) and **Make a character** (build, species features, face and hair, clothes, armor and what each hand holds, in any colors). A token placed from a creature or a template stands as that creature or template does. [Your character's figure](PLAYER_GUIDE.md#your-characters-figure) in the Player Guide goes through both ways.
 - **A player's figure belongs to their character.** The player sets it on the character, from the roster or the sheet, and every token of the character changes with it; so can you, for any character of the campaign. A new token of the character starts with it. A figure you set on the token itself, in the token editor, changes that token only, and lasts until the character's own figure changes. A D&D 5e character built by the campaign's rules starts with a figure suggested by its sheet.
 
-**Fog, light, walls and doors.** Players may use the tactical view on every map, and it hides from them what the top-down view hides: a square under fog, or one they have never seen on a map with dynamic lighting, is plain darkness without its height, ground, scenery or creatures; a remembered one is dim and shows no creature; a seen one is as bright as its light. You see everything. Where fog hides a square from players, you see it tinted dark (not while you build or change heights).
+**Fog, light, walls and doors.** Players may use the tactical view on every map, and it hides from them what the top-down view hides: a square under fog, or one they have never seen on a map with dynamic lighting, is plain darkness without its height, ground, scenery or creatures; a remembered one is dim and shows no creature; a seen one is as bright as its light. A house or boulder that is itself in sight is shown whole. You see everything. Where fog hides a square from players, you see it tinted dark (not while you build or change heights).
 
 - **Preview Player View** is in the bottom-right corner here too, on a map with fog or lighting. The choice stays when you switch views, and is set aside while you build or change heights.
-- The walls you drew stand as low, see-through screens, and doors as taller ones: closed, open (with the leaf swung out) or locked (with a red lock). You see all of them; players see a door they can see, and plain walls and windows only while dynamic lighting is off. Click a door to open or close it. Locking one, and drawing walls, are done in the top-down view.
-- On a map with dynamic lighting and **Global Illumination** off, your light sources colour the ground round them, and lamp posts and campfires from the scenery glow for a player who can see them. **A lamp or campfire is only a picture: it lights nothing.** Place a light source on its square in the top-down view (the Lamp and Campfire presets) to have it light the scene.
+- The walls you drew stand as low, see-through screens, and doors as taller ones: closed, open (with the leaf swung out) or locked (with a red lock). You see all of them; players see a door they can see, and plain walls and windows only while dynamic lighting is off. Click a door to open or close it. Draw walls, doors and windows, and lock a door, under **Walls** in **Build** (see [Building a scene](#building-a-scene)); they are the same walls as in the top-down view.
+- On a map with dynamic lighting and **Global Illumination** off, your light sources colour the ground round them. **A lamp post, standing torch, campfire or candles from the scenery give real light while Gives light is ticked on the piece**, with the reach the rules give: a lamp 15 feet bright and 30 more dim, a torch or campfire 20 and 20, candles 5 and 5. The light moves with the piece, goes out when you untick it or remove the piece, and comes back with undo. It is not in the list of light sources of the top-down view, but lights that view too.
 - A token's reach, and the hints, say nothing of squares the player does not know: they are counted as open ground, level with the nearest known square. A player who steps into an unseen pit is not made to fall; that is yours to settle.
 - An area effect a player aims catches the creatures that player sees. Add any hidden ones yourself.
 
 **What the server holds back.** What fog hides from a player is not sent to them, so reading what their browser receives does not find it: the creatures standing there, and the heights, ground, scenery, walls, lights and spell areas of squares you have not revealed. It is sent the moment you reveal the square, and taken back when you cover it. On a map with dynamic lighting, creatures a player cannot see are not sent either. What still arrives: the map's **picture**, whole, as it is one image; with dynamic lighting on, every wall and every light that is on, fog or no fog, and, where there is no fog, all heights, ground and scenery; and the turn order and dice log, which name creatures a player cannot see. [What players' browsers receive](#what-players-browsers-receive) has the whole list.
 
-**What it does not do yet.** Drawing walls, lights and fog, and the ruler, are in the top-down view only. The plan is in [TACTICAL_MODE.md](TACTICAL_MODE.md).
+**What it does not do yet.** Placing free light sources, drawing fog, and the ruler are in the top-down view only. The plan is in [TACTICAL_MODE.md](TACTICAL_MODE.md).
 
 ### Shaping the ground
 
@@ -1075,16 +1075,43 @@ Each stroke is saved when you release the button and reaches everyone at once. H
 
 ### Building a scene
 
+**From blank to a playable scene in five steps:**
+
+1. **Map Library** > **Create Map**, and under **Start from** choose **Blank ground** or **A ready scene**. Show the map, switch to the tactical view and press **Build**.
+2. **Ground**: paint a road, a floor or a river with a wide brush.
+3. **Scenery**: put down the houses, tick **Its inside is a room** on the ones the party may enter, and furnish them. Then use the **scatter** button for trees, rocks and grass over the rest.
+4. **Walls**: drag out rooms and click doors into them. For a night scene, tick **Gives light** on the lamps, turn on dynamic lighting for the map and turn **Global Illumination** off.
+5. Press **Esc**, raise a hill with the height buttons if you want one, and put down the tokens.
+
 **Build** in the tactical view's toolbar opens a panel to paint ground and place scenery, on a map with a picture or without one. Only the DM can build. Every change is saved at once and everyone on the map sees it, in both views.
 
 - **Ground**: pick one of nine grounds and drag over squares, with a brush of 1, 2, 3 or 5 squares, or use the paint bucket to change every joined square of one ground. Neighbouring grounds blend into each other, and raised squares get sides of earth, rock or wood to match. **None** shows your map's picture again.
 - **Scenery**: pick a piece from **Nature**, **Buildings**, **Street** or **Indoors** and click a square. A pale copy shows where it will stand; press **R** to turn it. Set its **Size**, and its **Colour** where it has one. **Stone wall** and **Wooden fence** are laid along a drag and join at the corners. A map holds up to 1000 pieces.
+- **Scatter** (the seedling button) strews **Trees**, **Rocks** or **Grass** over the squares you drag across, thinly or thickly, each piece of its own size and turn. Squares in use, water and lava stay as they are.
+- **Its inside is a room**, on a house or a tower, gives it a floor, walls and a door in place of a solid block. Its roof comes off for whoever sees a creature inside, and for you while you build (tick **Roofs** to see them). Moving, turning or removing the house takes its walls and doors along; furniture stays, so to move a furnished house copy it as an area.
+- **Walls**: drag out a **Room** or a **Wall** along the lines of the squares; click to put a **Door**, a **Locked** door or a **Window** in a wall; **Erase** what you click. These are the map's own walls, the same in the top-down view.
+- **Stamps**: drag over an area, then **Copy** it (**Ctrl+C**) and click where it should go, pressing **R** to turn it; **Clear** it (**Delete**); or give it a name and **Save** it as a stamp. An area takes its ground, heights, scenery, walls and doors with it, as far as they lie wholly inside; creatures and free light sources stay. Stamps are kept in the campaign, up to 50, for all its maps, and travel with a campaign export. Players never see them.
 - **The arrow button** chooses a piece already on the map. Drag the piece to another square, or use **Turn** (**R**), **Remove** (**Delete**) and the settings.
 - **Nobody can walk through it** makes the squares under a piece impassable, just like the squares you mark yourself. It is ticked at first for pieces that would block the way. Moving or removing the piece opens only the squares it closed; those you marked by hand stay marked.
-- **Undo** and **Redo** (**Ctrl+Z**, **Ctrl+Shift+Z**) go back up to 50 changes.
+- **Undo** and **Redo** (**Ctrl+Z**, **Ctrl+Shift+Z**) go back up to 50 changes, walls and lights included.
 - The left button builds, so drag with the **right button** to move the map. On a touch screen, one finger builds and **two fingers** move and zoom the map. **Esc** closes the panel.
 
-A piece turns pale while a token stands behind it. **Scenery does not block sight or give cover**: only raised ground and creatures do in the tactical view, and only walls you draw do in the top-down view, where impassable squares do not stop a token either. A token on a bridge or on stairs stands at the height of its square. Players on a map with fog see the scene only where the fog is lifted, like a map's picture; like the picture, it is sent to their browser whole.
+A piece turns pale while a token stands behind it.
+
+**Scenery in the rules.** While **Scenery counts in the rules** is ticked at the bottom of the panel, what you built does what it looks like:
+
+- **Cover.** Barrels, crates, tables, fences, carts, wells, low rocks and most trees give half cover; an oak, a statue or a ruin three-quarters; a house, a tower, a boulder, a wall or a bookshelf total cover to what is wholly behind it. Walls and shut doors you drew give total cover, a window three-quarters. Hints, attacks and saves name the cause: "half cover: barrel".
+- **Height counts.** A piece covers only what it rises in front of. A giant, or an archer on a cliff, shoots over a table that covers the same goblin from the ground.
+- **Sight and light.** On a map with dynamic lighting, houses, towers, boulders, stone walls and bookshelves block both, in either view, for an eye no higher than their top.
+- **Difficult Terrain.** Undergrowth, rubble and furniture cost a foot more for each foot in the reach the view shows, which also goes round walls and shut doors. The reach stays a guide.
+- **For one piece**, **Gives cover** and **Blocks sight** change what its kind does. A piece told to give more cover than its height allows counts as tall enough.
+- **Opportunity Attacks** are not offered through a wall or a shut door.
+
+The switch is on for maps you create blank or from a ready scene, and **off for every map from before**, so that no scene changes its rules under you; tick it when you want them. It is one switch for the whole map, and works over a picture too, for the walls drawn on it. Lights with **Gives light** burn either way.
+
+**Left to you:** who is in an area effect behind total cover (the area still catches them); a creature that hides or squeezes behind a piece; light under a bridge or through leaves; raised ground, which gives cover but does not darken a lit map behind it. A piece the players cannot see (in the fog, or in the dark) still gives its cover, and the message then does not say what gave it, nor does it name a creature you have hidden. A player's own hint knows only what that player knows, so it can promise less cover than the attack then meets.
+
+A token on a bridge or on stairs stands at the height of its square. Players on a map with fog see the scene only where the fog is lifted, like a map's picture; like the picture, it is sent to their browser whole.
 
 ### How far a token can move
 
@@ -1111,9 +1138,10 @@ Pick a token up and carry it over another token, and the tactical view measures 
 
 - **Distance** counts the squares between the two tokens' nearest edges, by the map's diagonal setting. If one stands much higher than the other, the difference in height is used when it is the greater.
 - **Cover** comes from the ground between them. A creature stands two height steps tall for each square of its size, and the view looks from the top of the attacker at four heights on the target: none hidden is no cover, one or two is half cover, three is three-quarters cover, and all four is total cover, which the rules say cannot be targeted. Another creature standing on the line gives at least half cover. The line is green for no cover, amber for some, red for total.
+- **Scenery and walls** count where the map's [scenery counts in the rules](#building-a-scene), and the hint names what gives the cover: "30 ft to Goblin, half cover: barrel (+2 AC)".
 - High ground matters: an archer on a tower sees over a wall that hides the target from the ground, and the creatures below have cover from the tower's own edge.
 
-Walls drawn in the top-down view are not counted, only tile heights and creatures. The view tells you the cover; applying the bonus to Armor Class is still yours.
+On a map where the scenery does not count, only tile heights and creatures give cover, not the walls you drew. An attack made through the attack menu adds the bonus to Armor Class by itself; for one you roll by hand, add it yourself.
 
 ### Making an attack
 

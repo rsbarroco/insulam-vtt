@@ -174,7 +174,14 @@ export function sceneKnown(stored: unknown, known: KnownSquares): MapScene | nul
       const { holds: _holds, ...sent } = prop;
       return sent;
     });
-  return { cols, rows, ground: from.ground.map((ground, square) => (cells[square] ? ground : 0)), props };
+  return {
+    cols,
+    rows,
+    ground: from.ground.map((ground, square) => (cells[square] ? ground : 0)),
+    props,
+    // Whether the scenery counts in the rules, which a player's hints go by.
+    ...(from.rules ? { rules: true as const } : {}),
+  };
 }
 
 /** How near a wall may run to the line between two squares and still count as on it, in squares (the client's). */

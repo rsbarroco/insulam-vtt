@@ -620,6 +620,58 @@ const RISE_K = 0.8;
 
 const TAU = Math.PI * 2;
 
+/** A soft round glow about a flame at a height, `r` squares wide. */
+function glowAt(pen: PropPen, z: number, r: number, x = 0, y = 0): void {
+  const { ctx, s } = pen;
+  const mid = pen.p(x, y, z);
+  const g = ctx.createRadialGradient(mid.x, mid.y, 0, mid.x, mid.y, s * r);
+  g.addColorStop(0, 'rgba(255, 210, 120, 0.6)');
+  g.addColorStop(0.4, 'rgba(255, 186, 90, 0.2)');
+  g.addColorStop(1, 'rgba(255, 170, 80, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(mid.x, mid.y, s * r, 0, TAU);
+  ctx.fill();
+}
+
+/** One tongue of a small flame, its foot at a height. */
+function flameAt(
+  pen: PropPen,
+  z: number,
+  lean: number,
+  wide: number,
+  tall: number,
+  colour: string,
+  x = 0,
+  y = 0
+): void {
+  const { ctx, s } = pen;
+  const foot = pen.p(x, y, z);
+  const up = tall * (pen.look === 'top' ? 0.4 : 1) * s;
+  const w = wide * s;
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  ctx.moveTo(foot.x + lean * s, foot.y - up);
+  ctx.bezierCurveTo(
+    foot.x + w * 0.4,
+    foot.y - up * 0.62,
+    foot.x + w * 1.1,
+    foot.y - up * 0.4,
+    foot.x + w * 0.7,
+    foot.y
+  );
+  ctx.quadraticCurveTo(foot.x, foot.y + w * 0.4, foot.x - w * 0.7, foot.y);
+  ctx.bezierCurveTo(
+    foot.x - w * 1.1,
+    foot.y - up * 0.36,
+    foot.x - w * 0.2,
+    foot.y - up * 0.55,
+    foot.x + lean * s,
+    foot.y - up
+  );
+  ctx.fill();
+}
+
 export const PROP_ART: Record<PropKindId, PropArt> = {
   oak: {
     tall: 3.5,
@@ -1685,6 +1737,51 @@ export const PROP_ART: Record<PropKindId, PropArt> = {
           ctx.fill();
         }
       });
+    },
+  },
+  torch: {
+    tall: 1.95,
+    shadow: { round: 0.14, tall: 0.42 },
+    draw(pen) {
+      // Three splayed feet, a pole, and an iron basket with a fire in it.
+      for (let i = 0; i < 3; i++) {
+        const angle = (i / 3) * TAU + 0.5;
+        pen.barPart(
+          [Math.cos(angle) * 0.24, Math.sin(angle) * 0.24, 0.02],
+          [0, 0, 0.34],
+          0.055,
+          '#6b4a36'
+        );
+      }
+      pen.barPart([0, 0, 0.3], [0, 0, 1.2], 0.075, '#7a5540');
+      pen.drumPart(0, 0, 1.14, 1.34, 0.08, 0.15, IRON);
+      pen.part(pen.box(-0.16, -0.16, 1.32, 0.16, 0.16, 1.95), () => {
+        glowAt(pen, 1.5, 0.5);
+        flameAt(pen, 1.32, 0, 0.17, 0.52, '#ee6a2c');
+        flameAt(pen, 1.32, 0.02, 0.12, 0.38, '#ffb03e');
+        flameAt(pen, 1.32, 0.01, 0.06, 0.22, '#fff0a6');
+      });
+    },
+  },
+  candle: {
+    tall: 0.75,
+    colour: '#f0e4c4',
+    shadow: { round: 0.16, tall: 0.1 },
+    draw(pen, colour) {
+      pen.drumPart(0, 0, 0, 0.05, 0.24, 0.27, '#8b6a48');
+      const candles: [number, number, number, number][] = [
+        [-0.08, 0.05, 0.34, 0.06],
+        [0.1, 0.07, 0.22, 0.055],
+        [0.01, -0.1, 0.26, 0.055],
+      ];
+      for (const [x, y, tall, r] of candles) {
+        pen.drumPart(x, y, 0.05, tall, r, r * 0.92, colour);
+        pen.part(pen.box(x - 0.03, y - 0.03, tall, x + 0.03, y + 0.03, tall + 0.2), () => {
+          glowAt(pen, tall + 0.08, 0.2, x, y);
+          flameAt(pen, tall, 0, 0.045, 0.17, '#ffb03e', x, y);
+          flameAt(pen, tall, 0, 0.022, 0.09, '#fff6c8', x, y);
+        });
+      }
     },
   },
   banner: {

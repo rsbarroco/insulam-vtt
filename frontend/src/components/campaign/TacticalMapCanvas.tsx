@@ -32,6 +32,7 @@ import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import type { WallSegment } from '@/types/walls';
 import {
   useCharacterHp,
   useCombatState,
@@ -78,7 +79,8 @@ import { cellSight, isKnown, SEEN, zonesInSight } from './map/iso/sceneSight';
 import { wallPieces } from './map/iso/drawMapWalls';
 import SceneTools from './map/iso/SceneTools';
 import { readScene } from '@/utils/mapScene';
-import { coverBetween, coverLabel, distanceFeet } from './map/iso/sight';
+import { withRoughGround } from './map/iso/sceneMoves';
+import { coverWith, coverLabel, distanceFeet } from './map/iso/sight';
 import { cellKey, computeReach, FALL_FEET, fallDamageDice, impassableUnder, pathTo } from './map/iso/reach';
 import {
   reachObstacles,
@@ -123,6 +125,7 @@ const MOVE_THROTTLE_MS = 16;
 const CLICK_SLOP_PX = 4;
 /** Room the panel of the scene tools takes: its width on a wide view, its height on a narrow one. */
 const SCENE_PANEL = { width: 336, height: 240 } as const;
+const NO_SQUARES: ReadonlySet<number> = new Set();
 const TURN_RING = '#facc15';
 const PEEK_RING = '#60a5fa';
 
@@ -222,12 +225,14 @@ function sceneKey(event: KeyboardEvent, build: SceneEditor): boolean {
   if ((event.ctrlKey || event.metaKey) && !event.altKey) {
     if (key === 'y' || (key === 'z' && event.shiftKey)) build.redo();
     else if (key === 'z') build.undo();
+    else if (key === 'c' && build.marked) build.copyArea();
     else return false;
     return true;
   }
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   if (key === 'r') build.turn();
   else if ((key === 'delete' || key === 'backspace') && build.chosen) build.deleteChosen();
+  else if ((key === 'delete' || key === 'backspace') && build.marked) build.clearArea();
   else if (key === 'escape') build.setOpen(false);
   else return false;
   return true;
@@ -342,6 +347,9 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
   const storedScene = useMemo(() => readScene(currentMap?.scene), [currentMap?.scene]);
   const storedHeightsRef = useRef(storedHeights);
   storedHeightsRef.current = storedHeights;
+  // The walls live with the sight below, which needs the editor's scene first.
+  const wallsRef = useRef<readonly WallSegment[]>([]);
+  const takeWallsRef = useRef<(walls: WallSegment[]) => void>(() => {});
   const editor = useSceneEditor({
     campaignId: campaign?.id,
     mapId: currentMap?.id,
@@ -350,8 +358,10 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     stored: storedScene,
     heights: brush.heights,
     view,
+    walls: () => wallsRef.current,
     onError: (message) => showToast(message, 'error'),
-    onSaved: (savedMapId, scene, tileHeights) => {
+    onSaved: (savedMapId, scene, tileHeights, walls) => {
+      if (walls) takeWallsRef.current(walls);
       brush.carryBlocked(storedHeightsRef.current, tileHeights);
       setCurrentMap((latest) =>
         latest && latest.id === savedMapId ? { ...latest, scene, tileHeights } : latest
@@ -361,15 +371,30 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
   const building = isDM && editor.open;
   // Pictures of the scene are made over a few frames; each asks for the next.
   const [sceneFrame, setSceneFrame] = useState(0);
+  // A stamp's heights show before the server has them.
+  const editedHeights = useMemo(
+    () =>
+      editor.heights && currentMap
+        ? {
+            ...(brush.heights ?? { cols: currentMap.width, rows: currentMap.height }),
+            heights: editor.heights,
+          }
+        : brush.heights,
+    [editor.heights, brush.heights, currentMap]
+  );
   // Heights, scenery, tokens, walls: all from here on as this viewer may know them.
   const look = useMapSight({
     map: currentMap,
     tokens,
-    heights: brush.heights,
+    heights: editedHeights,
     built: editor.built,
+    wallEdit: editor.wallEdit,
+    roofs: editor.roofs && building,
     preview: preview ?? ownPreview,
     editing: building || brushMode !== null,
   });
+  wallsRef.current = look.storedWalls;
+  takeWallsRef.current = look.setWalls;
   const { sight: known, visibleTokens, heights: boardHeights, walkHeights } = look;
   const built = useMemo(
     () => look.built && { ...look.built, onUnfinished: () => setSceneFrame((n) => n + 1) },
@@ -702,7 +727,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
       ? movementLeft(steadiedSpeed(fullSpeed, actingTurn), actingTurn)
       : fullSpeed;
   // What the spell areas on this map do to its movement: Difficult Terrain, halved Speed, walls.
-  const { terrainInSight } = look;
+  const { terrainInSight, rules } = look;
   const terrain = useMemo(() => {
     if (!reachToken || !currentMap) return null;
     const oneSquare = zoneTerrain(
@@ -716,8 +741,13 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         rows: currentMap.height,
       }
     );
-    return terrainInSight(oneSquare, reachToken.size);
-  }, [reachToken, currentMap, combat.zones, tokens, terrainInSight]);
+    return withRoughGround(
+      terrainInSight(oneSquare, reachToken.size),
+      rules?.rough ?? NO_SQUARES,
+      reachToken.size,
+      currentMap.width
+    );
+  }, [reachToken, currentMap, combat.zones, tokens, terrainInSight, rules]);
   const reach = useMemo(() => {
     if (!reachToken || reachSpeed === null || !currentMap) return null;
     const obstacles = reachObstacles(reachToken, visibleTokens, characterHpCache);
@@ -736,9 +766,10 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         diagonalRule: currentMap.diagonalRule,
         ...obstacles,
         terrain,
+        crossing: rules?.crossing,
       }
     );
-  }, [reachToken, reachSpeed, currentMap, visibleTokens, characterHpCache, walkHeights, terrain]);
+  }, [reachToken, reachSpeed, currentMap, visibleTokens, characterHpCache, walkHeights, terrain, rules]);
 
   const dropCell = useMemo(
     () =>
@@ -838,9 +869,9 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         feetPerSquare: currentMap.feetPerSquare,
         diagonalRule: currentMap.diagonalRule,
       }),
-      cover: coverBetween(attacker, target, { heights: walkHeights, others }),
+      ...coverWith(attacker, target, { heights: walkHeights, others, scenery: rules?.scenery }),
     };
-  }, [sightFrom, sightTarget, currentMap, visibleTokens, characterHpCache, walkHeights]);
+  }, [sightFrom, sightTarget, currentMap, visibleTokens, characterHpCache, walkHeights, rules]);
   const sightLine = useMemo(() => {
     if (!sight || !sightFrom || !sightTarget) return null;
     const from = sceneTokens.find((token) => token.id === sightFrom.id);
@@ -975,7 +1006,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           drop,
           reach: sceneReach,
           sightLine,
-          area: aimedCells,
+          area: editor.marked ?? aimedCells,
           zones: zoneScene,
         },
         { zoom: camera.zoom * ratio, pan: { x: camera.pan.x * ratio, y: camera.pan.y * ratio } },
@@ -1011,6 +1042,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     sceneReach,
     sightLine,
     aimedCells,
+    editor.marked,
     zoneScene,
     known,
     walls,
@@ -1421,7 +1453,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     if (!iso || !view || !currentMap) return;
     if (building) {
       const cell = pickCell(iso.x, iso.y, view, boardHeights);
-      editor.pointerMove(cell);
+      editor.pointerMove(cell, iso);
       setHoverCell((previous) =>
         previous?.x === cell?.x && previous?.y === cell?.y ? previous : cell
       );
@@ -1804,7 +1836,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           <div className="bg-black/75 text-white text-xs px-3 py-1.5 rounded-xl">
             {`${touch ? 'Tap' : 'Click'} a square to put ${tokenDisplayName(held)} down, or a creature to attack it. ${touch ? 'Press and hold' : 'Right-click'} an empty square for a spell with an area${touch ? '' : ', or press Esc to cancel'}`}
             {sight && sightTarget
-              ? ` · ${formatFeet(sight.feet)} ft to ${tokenDisplayName(sightTarget)}, ${coverLabel(sight.cover)}`
+              ? ` · ${formatFeet(sight.feet)} ft to ${tokenDisplayName(sightTarget)}, ${coverLabel(sight.cover, sight.by)}`
               : reachSpeed !== null && drop && ` · ${moveSummary}`}
           </div>
         )}
@@ -1873,7 +1905,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           point={aimedSquare ?? undefined}
           situation={
             attackTarget && sight && sightTarget?.id === attackTarget.id
-              ? `${formatFeet(sight.feet)} ft away, ${coverLabel(sight.cover)}`
+              ? `${formatFeet(sight.feet)} ft away, ${coverLabel(sight.cover, sight.by)}`
               : null
           }
           distanceFeet={

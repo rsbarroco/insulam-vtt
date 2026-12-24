@@ -7,7 +7,7 @@ through the `pg` driver (`src/config/prismaClient.ts`).
 
 ## Models
 
-The schema is in [`schema.prisma`](./schema.prisma) — 23 models grouped by domain:
+The schema is in [`schema.prisma`](./schema.prisma) — 24 models grouped by domain:
 
 **User & auth**
 - `User` — accounts with optional MFA, which an administrator must turn on within 7 days
@@ -24,6 +24,7 @@ The schema is in [`schema.prisma`](./schema.prisma) — 23 models grouped by dom
 **Game content**
 - `Character` — flexible JSON-backed character sheets, optionally bound to a campaign + game system
 - `Map` — base + spirit layer, tokens, walls, lights, fog, annotations; per-map switches for fog of war, Global Illumination and explored memory (`fogEnabled`, `globalIllumination`, `explorationEnabled`, all default on so existing maps keep their behaviour)
+- `SceneStamp` — an area of a built scene the DM saved to put down again on any map of the campaign (`utils/sceneStamp.ts`); only the DM can read it
 - `MapExploration` — one player's explored cells on one map; never read when deciding which tokens to send
 - `CreatureTemplate` — SRD bestiary + custom creatures (campaign-scoped or global). `source` says which; `createdById` is the author, null for SRD creatures and once the author's account is deleted
 - `CreatureFavorite` — DM's per-campaign starred creatures

@@ -44,9 +44,12 @@ import { pictureLimitProblem } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { CELL_MARKS, CliffSchema, heightsSchemaFor, isFlat, marksSchemaFor, readTileHeights, resizeTileHeights, type TileHeights } from '../utils/tileHeights';
 import { blankScene, checkScene, GROUNDS, isEmptyScene, readScene, type Ground, type MapScene } from '../utils/mapScene';
+import { sceneCountsInSight, wallsOfRoom } from '../utils/sceneRules';
+import { wallToMap, type StampWall } from '../utils/sceneStamp';
 import { buildReadyScene, isReadyScene, READY_SCENES } from '../utils/readyScenes';
 import { heightsWithBlocked, releaseOpened, resizeScene, settleBlocking } from '../utils/sceneBlocking';
 import { errorMessage } from '../utils/errors';
+import { followUpIn } from '../utils/followUps';
 import { ensureFight } from '../websocket/fightStore';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { squaresChanged, syncPlayers, terrainForMember } from '../websocket/playerFog';
@@ -238,6 +241,59 @@ function scaledLights(stored: unknown, kx: number, ky: number): LightSource[] {
   return lights.map((l) => ({ ...l, x: Math.round(l.x * kx), y: Math.round(l.y * ky) }));
 }
 
+/**
+ * A built map's walls and lights when its size or grid changes. With no
+ * picture to stretch, they stand on the squares, which stay counted from the
+ * bottom-left one: they keep to theirs, as the scenery and the tokens do. A
+ * wall that leaves the map is cut at its edge, and one wholly outside goes,
+ * as does a light.
+ */
+function onTheirSquares(
+  from: { width: number; height: number; gridSize: number },
+  to: { width: number; height: number; gridSize: number }
+): { walls: (stored: unknown) => WallSegment[]; lights: (stored: unknown) => LightSource[] } {
+  const k = to.gridSize / from.gridSize;
+  const right = to.width * to.gridSize;
+  const bottom = to.height * to.gridSize;
+  const x = (px: number) => px * k;
+  const y = (px: number) => bottom - (from.height * from.gridSize - px) * k;
+  return {
+    walls: (stored) =>
+      ((Array.isArray(stored) ? stored : []) as WallSegment[]).flatMap((w) => {
+        const cut = clipToMap({ x1: x(w.x1), y1: y(w.y1), x2: x(w.x2), y2: y(w.y2) }, right, bottom);
+        return cut ? [{ ...w, ...cut }] : [];
+      }),
+    lights: (stored) =>
+      ((Array.isArray(stored) ? stored : []) as LightSource[])
+        .map((l) => ({ ...l, x: Math.round(x(l.x)), y: Math.round(y(l.y)) }))
+        .filter((l) => l.x >= 0 && l.y >= 0 && l.x <= right && l.y <= bottom),
+  };
+}
+
+type Ends = { x1: number; y1: number; x2: number; y2: number };
+
+/** The part of a wall on a map this large, in whole pixels, or null when it has none. */
+function clipToMap({ x1, y1, x2, y2 }: Ends, right: number, bottom: number): Ends | null {
+  let enter = 0;
+  let leave = 1;
+  for (const [start, delta, high] of [
+    [x1, x2 - x1, right],
+    [y1, y2 - y1, bottom],
+  ]) {
+    if (delta === 0) {
+      if (start < 0 || start > high) return null;
+      continue;
+    }
+    const [a, b] = [-start / delta, (high - start) / delta];
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+  }
+  if (enter > leave || (enter === leave && (x1 !== x2 || y1 !== y2))) return null;
+  const at = (t: number) => [Math.round(x1 + (x2 - x1) * t), Math.round(y1 + (y2 - y1) * t)];
+  const [[ax, ay], [bx, by]] = [at(enter), at(leave)];
+  return { x1: ax, y1: ay, x2: bx, y2: by };
+}
+
 async function resendIfCurrent(campaignId: string, map: Parameters<typeof broadcastMapData>[2]): Promise<void> {
   try {
     const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
@@ -263,18 +319,11 @@ function resendSoonIfCurrent(campaignId: string, mapId: string): void {
   const key = `${campaignId}:${mapId}`;
   if (pendingTokenResends.has(key)) return;
   pendingTokenResends.add(key);
-  const timer = setTimeout(() => {
+  followUpIn(TOKEN_RESEND_MS, async () => {
     pendingTokenResends.delete(key);
-    void (async () => {
-      try {
-        const map = await prisma.map.findUnique({ where: { id: mapId } });
-        if (map && map.campaignId === campaignId) await resendIfCurrent(campaignId, map);
-      } catch (err) {
-        logger.warn('Map not re-sent to the table after a token change; the change stands', { err, mapId });
-      }
-    })();
-  }, TOKEN_RESEND_MS);
-  timer.unref?.();
+    const map = await prisma.map.findUnique({ where: { id: mapId } });
+    if (map && map.campaignId === campaignId) await resendIfCurrent(campaignId, map);
+  }, 'Map not re-sent to the table after a token change; the change stands', { mapId });
 }
 
 // The token shape lives in websocket/shared.ts — see the note there on why this
@@ -311,7 +360,7 @@ interface BuiltMap {
   width: unknown;
   height: unknown;
   /** The scene, once the size is known to be a real one. */
-  build: (width: number, height: number) => { scene: MapScene; tileHeights: TileHeights | null };
+  build: (width: number, height: number) => { scene: MapScene; tileHeights: TileHeights | null; walls?: StampWall[] };
 }
 
 /**
@@ -327,10 +376,10 @@ function builtMapFrom(body: Record<string, unknown>): BuiltMap | { problem: stri
   }
   if (readyScene !== undefined) {
     if (!isReadyScene(readyScene)) return { problem: `readyScene must be one of ${READY_SCENES.join(', ')}` };
-    const { scene, heights } = buildReadyScene(readyScene);
+    const { scene, heights, walls } = buildReadyScene(readyScene);
     const settled = settleBlocking(null, scene, undefined);
     const tileHeights = heightsWithBlocked({ cols: scene.cols, rows: scene.rows, heights }, scene, settled.blocked);
-    return { width: scene.cols, height: scene.rows, build: () => ({ scene: settled.scene, tileHeights }) };
+    return { width: scene.cols, height: scene.rows, build: () => ({ scene: settled.scene, tileHeights, walls }) };
   }
   if (typeof baseGround !== 'string' || baseGround === 'none' || !GROUNDS.includes(baseGround as Ground)) {
     return { problem: `baseGround must be one of ${GROUNDS.filter((ground) => ground !== 'none').join(', ')}` };
@@ -453,6 +502,9 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
         annotations: [], // Initialize empty annotations array
         ...(start && { scene: toJson(start.scene) }),
         ...(start?.tileHeights && { tileHeights: toJson(start.tileHeights) }),
+        ...(start?.walls && {
+          wallSegments: toJson(start.walls.map((wall) => wallToMap(wall, { rows: height, gridSize: mapGridSize }, randomUUID()))),
+        }),
         // New maps start with manual fog off and lights that matter; the DM
         // turns either on when a map needs it. The columns default to on so
         // maps from before the flags existed keep the behaviour they had.
@@ -1202,6 +1254,7 @@ router.put('/:id', campaignDM, async (req: AuthenticatedRequest, res: Response) 
     const ky = (size('height') * size('gridSize')) / (existingMap.height * existingMap.gridSize);
     let resizedHeights: TileHeights | null = null;
     let resizedScene: MapScene | null = null;
+    let roomsBefore: MapScene | null = null;
     const { updatedMap, moved } = await withMapsLocked([id], async (tx) => {
       // Tile heights are one number per square, so they follow the squares:
       // a map that grows gains flat squares, one that shrinks loses the ones
@@ -1216,6 +1269,7 @@ router.put('/:id', campaignDM, async (req: AuthenticatedRequest, res: Response) 
         }
         const scene = readScene(withHeights.scene);
         if (scene) {
+          roomsBefore = scene;
           const hasPicture = Boolean(updateData.imageUrl ?? existingMap.imageUrl);
           const resized = resizeScene(scene, size('width'), size('height'), resizedHeights, hasPicture);
           resizedScene = resized.scene;
@@ -1228,8 +1282,22 @@ router.put('/:id', campaignDM, async (req: AuthenticatedRequest, res: Response) 
       }
       if (kx === 1 && ky === 1) return { updatedMap: await tx.map.update({ where: { id }, data: updateData }), moved: null };
       const current = await tx.map.findUniqueOrThrow({ where: { id }, select: { wallSegments: true, lights: true } });
-      const walls = scaledWalls(current.wallSegments, kx, ky);
-      const lights = scaledLights(current.lights, kx, ky);
+      const picture = Boolean(updateData.imageUrl ?? existingMap.imageUrl);
+      const follow = onTheirSquares(existingMap, { width: size('width'), height: size('height'), gridSize: size('gridSize') });
+      // The walls of a house that is a room keep to the house, over a picture too, and go with one that no longer fits.
+      const list = (Array.isArray(current.wallSegments) ? current.wallSegments : []) as unknown as WallSegment[];
+      const houses = (roomsBefore ?? readScene((await tx.map.findUniqueOrThrow({ where: { id }, select: { scene: true } })).scene)) as MapScene | null;
+      const left = new Set((resizedScene ?? houses)?.props.map((prop) => prop.id));
+      const theirs = new Map<string, boolean>();
+      for (const prop of houses?.props ?? []) {
+        for (const wall of wallsOfRoom(prop, houses!, list, existingMap.gridSize)) theirs.set(wall.id, left.has(prop.id));
+      }
+      const loose = list.filter((wall) => !theirs.has(wall.id));
+      const walls = [
+        ...(picture ? scaledWalls(loose, kx, ky) : follow.walls(loose)),
+        ...follow.walls(list.filter((wall) => theirs.get(wall.id))),
+      ];
+      const lights = picture ? scaledLights(current.lights, kx, ky) : follow.lights(current.lights);
       updateData.wallSegments = toJson(walls);
       updateData.lights = toJson(lights);
       return {
@@ -2701,6 +2769,8 @@ router.put('/:id/heights', campaignDM, async (req: AuthenticatedRequest, res: Re
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
     await tellMapReaders(campaignId, id, 'heights:replaced', { mapId: id, tileHeights: outcome.done });
+    // Who sees over the scenery goes by the ground they stand on.
+    if (sceneCountsInSight(readScene(map.scene))) resendSightAfterChange(getSocketInstance(), campaignId, id);
     if (releasedScene) await tellMapReaders(campaignId, id, 'scene:replaced', { mapId: id, scene: releasedScene });
     return res.status(200).json({ tileHeights: outcome.done });
   } catch (error) {
@@ -2708,6 +2778,16 @@ router.put('/:id/heights', campaignDM, async (req: AuthenticatedRequest, res: Re
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update tile heights' });
   }
 });
+
+/** A map's walls with some added and some taken away, or what is wrong with the request. */
+function editedWalls(stored: unknown, edit: unknown): { walls: WallSegment[] } | { problem: string } {
+  const { add = [], remove = [] } = (typeof edit === 'object' && edit !== null ? edit : { add: null }) as Record<string, unknown>;
+  if (!Array.isArray(add) || !Array.isArray(remove)) return { problem: 'walls must have lists of walls to add and ids to remove' };
+  const gone = new Set(remove);
+  const kept = ((Array.isArray(stored) ? stored : []) as WallSegment[]).filter((wall) => !gone.has(wall.id));
+  const parsed = WallSegmentsArraySchema.safeParse([...kept, ...add]);
+  return parsed.success ? { walls: parsed.data } : { problem: parsed.error.issues[0]?.message ?? 'Invalid walls' };
+}
 
 // ============================================================
 // SCENE ENDPOINTS (ground and scenery built by the DM)
@@ -2739,7 +2819,14 @@ router.get('/:id/scene', campaignMember, async (req: AuthenticatedRequest, res: 
  * (utils/mapScene.ts). Scenery with `blocks` makes the open squares it covers
  * impassable, and opens the ones it closed when it moves or goes; those marks
  * are the tile heights' `blocked`, so the answer carries the heights too. An
- * empty scene is stored as none on a map with a picture.
+ * empty scene is stored as none on a map with a picture, unless it is sent
+ * with `rules: true`.
+ *
+ * `rules` says whether the scenery counts in the rules (utils/sceneRules.ts);
+ * left out, it stays as stored. What belongs with an edit can come with it, so
+ * that one step and its undo are one request: `walls: { add?: WallSegment[],
+ * remove?: string[] }`, by id, and `heights`, the whole list. The answer then
+ * also has the map's `walls`.
  */
 router.put('/:id/scene', campaignDM, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -2747,41 +2834,71 @@ router.put('/:id/scene', campaignDM, async (req: AuthenticatedRequest, res: Resp
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
 
-    type Saved = { scene: MapScene | null; tileHeights: TileHeights | null; heightsChanged: boolean };
+    type Saved = {
+      scene: MapScene | null; tileHeights: TileHeights | null; heightsChanged: boolean;
+      walls: { before: unknown; after: WallSegment[] } | null;
+      /** What a lit map shows may have changed, besides its walls. */
+      sightChanged: boolean;
+    };
     const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<Saved>> => {
       const fresh = await tx.map.findUnique({
         where: { id },
-        select: { ...GEOMETRY, tileHeights: true, scene: true, imageUrl: true },
+        select: { ...GEOMETRY, tileHeights: true, scene: true, imageUrl: true, wallSegments: true },
       });
       if (!fresh) return MAP_GONE;
       // One stored number per square, as fog is, and under the same ceiling.
       if (!fogFits(fresh)) return { status: 400, error: 'Validation Error', message: SCENE_TOO_LARGE_MESSAGE };
       // Checked under the lock, against the size the map has now.
       const size = { cols: fresh.width, rows: fresh.height };
-      const checked = checkScene(req.body, size);
+      const was = readScene(fresh.scene);
+      const checked = checkScene({ ...req.body, rules: req.body?.rules ?? was?.rules }, size);
       if (!checked.ok) return { status: 400, error: 'Validation Error', message: checked.message };
 
-      const stored = readTileHeights(fresh.tileHeights);
-      const settled = settleBlocking(readScene(fresh.scene), checked.value, stored?.blocked);
+      let stored = readTileHeights(fresh.tileHeights);
+      const before = stored;
+      if (req.body.heights !== undefined) {
+        const sent = heightsSchemaFor(fresh).safeParse(req.body.heights);
+        if (!sent.success) {
+          return { status: 400, error: 'Validation Error', message: sent.error.issues[0]?.message ?? 'Invalid heights' };
+        }
+        stored = { ...(stored ?? size), heights: sent.data };
+      }
+      let walls: Saved['walls'] = null;
+      if (req.body.walls !== undefined) {
+        const edited = editedWalls(fresh.wallSegments, req.body.walls);
+        if ('problem' in edited) return { status: 400, error: 'Validation Error', message: edited.problem };
+        if (wallOutsideMap(edited.walls, fresh, fresh.wallSegments)) {
+          return { status: 400, error: 'Validation Error', message: WALL_OUTSIDE_MAP_MESSAGE };
+        }
+        walls = { before: fresh.wallSegments, after: edited.walls };
+      }
+      const settled = settleBlocking(was, checked.value, stored?.blocked);
       const tileHeights = heightsWithBlocked(stored, size, settled.blocked);
-      const before = stored?.blocked ?? [];
-      const heightsChanged = settled.blocked.some((mark, square) => mark !== (before[square] ?? 0));
-      const scene = isEmptyScene(settled.scene) && fresh.imageUrl ? null : settled.scene;
+      const heightsChanged =
+        settled.blocked.some((mark, square) => mark !== (before?.blocked?.[square] ?? 0)) ||
+        (stored?.heights ?? []).some((height, square) => height !== (before?.heights[square] ?? 0));
+      const scene = isEmptyScene(settled.scene) && fresh.imageUrl && req.body.rules !== true ? null : settled.scene;
       await tx.map.update({
         where: { id },
         data: {
           scene: scene ? toJson(scene) : Prisma.DbNull,
           ...(heightsChanged && { tileHeights: tileHeights ? toJson(tileHeights) : Prisma.DbNull }),
+          ...(walls && { wallSegments: toJson(walls.after) }),
         },
       });
-      return { done: { scene, tileHeights: heightsChanged ? tileHeights : stored, heightsChanged } };
+      const sightChanged = sceneCountsInSight(was) || sceneCountsInSight(scene);
+      return { done: { scene, tileHeights: heightsChanged ? tileHeights : before, heightsChanged, walls, sightChanged } };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    const { scene, tileHeights, heightsChanged } = outcome.done;
+    const { scene, tileHeights, heightsChanged, walls, sightChanged } = outcome.done;
     await tellMapReaders(campaignId, id, 'scene:replaced', { mapId: id, scene });
     if (heightsChanged) await tellMapReaders(campaignId, id, 'heights:replaced', { mapId: id, tileHeights });
-    return res.status(200).json({ scene, tileHeights });
+    if (walls) await tellMapReadersAs(campaignId, id, 'walls:replaced', (role) => wallsReplacedSentTo(role, id, walls.before, walls.after));
+    if (sightChanged || (walls && wallListChangeReachesPlayers(walls.before, walls.after))) {
+      resendSightAfterChange(getSocketInstance(), campaignId, id);
+    }
+    return res.status(200).json({ scene, tileHeights, ...(walls && { walls: walls.after }) });
   } catch (error) {
     logger.error('Error replacing scene:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update scene' });

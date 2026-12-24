@@ -224,7 +224,7 @@ function sendCreatures(
   });
   if (touched.length === 0) return;
   const sight = map.lightingEnabled
-    ? playerSightOnLitMap(forRole, viewer, map.wallSegments, map.width, map.height, map.gridSize, map.lights, map.globalIllumination)
+    ? playerSightOnLitMap(forRole, viewer, map.wallSegments, map.width, map.height, map.gridSize, map.lights, map.globalIllumination, map)
     : null;
   for (const token of touched) {
     // In the dark either way: they did not have it, and are told nothing.

@@ -238,7 +238,7 @@ describe('combat.attack', () => {
 
     expect(answer).toMatchObject({ ok: true, hit: true, dealt: 7, distanceFeet: 35 });
     // The nearer ogre stands in the way: half cover.
-    expect(answer.summary).toBe('Fire Bolt vs Far Ogre (AC 13): hit, 7 fire damage');
+    expect(answer.summary).toBe('Fire Bolt vs Far Ogre (AC 13, half cover: another creature): hit, 7 fire damage');
   });
 
   it('refuses a target out of reach, and rolls nothing', async () => {

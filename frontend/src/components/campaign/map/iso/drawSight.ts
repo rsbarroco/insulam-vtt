@@ -114,6 +114,8 @@ function shadedPicture(picture: PropPicture, shade: number): PropPicture {
 const FLAMES: Partial<Record<SceneProp['kind'], { up: number; reach: number }>> = {
   lamp: { up: 2.2, reach: 1.5 },
   campfire: { up: 0.35, reach: 1.7 },
+  torch: { up: 1.45, reach: 1.5 },
+  candle: { up: 0.45, reach: 0.8 },
 };
 
 let halo: HTMLCanvasElement | null = null;
@@ -223,12 +225,17 @@ export function paintSight(
         count++;
       }
     }
-    return { shade: count ? total / count : 1, best };
+    return { shade: count ? total / count : 1, best, count };
   };
   const under = (placed: PlacedProp) => {
     const { u0, u1, v0, v1 } = placed.stand;
     const turned = view.rotation % 2 === 1;
-    return shadeUnder(placed.prop, turned ? v1 - v0 : u1 - u0, turned ? u1 - u0 : v1 - v0);
+    const [width, height] = turned ? [v1 - v0, u1 - u0] : [u1 - u0, v1 - v0];
+    const own = shadeUnder(placed.prop, width, height);
+    if (own.count > 0) return own;
+    // A house with walls round it, seen from outside: as light as the ground before it.
+    const { x, y } = placed.prop;
+    return shadeUnder({ ...placed.prop, x: x - 1, y: y - 1 }, width + 2, height + 2);
   };
 
   return {

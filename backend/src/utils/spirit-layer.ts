@@ -6,6 +6,8 @@ import { tokenCentre } from './tokenCentre';
 import type { WallSegment, LightSource } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { filterTokensByFog, heightsKnown, knownSquares, lightsKnown, sceneKnown, wallsKnown, type KnownSquares } from './fogMask';
+import { wallsBefore, wallsRound } from './sceneRules';
+import { sightOnMap, type BuiltTerrain } from './sceneOnMap';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
 
@@ -46,7 +48,7 @@ export interface MapData {
   /** Players' explored areas are remembered and greyed in on this map. */
   explorationEnabled: boolean;
   lights: unknown;
-  /** The heights of its squares, and the scene built on it (utils/tileHeights.ts, utils/mapScene.ts). */
+  /** The heights of its squares, and the scene built on it, whose scenery blocks sight and gives light (utils/tileHeights.ts, utils/mapScene.ts, utils/sceneRules.ts). */
   tileHeights?: unknown;
   scene?: unknown;
   createdAt: Date;
@@ -371,10 +373,12 @@ export function filterTokensByLighting(
    * A caller that forgets it can only hide too much, never send too much,
    * the opposite of what a forgotten `userId` once did to `filterMapData`.
    */
-  globalIllumination = false
+  globalIllumination = false,
+  /** The map's own row, for the scenery built on it. Forgotten, scenery hides nothing: pass it wherever there is a map. */
+  terrain: BuiltTerrain | null = null
 ): Token[] {
   if (!lightingEnabled) return tokens;
-  const sight = playerSightOnLitMap(tokens, playerUserId, walls, mapWidth, mapHeight, gridSize, lights, globalIllumination);
+  const sight = playerSightOnLitMap(tokens, playerUserId, walls, mapWidth, mapHeight, gridSize, lights, globalIllumination, terrain);
   return tokens.filter((t) => sight.seesToken(t));
 }
 
@@ -456,12 +460,16 @@ function litsFor(
   // Light positions are already in map-space pixels (Y=0 at top), so no flip
   // is needed.
   const wallsKey = enabledLights.length > 0 ? wallsFingerprint(wallSegs) : '';
+  const keys = new Map<readonly WallSegment[], string>([[wallSegs, wallsKey]]);
   const lits: Lit[] = enabledLights.map((light) => {
+    // Scenery lower than the flame does not stop it.
+    const before = wallsRound(wallSegs, light) as WallSegment[];
+    if (!keys.has(before)) keys.set(before, wallsFingerprint(before));
     const dimRadiusPx = (light.dimRadius ?? light.brightRadius ?? 3) * gridSize;
     return {
       cx: light.x,
       cy: light.y,
-      reach: lightReach(light, dimRadiusPx, wallsKey, wallSegs, mapWidthPx, mapHeightPx),
+      reach: lightReach(light, dimRadiusPx, keys.get(before)!, before, mapWidthPx, mapHeightPx),
       brightPx: (light.brightRadius ?? 0) * gridSize,
       dimPx: dimRadiusPx,
     };
@@ -501,13 +509,16 @@ export interface PlayerSight {
 export function playerSightOnLitMap(
   tokens: Token[],
   playerUserId: string | undefined,
-  walls: unknown,
+  drawnWalls: unknown,
   mapWidth: number,
   mapHeight: number,
   gridSize: number,
-  lights: unknown,
-  globalIllumination: boolean
+  drawnLights: unknown,
+  globalIllumination: boolean,
+  /** The map's own row, for the scenery built on it; null for a map known to have none. */
+  terrain: BuiltTerrain | null
 ): PlayerSight {
+  const { walls, lights } = sightOnMap(drawnWalls, drawnLights, terrain, mapHeight, gridSize);
   const wallSegs = (Array.isArray(walls) ? walls : []) as unknown as WallSegment[];
   const lightSources = (Array.isArray(lights) ? lights : []) as unknown as LightSource[];
   const enabledLights = lightSources.filter((l) => l.enabled);
@@ -547,7 +558,7 @@ export function playerSightOnLitMap(
     return {
       cx,
       cy,
-      sight: computeVisibility({ x: cx, y: cy }, wallSegs, mapWidthPx, mapHeightPx, 0),
+      sight: computeVisibility({ x: cx, y: cy }, wallsBefore(wallSegs, t) as WallSegment[], mapWidthPx, mapHeightPx, 0),
       // 0 means none: a token with no sight radius makes nothing out in the
       // dark and relies on light (or global illumination).
       darkvisionPx: (t.sightRadius ?? 0) * gridSize,
@@ -593,10 +604,11 @@ export function playerSightOnLitMap(
 export function creatureSees(
   viewer: Pick<Token, 'position' | 'size' | 'sightRadius'>,
   target: Pick<Token, 'position' | 'size'>,
-  map: { wallSegments: unknown; lights: unknown; width: number; height: number; gridSize: number; globalIllumination: boolean }
+  map: { wallSegments: unknown; lights: unknown; width: number; height: number; gridSize: number; globalIllumination: boolean } & BuiltTerrain
 ): boolean {
-  const wallSegs = (Array.isArray(map.wallSegments) ? map.wallSegments : []) as unknown as WallSegment[];
-  const lightSources = (Array.isArray(map.lights) ? map.lights : []) as unknown as LightSource[];
+  const { walls, lights } = sightOnMap(map.wallSegments, map.lights, map, map.height, map.gridSize);
+  const wallSegs = (Array.isArray(walls) ? walls : []) as unknown as WallSegment[];
+  const lightSources = (Array.isArray(lights) ? lights : []) as unknown as LightSource[];
   const mapWidthPx = map.width * map.gridSize;
   const mapHeightPx = map.height * map.gridSize;
   const { x: cx, y: cy } = tokenCentre(viewer, map.gridSize, map.height);
@@ -605,11 +617,11 @@ export function creatureSees(
   const looking: Viewer = {
     cx,
     cy,
-    sight: computeVisibility({ x: cx, y: cy }, wallSegs, mapWidthPx, mapHeightPx, 0),
+    sight: computeVisibility({ x: cx, y: cy }, wallsBefore(wallSegs, viewer) as WallSegment[], mapWidthPx, mapHeightPx, 0),
     darkvisionPx: (viewer.sightRadius ?? 0) * map.gridSize,
     selfPx: (Math.max(w, h) / 2) * map.gridSize,
   };
-  const lits = litsFor(map.wallSegments, map.lights, wallSegs, lightSources.filter((l) => l.enabled), mapWidthPx, mapHeightPx, map.gridSize);
+  const lits = litsFor(walls, lights, wallSegs, lightSources.filter((l) => l.enabled), mapWidthPx, mapHeightPx, map.gridSize);
   return isSeen(tokenCentre(target, map.gridSize, map.height), [looking], lits, map.globalIllumination, (p, poly) => isPointVisible(p, poly));
 }
 
@@ -924,7 +936,8 @@ export function filterMapData(
       mapData.gridSize,
       true,
       mapData.lights,
-      mapData.globalIllumination
+      mapData.globalIllumination,
+      mapData
     );
   }
 
