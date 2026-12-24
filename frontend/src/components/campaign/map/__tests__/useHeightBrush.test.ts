@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({ setMapHeights: vi.fn() }));
 vi.mock('@/services/api', () => ({ default: { setMapHeights: h.setMapHeights } }));
 
 import { useHeightBrush } from '../iso/useHeightBrush';
-import { createHeightGrid, heightAt, withHeight, type HeightGrid } from '../iso/heightGrid';
+import { createHeightGrid, heightAt, withBlocked, withHeight, type HeightGrid } from '../iso/heightGrid';
 
 const COLS = 3;
 const ROWS = 2;
@@ -271,5 +271,22 @@ describe('impassable squares and the cliff height', () => {
     await act(async () => result.current.undo());
     await act(async () => result.current.undo());
     expect(h.setMapHeights).toHaveBeenLastCalledWith('camp', 'map', [3, 0, 0, 0, 0, 0], bare());
+  });
+
+  it('undoes a stroke without opening the squares scenery closed since', async () => {
+    const view = setup();
+    const { result } = view;
+    act(() => result.current.setMode('raise'));
+    act(() => result.current.paint({ x: 0, y: 0 }));
+    await act(async () => result.current.endStroke());
+    settle(view);
+
+    // A tree went up on another square: its save changed the heights' marks.
+    const before = createHeightGrid(COLS, ROWS);
+    act(() => result.current.carryBlocked(before, withBlocked(before, 2, 1, true)));
+    await act(async () => result.current.undo());
+    const closed = flat();
+    closed[1 * COLS + 2] = 1;
+    expect(h.setMapHeights).toHaveBeenLastCalledWith('camp', 'map', flat(), { ...bare(), blocked: closed });
   });
 });

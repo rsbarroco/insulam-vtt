@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
-import { createHeightGrid, isHeightGrid, withCliff, type HeightGrid } from './heightGrid';
+import { createHeightGrid, isBlocked, isHeightGrid, withBlocked, withCliff, type HeightGrid } from './heightGrid';
 import {
   beginStroke,
   editableGrid,
@@ -187,9 +187,32 @@ export function useHeightBrush({
     void save(previous);
   }, [history, showDraft, save]);
 
+  /**
+   * Scenery closed or opened squares beside this brush. The strokes that can
+   * be undone take that in, so undoing one gives back heights and marks and
+   * leaves the scenery's squares as they are.
+   */
+  const carryBlocked = useCallback(
+    (before: HeightGrid | null, after: HeightGrid | null) => {
+      const cells = Array.from({ length: cols * rows }, (_, i) => ({ x: i % cols, y: Math.floor(i / cols) })).filter(
+        ({ x, y }) => isBlocked(before, x, y) !== isBlocked(after, x, y)
+      );
+      if (cells.length === 0) return;
+      setHistory((past) =>
+        past.map((grid) =>
+          grid.cols !== cols || grid.rows !== rows
+            ? grid
+            : cells.reduce((next, { x, y }) => withBlocked(next, x, y, isBlocked(after, x, y)), grid)
+        )
+      );
+    },
+    [cols, rows]
+  );
+
   return {
     mode,
     setMode,
+    carryBlocked,
     level,
     setLevel,
     /** The heights to draw: the draft while there is one, else the map's own. */

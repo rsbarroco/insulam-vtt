@@ -855,6 +855,8 @@ export interface CampaignMap {
   fogData?: import('./walls').FogState | null;
   /** Tile heights for the tactical view. Null or absent is a flat board. */
   tileHeights?: import('@/components/campaign/map/iso/heightGrid').HeightGrid | null;
+  /** Ground and scenery built by the DM. Null or absent on a map with none. */
+  scene?: import('@/utils/mapScene').MapScene | null;
   lightingEnabled?: boolean;
   /** Manual fog of war on this map. Absent on older payloads means on. */
   fogEnabled?: boolean;
@@ -1232,9 +1234,14 @@ export interface UpdateCharacterRequest {
 // Map
 export interface CreateMapRequest {
   name: string;
-  imageUrl: string;
-  width: number;
-  height: number;
+  /** The map's picture. One of this, `baseGround` and `readyScene` is needed. */
+  imageUrl?: string;
+  /** Start without a picture, covered in this ground. */
+  baseGround?: import('@/utils/mapScene').Ground;
+  /** Start without a picture from a ready scene, which has its own size. */
+  readyScene?: import('@/utils/readyScenes').ReadySceneId;
+  width?: number;
+  height?: number;
   gridSize?: number;
   feetPerSquare?: number;
   diagonalRule?: 'flat' | 'alternating';

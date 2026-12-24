@@ -43,6 +43,9 @@ import { openPicture, NotAPictureError } from '../utils/sharpInput';
 import { pictureLimitProblem } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { CELL_MARKS, CliffSchema, heightsSchemaFor, isFlat, marksSchemaFor, readTileHeights, resizeTileHeights, type TileHeights } from '../utils/tileHeights';
+import { blankScene, checkScene, GROUNDS, isEmptyScene, readScene, type Ground, type MapScene } from '../utils/mapScene';
+import { buildReadyScene, isReadyScene, READY_SCENES } from '../utils/readyScenes';
+import { heightsWithBlocked, releaseOpened, resizeScene, settleBlocking } from '../utils/sceneBlocking';
 import { errorMessage } from '../utils/errors';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
@@ -296,15 +299,52 @@ async function resendInitiativeFor(campaignId: string, tokenId: string): Promise
   }
 }
 
+/** What the scene columns of a new map hold when it is made without a picture. */
+interface BuiltMap {
+  width: unknown;
+  height: unknown;
+  /** The scene, once the size is known to be a real one. */
+  build: (width: number, height: number) => { scene: MapScene; tileHeights: TileHeights | null };
+}
+
+/**
+ * A map made from the scene maker instead of a picture: `readyScene`, one of
+ * the scenes that come with the table, or `baseGround`, an empty board of one
+ * ground. Null when the request asks for neither.
+ */
+function builtMapFrom(body: Record<string, unknown>): BuiltMap | { problem: string } | null {
+  const { imageUrl, baseGround, readyScene } = body;
+  if (baseGround === undefined && readyScene === undefined) return null;
+  if (imageUrl || (baseGround !== undefined && readyScene !== undefined)) {
+    return { problem: 'Choose one of imageUrl, baseGround and readyScene' };
+  }
+  if (readyScene !== undefined) {
+    if (!isReadyScene(readyScene)) return { problem: `readyScene must be one of ${READY_SCENES.join(', ')}` };
+    const { scene, heights } = buildReadyScene(readyScene);
+    const settled = settleBlocking(null, scene, undefined);
+    const tileHeights = heightsWithBlocked({ cols: scene.cols, rows: scene.rows, heights }, scene, settled.blocked);
+    return { width: scene.cols, height: scene.rows, build: () => ({ scene: settled.scene, tileHeights }) };
+  }
+  if (typeof baseGround !== 'string' || baseGround === 'none' || !GROUNDS.includes(baseGround as Ground)) {
+    return { problem: `baseGround must be one of ${GROUNDS.filter((ground) => ground !== 'none').join(', ')}` };
+  }
+  return {
+    width: body.width,
+    height: body.height,
+    build: (width, height) => ({ scene: blankScene(width, height, baseGround as Ground), tileHeights: null }),
+  };
+}
+
 /**
  * POST /api/campaigns/:campaignId/maps
- * Create a new map for the campaign
+ * Create a new map for the campaign, from a picture (imageUrl) or from the
+ * scene maker (baseGround or readyScene, and no picture)
  * Requires: DM role
  */
 router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId } = req.params;
-    const { name, imageUrl, width, height, gridSize, spiritLayerUrl, feetPerSquare, diagonalRule } = req.body;
+    const { name, imageUrl, gridSize, spiritLayerUrl, feetPerSquare, diagonalRule } = req.body;
 
     // Validation
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
@@ -318,7 +358,13 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(400).json({ error: 'Validation Error', message: MAP_NAME_TOO_LONG_MESSAGE });
     }
 
-    if (!imageUrl || typeof imageUrl !== 'string') {
+    const built = builtMapFrom(req.body);
+    if (built && 'problem' in built) {
+      return res.status(400).json({ error: 'Validation Error', message: built.problem });
+    }
+    const { width, height } = built ?? req.body;
+
+    if (!built && (!imageUrl || typeof imageUrl !== 'string')) {
       return res.status(400).json({
         error: 'Validation Error',
         message: 'Map imageUrl (asset ID) is required',
@@ -331,6 +377,11 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(400).json({ error: 'Validation Error', message: sizeProblem });
     }
 
+    // One stored number per square, as fog is, and under the same ceiling.
+    if (built && !fogFits({ width, height })) {
+      return res.status(400).json({ error: 'Validation Error', message: SCENE_TOO_LARGE_MESSAGE });
+    }
+
     // gridSize is optional; anything unusable gets the default of 50
     const mapGridSize = usable(GridSizeSchema, gridSize) ?? 50;
 
@@ -341,11 +392,11 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
     const mapDiagonalRule = diagonalRule === 'flat' || diagonalRule === 'alternating' ? diagonalRule : 'flat';
 
     // Normalize asset URLs to full paths
-    const normalizedImageUrl = normalizeAssetUrl(imageUrl, 'maps');
+    const normalizedImageUrl = built ? '' : normalizeAssetUrl(imageUrl, 'maps');
     const normalizedSpiritLayerUrl = spiritLayerUrl ? normalizeAssetUrl(spiritLayerUrl, 'maps') : null;
 
-    // imageUrl is required, should never be null at this point
-    if (!normalizedImageUrl) {
+    // A map from a picture must name one that can be an address
+    if (!built && !normalizedImageUrl) {
       return res.status(400).json({
         error: 'Validation Error',
         message: 'Invalid map imageUrl',
@@ -360,7 +411,7 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
     // the read rule then saw a legitimate-looking reference and allowed it.
     // Refusing the reference is the half of that fix that stops it being
     // created in the first place.
-    for (const url of [normalizedImageUrl, normalizedSpiritLayerUrl]) {
+    for (const url of [normalizedImageUrl || null, normalizedSpiritLayerUrl]) {
       if (!(await canReferenceAsset(url, req.session.userId!, undefined, campaignId))) {
         return res.status(403).json({
           error: 'Forbidden',
@@ -370,7 +421,7 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
     }
     // And only a map picture: the asset's type is read, since an address
     // under the maps folder can name any asset (isMapPicture).
-    if (!(await isMapPicture(normalizedImageUrl))) {
+    if (!(await isMapPicture(normalizedImageUrl || null))) {
       return res.status(400).json({ error: 'Validation Error', message: MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE });
     }
     if (!(await isMapPicture(normalizedSpiritLayerUrl))) {
@@ -378,12 +429,13 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
     }
 
     // Create the map
+    const start = built?.build(width, height);
     const map = await prisma.map.create({
       data: {
         campaignId,
         name: name.trim(),
-        imageUrl: normalizedImageUrl, // Full path: /api/assets/maps/{uuid}
-        baseLayerUrl: normalizedImageUrl, // Store same value in baseLayerUrl for now
+        imageUrl: normalizedImageUrl ?? '', // Full path: /api/assets/maps/{uuid}, or '' for a built map
+        baseLayerUrl: normalizedImageUrl ?? '', // Store same value in baseLayerUrl for now
         width,
         height,
         gridSize: mapGridSize,
@@ -392,6 +444,8 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
         spiritLayerUrl: normalizedSpiritLayerUrl,
         tokens: [], // Initialize empty tokens array
         annotations: [], // Initialize empty annotations array
+        ...(start && { scene: toJson(start.scene) }),
+        ...(start?.tileHeights && { tileHeights: toJson(start.tileHeights) }),
         // New maps start with manual fog off and lights that matter; the DM
         // turns either on when a map needs it. The columns default to on so
         // maps from before the flags existed keep the behaviour they had.
@@ -1140,16 +1194,29 @@ router.put('/:id', campaignDM, async (req: AuthenticatedRequest, res: Response) 
     const kx = (size('width') * size('gridSize')) / (existingMap.width * existingMap.gridSize);
     const ky = (size('height') * size('gridSize')) / (existingMap.height * existingMap.gridSize);
     let resizedHeights: TileHeights | null = null;
+    let resizedScene: MapScene | null = null;
     const { updatedMap, moved } = await withMapsLocked([id], async (tx) => {
       // Tile heights are one number per square, so they follow the squares:
       // a map that grows gains flat squares, one that shrinks loses the ones
-      // cut off. A grid size change alone leaves them as they are.
+      // cut off. A grid size change alone leaves them as they are. The built
+      // scene follows in the same way, and scenery that no longer fits goes.
       if (size('width') !== existingMap.width || size('height') !== existingMap.height) {
-        const withHeights = await tx.map.findUniqueOrThrow({ where: { id }, select: { tileHeights: true } });
+        const withHeights = await tx.map.findUniqueOrThrow({ where: { id }, select: { tileHeights: true, scene: true } });
         const heights = readTileHeights(withHeights.tileHeights);
         if (heights) {
           resizedHeights = resizeTileHeights(heights, size('width'), size('height'));
           updateData.tileHeights = toJson(resizedHeights);
+        }
+        const scene = readScene(withHeights.scene);
+        if (scene) {
+          const hasPicture = Boolean(updateData.imageUrl ?? existingMap.imageUrl);
+          const resized = resizeScene(scene, size('width'), size('height'), resizedHeights, hasPicture);
+          resizedScene = resized.scene;
+          updateData.scene = toJson(resizedScene);
+          if (resizedHeights) {
+            resizedHeights = resized.heights ?? resizedHeights;
+            updateData.tileHeights = toJson(resizedHeights);
+          }
         }
       }
       if (kx === 1 && ky === 1) return { updatedMap: await tx.map.update({ where: { id }, data: updateData }), moved: null };
@@ -1175,6 +1242,9 @@ router.put('/:id', campaignDM, async (req: AuthenticatedRequest, res: Response) 
 
     if (resizedHeights) {
       await tellMapReaders(campaignId, id, 'heights:replaced', { mapId: id, tileHeights: resizedHeights });
+    }
+    if (resizedScene) {
+      await tellMapReaders(campaignId, id, 'scene:replaced', { mapId: id, scene: resizedScene });
     }
 
     // Any per-map flag change reaches every connected client at once, as one
@@ -2127,6 +2197,7 @@ type LockedEdit<T> = { status: number; error: string; message: string } | { done
 const MAP_GONE = { status: 404, error: 'Not Found', message: 'Map not found' } as const;
 const GEOMETRY = { width: true, height: true, gridSize: true } as const;
 const TILE_HEIGHTS_TOO_LARGE_MESSAGE = 'This map has too many squares to store tile heights';
+const SCENE_TOO_LARGE_MESSAGE = 'This map has too many squares to build a scene on';
 
 function sendRefusal(res: Response, refusal: { status: number; error: string; message: string }) {
   return res.status(refusal.status).json({ error: refusal.error, message: refusal.message });
@@ -2549,8 +2620,9 @@ router.put('/:id/heights', campaignDM, async (req: AuthenticatedRequest, res: Re
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
 
+    let releasedScene: MapScene | null = null;
     const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<TileHeights | null>> => {
-      const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, tileHeights: true } });
+      const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, tileHeights: true, scene: true } });
       if (!fresh) return MAP_GONE;
       // One stored number per square, as fog is, and under the same ceiling.
       if (!fogFits(fresh)) {
@@ -2586,16 +2658,101 @@ router.put('/:id/heights', campaignDM, async (req: AuthenticatedRequest, res: Re
       }
       if (cliff) next.cliff = cliff;
       const empty = isFlat(parsed.data) && CELL_MARKS.every((name) => !next[name]) && !next.cliff;
-      await tx.map.update({ where: { id }, data: { tileHeights: empty ? Prisma.DbNull : toJson(next) } });
+      // A square the DM opens by hand is no longer the scenery's: closed by
+      // hand later, it stays closed when the scenery goes.
+      const scene = readScene(fresh.scene);
+      releasedScene = scene && releaseOpened(scene, next.blocked);
+      await tx.map.update({
+        where: { id },
+        data: { tileHeights: empty ? Prisma.DbNull : toJson(next), ...(releasedScene && { scene: toJson(releasedScene) }) },
+      });
       return { done: empty ? null : next };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
     await tellMapReaders(campaignId, id, 'heights:replaced', { mapId: id, tileHeights: outcome.done });
+    if (releasedScene) await tellMapReaders(campaignId, id, 'scene:replaced', { mapId: id, scene: releasedScene });
     return res.status(200).json({ tileHeights: outcome.done });
   } catch (error) {
     logger.error('Error replacing tile heights:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update tile heights' });
+  }
+});
+
+// ============================================================
+// SCENE ENDPOINTS (ground and scenery built by the DM)
+// ============================================================
+
+/**
+ * GET /api/campaigns/:campaignId/maps/:id/scene
+ * Return the map's built scene, or null when it has none (all campaign members).
+ */
+router.get('/:id/scene', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { campaignId, id } = req.params;
+    const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
+    if (!map) return;
+    return res.status(200).json({ scene: readScene(map.scene) });
+  } catch (error) {
+    logger.error('Error fetching scene:', error);
+    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch scene' });
+  }
+});
+
+/**
+ * PUT /api/campaigns/:campaignId/maps/:id/scene
+ * Replace the map's built scene (DM only).
+ * Body: { ground: number[], props: SceneProp[] }: `ground` has one number for
+ * each square, row by row from the bottom-left one, its place in GROUNDS
+ * (utils/mapScene.ts). Scenery with `blocks` makes the open squares it covers
+ * impassable, and opens the ones it closed when it moves or goes; those marks
+ * are the tile heights' `blocked`, so the answer carries the heights too. An
+ * empty scene is stored as none on a map with a picture.
+ */
+router.put('/:id/scene', campaignDM, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { campaignId, id } = req.params;
+    const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
+    if (!map) return;
+
+    type Saved = { scene: MapScene | null; tileHeights: TileHeights | null; heightsChanged: boolean };
+    const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<Saved>> => {
+      const fresh = await tx.map.findUnique({
+        where: { id },
+        select: { ...GEOMETRY, tileHeights: true, scene: true, imageUrl: true },
+      });
+      if (!fresh) return MAP_GONE;
+      // One stored number per square, as fog is, and under the same ceiling.
+      if (!fogFits(fresh)) return { status: 400, error: 'Validation Error', message: SCENE_TOO_LARGE_MESSAGE };
+      // Checked under the lock, against the size the map has now.
+      const size = { cols: fresh.width, rows: fresh.height };
+      const checked = checkScene(req.body, size);
+      if (!checked.ok) return { status: 400, error: 'Validation Error', message: checked.message };
+
+      const stored = readTileHeights(fresh.tileHeights);
+      const settled = settleBlocking(readScene(fresh.scene), checked.value, stored?.blocked);
+      const tileHeights = heightsWithBlocked(stored, size, settled.blocked);
+      const before = stored?.blocked ?? [];
+      const heightsChanged = settled.blocked.some((mark, square) => mark !== (before[square] ?? 0));
+      const scene = isEmptyScene(settled.scene) && fresh.imageUrl ? null : settled.scene;
+      await tx.map.update({
+        where: { id },
+        data: {
+          scene: scene ? toJson(scene) : Prisma.DbNull,
+          ...(heightsChanged && { tileHeights: tileHeights ? toJson(tileHeights) : Prisma.DbNull }),
+        },
+      });
+      return { done: { scene, tileHeights: heightsChanged ? tileHeights : stored, heightsChanged } };
+    });
+    if (!('done' in outcome)) return sendRefusal(res, outcome);
+
+    const { scene, tileHeights, heightsChanged } = outcome.done;
+    await tellMapReaders(campaignId, id, 'scene:replaced', { mapId: id, scene });
+    if (heightsChanged) await tellMapReaders(campaignId, id, 'heights:replaced', { mapId: id, tileHeights });
+    return res.status(200).json({ scene, tileHeights });
+  } catch (error) {
+    logger.error('Error replacing scene:', error);
+    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update scene' });
   }
 });
 

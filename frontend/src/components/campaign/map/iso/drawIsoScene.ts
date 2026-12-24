@@ -27,6 +27,7 @@ import {
   tokenBodyCentre,
   type IsoToken,
 } from './drawFigures';
+import { paintBuiltScene, type BuiltScene } from './drawTerrain';
 
 export type { IsoToken } from './drawFigures';
 export { footprintHeight, nearestFootprintCell } from './footprint';
@@ -43,6 +44,8 @@ export interface IsoScene {
   /** The map picture, laid over the tile tops. Null draws plain tiles. */
   readonly mapImage: HTMLImageElement | null;
   readonly showGrid: boolean;
+  /** Ground and scenery built by the DM, drawn over the picture. */
+  readonly built?: BuiltScene | null;
   readonly tokens: readonly IsoToken[];
   /** Device pixels to a CSS pixel, which names and bars are sized by. */
   readonly pixelRatio?: number;
@@ -302,6 +305,23 @@ export function drawIsoScene(
     cell.x < origin.x + size.width &&
     cell.y < origin.y + size.height;
 
+  const painter = scene.built
+    ? paintBuiltScene(
+        ctx,
+        scene.built,
+        {
+          view,
+          heights,
+          hasPicture: Boolean(scene.mapImage?.naturalWidth),
+          showGrid: scene.showGrid,
+          figures: ghost ? [...scene.tokens, ghost] : scene.tokens,
+        },
+        camera,
+        canvas,
+        (cell, height) => drawTileTop(ctx, cell, height, scene)
+      )
+    : null;
+
   ctx.lineWidth = 1 / camera.zoom;
   for (const cell of drawOrder(view)) {
     const height = heightAt(heights, cell.x, cell.y);
@@ -310,11 +330,14 @@ export function drawIsoScene(
     const tokens = standingOn.get(`${cell.x},${cell.y}`);
     // A token stands above its tile, so the tile being off the canvas does
     // not mean the token is; draw those tiles anyway.
-    if (!tokens && !onCanvas(diamond, drop, camera, canvas)) continue;
+    if (!tokens && !painter?.holds(`${cell.x},${cell.y}`) && !onCanvas(diamond, drop, camera, canvas)) continue;
 
-    drawTileSides(ctx, diamond, drop);
-    drawTileTop(ctx, cell, height, scene);
-    if (scene.showGrid) {
+    if (painter) painter.tile(cell, height, diamond);
+    else {
+      drawTileSides(ctx, diamond, drop);
+      drawTileTop(ctx, cell, height, scene);
+    }
+    if (scene.showGrid && !painter) {
       traceDiamond(ctx, diamond);
       ctx.strokeStyle = ISO_COLOURS.grid;
       ctx.stroke();
@@ -322,7 +345,8 @@ export function drawIsoScene(
     const key = `${cell.x},${cell.y}`;
     if (isDifficult(scene.heights, cell.x, cell.y))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.difficult, scene);
-    if (isBlocked(scene.heights, cell.x, cell.y)) drawImpassable(ctx, diamond, camera.zoom);
+    if (isBlocked(scene.heights, cell.x, cell.y) && !painter?.closedByScenery(cell))
+      drawImpassable(ctx, diamond, camera.zoom);
     if (scene.zones?.some((zone) => zone.blocks && zone.cells.has(key)))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zoneWall, scene);
     else if (scene.zones?.some((zone) => zone.cells.has(key)))
@@ -350,11 +374,13 @@ export function drawIsoScene(
     } else if (scene.hoverCell && scene.hoverCell.x === cell.x && scene.hoverCell.y === cell.y) {
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.hover, scene);
     }
+    painter?.props(key);
     if (tokens) {
       for (const token of tokens) drawStandingToken(ctx, token, scene, camera.zoom);
     }
   }
 
+  painter?.finish();
   drawTokenLabels(ctx, scene.tokens, scene, {
     zoom: camera.zoom,
     pixelRatio: scene.pixelRatio,

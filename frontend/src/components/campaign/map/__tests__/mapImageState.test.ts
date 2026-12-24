@@ -17,6 +17,11 @@ describe('mapImageState', () => {
     expect(mapImageState({ imageUrl: null }, false, null)).toBe('missing');
   });
 
+  it('is ready without a picture when the map has a built scene', () => {
+    expect(mapImageState({ imageUrl: '', scene: { cols: 1 } }, false, null)).toBe('ready');
+    expect(mapImageState({ imageUrl: '/api/assets/maps/x', scene: { cols: 1 } }, false, null)).toBe('loading');
+  });
+
   it('is loading until the picture arrives, then ready', () => {
     expect(mapImageState({ imageUrl: '/api/assets/maps/x' }, false, null)).toBe('loading');
     expect(mapImageState({ imageUrl: '/api/assets/maps/x' }, true, null)).toBe('ready');

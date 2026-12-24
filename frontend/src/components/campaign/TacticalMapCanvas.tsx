@@ -17,6 +17,7 @@ import {
   Ban,
   Eraser,
   Grid3x3,
+  Hammer,
   Maximize,
   Mountain,
   RotateCcw,
@@ -61,6 +62,10 @@ import { releaseHeldToken } from './map/tokenHold';
 import { isTypingInto } from './map/typingTarget';
 import { heightAt, isHeightGrid, MAX_TILE_HEIGHT } from './map/iso/heightGrid';
 import { useHeightBrush } from './map/iso/useHeightBrush';
+import { useSceneEditor, type SceneEditor } from './map/iso/useSceneEditor';
+import { usePinch } from './map/iso/usePinch';
+import SceneTools from './map/iso/SceneTools';
+import { readScene } from '@/utils/mapScene';
 import { coverBetween, coverLabel, distanceFeet } from './map/iso/sight';
 import { cellKey, computeReach, FALL_FEET, fallDamageDice, impassableUnder, pathTo } from './map/iso/reach';
 import {
@@ -102,6 +107,8 @@ const MAX_ZOOM = 3;
 const MOVE_THROTTLE_MS = 16;
 /** A press that travels less than this is a click, not a pan. */
 const CLICK_SLOP_PX = 4;
+/** Room the panel of the scene tools takes: its width on a wide view, its height on a narrow one. */
+const SCENE_PANEL = { width: 336, height: 240 } as const;
 const TURN_RING = '#facc15';
 const PEEK_RING = '#60a5fa';
 
@@ -186,6 +193,23 @@ export function attackMenuPlacement(
   const room = Math.min(ATTACK_MENU_ROOM, view.height - margin * 2);
   const top = Math.max(margin, Math.min(at.y, view.height - margin - room));
   return { left, top, maxHeight: Math.max(0, view.height - margin - top) };
+}
+
+/** The keys of the scene tools. True when one was used. */
+function sceneKey(event: KeyboardEvent, build: SceneEditor): boolean {
+  const key = event.key.toLowerCase();
+  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+    if (key === 'y' || (key === 'z' && event.shiftKey)) build.redo();
+    else if (key === 'z') build.undo();
+    else return false;
+    return true;
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (key === 'r') build.turn();
+  else if ((key === 'delete' || key === 'backspace') && build.chosen) build.deleteChosen();
+  else if (key === 'escape') build.setOpen(false);
+  else return false;
+  return true;
 }
 
 interface TacticalMapCanvasProps {
@@ -278,6 +302,34 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     [currentMap, rotation]
   );
 
+  // The ground and scenery the DM built, and the DM's tools for them.
+  const storedScene = useMemo(() => readScene(currentMap?.scene), [currentMap?.scene]);
+  const storedHeightsRef = useRef(storedHeights);
+  storedHeightsRef.current = storedHeights;
+  const editor = useSceneEditor({
+    campaignId: campaign?.id,
+    mapId: currentMap?.id,
+    cols: currentMap?.width ?? 0,
+    rows: currentMap?.height ?? 0,
+    stored: storedScene,
+    heights: boardHeights,
+    view,
+    onError: (message) => showToast(message, 'error'),
+    onSaved: (savedMapId, scene, tileHeights) => {
+      brush.carryBlocked(storedHeightsRef.current, tileHeights);
+      setCurrentMap((latest) =>
+        latest && latest.id === savedMapId ? { ...latest, scene, tileHeights } : latest
+      );
+    },
+  });
+  const building = isDM && editor.open;
+  // Pictures of the scene are made over a few frames; each asks for the next.
+  const [sceneFrame, setSceneFrame] = useState(0);
+  const built = useMemo(
+    () => editor.built && { ...editor.built, onUnfinished: () => setSceneFrame((n) => n + 1) },
+    [editor.built]
+  );
+
   // ── Map picture ────────────────────────────────────────────────────────
   const imageUrl = currentMap?.imageUrl;
   useEffect(() => {
@@ -311,10 +363,28 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     () => (boardHeights ? Math.max(0, ...boardHeights.heights) : 0),
     [boardHeights]
   );
+  // The panel of the scene tools covers the left of a wide view and the bottom
+  // of a narrow one. The board is fitted beside it, and moves over for it.
+  const wide = canvasSize.width >= SCENE_PANEL.width * 2;
+  const panelLeft = building && wide ? SCENE_PANEL.width : 0;
+  const panelBottom = building && !wide ? SCENE_PANEL.height : 0;
   const fit = useCallback(() => {
-    if (view && canvasSize.width > 0 && canvasSize.height > 0)
-      setCamera(fitCamera(view, canvasSize, tallest));
-  }, [view, canvasSize, tallest]);
+    if (!view || canvasSize.width === 0 || canvasSize.height === 0) return;
+    const room = {
+      width: canvasSize.width - panelLeft,
+      height: canvasSize.height - panelBottom,
+    };
+    const { zoom, pan } = fitCamera(view, room, tallest);
+    setCamera({ zoom, pan: { x: pan.x + panelLeft, y: pan.y } });
+  }, [view, canvasSize, tallest, panelLeft, panelBottom]);
+  const panelRef = useRef({ left: 0, bottom: 0 });
+  useEffect(() => {
+    const dx = (panelLeft - panelRef.current.left) / 2;
+    const dy = (panelRef.current.bottom - panelBottom) / 2;
+    panelRef.current = { left: panelLeft, bottom: panelBottom };
+    if (dx !== 0 || dy !== 0)
+      setCamera(({ zoom, pan }) => ({ zoom, pan: { x: pan.x + dx, y: pan.y + dy } }));
+  }, [panelLeft, panelBottom]);
 
   // Fit when the board, its turn or the room for it changes; not when a
   // height is edited, which would move the board under the DM's pointer.
@@ -729,6 +799,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         {
           view,
           heights: boardHeights,
+          built,
           mapImage,
           showGrid,
           tokens: onTheirWalks(sceneTokens, walksRef.current, performance.now(), boardHeights),
@@ -752,6 +823,8 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   }, [
     view,
     boardHeights,
+    built,
+    sceneFrame,
     mapImage,
     showGrid,
     sceneTokens,
@@ -966,7 +1039,24 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   // A touch screen has no right click: a long press does what one does.
   const longPress = useLongPress((at) => openStatsEditor(at));
 
+  // Two fingers zoom and move the map, whatever one finger was doing.
+  const pinch = usePinch({
+    setCamera,
+    minZoom: MIN_ZOOM,
+    maxZoom: MAX_ZOOM,
+    onStart: () => {
+      longPress.cancel();
+      pressRef.current = null;
+      editor.pointerUp(true);
+      if (paintingRef.current) {
+        paintingRef.current = false;
+        brush.endStroke();
+      }
+    },
+  });
+
   const onPointerDown = (event: React.PointerEvent) => {
+    if (pinch.down(event)) return;
     // The right button always pans, so the map can be moved with a brush up.
     // A right click that does not travel opens a token's movement numbers.
     if (event.button === 2) {
@@ -981,6 +1071,12 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       return;
     }
     if (event.button !== 0) return;
+    if (building) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const iso = toIso(event);
+      const cell = iso && view ? pickCell(iso.x, iso.y, view, boardHeights) : null;
+      if (iso && editor.pointerDown(cell, iso)) return;
+    }
     if (brushMode && !held) {
       event.currentTarget.setPointerCapture(event.pointerId);
       paintingRef.current = true;
@@ -995,7 +1091,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
       moved: false,
       button: 0,
     };
-    if (event.pointerType === 'touch') {
+    if (event.pointerType === 'touch' && !building) {
       const press = pressRef.current;
       longPress.start(event, () => {
         // Used: the lift that follows is no click.
@@ -1005,6 +1101,7 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   };
 
   const onPointerMove = (event: React.PointerEvent) => {
+    if (pinch.move(event)) return;
     if (paintingRef.current) paintAt(event);
     const press = pressRef.current;
     if (press) {
@@ -1024,6 +1121,14 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
     }
     const iso = toIso(event);
     if (!iso || !view || !currentMap) return;
+    if (building) {
+      const cell = pickCell(iso.x, iso.y, view, boardHeights);
+      editor.pointerMove(cell);
+      setHoverCell((previous) =>
+        previous?.x === cell?.x && previous?.y === cell?.y ? previous : cell
+      );
+      return;
+    }
     // A body stands above its square and covers the ones behind it, so the
     // pointer on a token points at that token's square. While one is carried
     // the square is the ground's, seen through any body in front of it, so
@@ -1054,6 +1159,12 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
 
   const onPointerUp = (event: React.PointerEvent) => {
     longPress.cancel();
+    if (pinch.up(event)) return;
+    if (building) {
+      pressRef.current = null;
+      editor.pointerUp();
+      return;
+    }
     if (paintingRef.current) {
       paintingRef.current = false;
       brush.endStroke();
@@ -1099,9 +1210,16 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
   brushActiveRef.current = brushMode !== null;
   const undoRef = useRef(brush.undo);
   undoRef.current = brush.undo;
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (isTypingInto(event.target)) return;
+      const build = editorRef.current;
+      if (build.open && sceneKey(event, build)) {
+        event.preventDefault();
+        return;
+      }
       if (
         (event.ctrlKey || event.metaKey) &&
         !event.altKey &&
@@ -1147,16 +1265,30 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={(event) => {
+          longPress.cancel();
+          pressRef.current = null;
+          editor.pointerUp(true);
+          if (!pinch.up(event) && paintingRef.current) {
+            paintingRef.current = false;
+            brush.endStroke();
+          }
+        }}
         onPointerLeave={() => {
           setHoverCell(null);
           setHoverBodyId(null);
+          editor.pointerLeave();
         }}
         onContextMenu={(event) => event.preventDefault()}
       />
 
       {/* The toolbar and the DM's height tools, one under the other: either
           wraps on a narrow screen and pushes the next one down. */}
-      <div className="absolute top-4 left-4 right-4 flex flex-col items-start gap-2 pointer-events-none">
+      <div
+        className={`absolute top-4 left-4 right-4 flex flex-col items-start gap-2 pointer-events-none ${
+          building ? (combat.active ? 'bottom-28' : 'bottom-4') : ''
+        }`}
+      >
         <div className="glass-panel p-2 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
           <Button
             variant="ghost"
@@ -1195,6 +1327,24 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
             title={showGrid ? 'Hide the grid' : 'Show the grid'}
             onClick={() => setShowGrid((current) => !current)}
           />
+          {isDM && (
+            <Button
+              variant={building ? 'secondary' : 'ghost'}
+              size="sm"
+              icon={Hammer}
+              aria-label="Build the scene"
+              aria-pressed={building}
+              title="Build the scene: ground and scenery"
+              onClick={() => {
+                cancelHold();
+                setEditing(null);
+                brush.setMode(null);
+                editor.setOpen(!editor.open);
+              }}
+            >
+              <span className="max-sm:hidden">Build</span>
+            </Button>
+          )}
           {viewSwitch && (
             <>
               <div className="w-px h-6 bg-moss-green/20" aria-hidden="true" />
@@ -1205,7 +1355,9 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
 
         {isDM && (
           <div
-            className="glass-panel p-2 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto"
+            className={`glass-panel p-2 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto ${
+              building ? 'max-sm:hidden' : ''
+            }`}
             role="group"
             aria-label="Tile heights"
           >
@@ -1219,7 +1371,10 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
                 aria-label={label}
                 aria-pressed={brush.mode === mode}
                 title={label}
-                onClick={() => brush.setMode(brush.mode === mode ? null : mode)}
+                onClick={() => {
+                  editor.setOpen(false);
+                  brush.setMode(brush.mode === mode ? null : mode);
+                }}
               />
             ))}
             <label className="flex items-center gap-1 text-sm text-ink">
@@ -1279,9 +1434,10 @@ export default function TacticalMapCanvas({ viewSwitch }: TacticalMapCanvasProps
             </label>
           </div>
         )}
+        {building && <SceneTools editor={editor} />}
       </div>
 
-      {hoverCell && (
+      {hoverCell && !building && (
         <div className="absolute bottom-4 left-4 glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs text-sm text-ink">
           {hoverToken && <span className="font-medium">{tokenDisplayName(hoverToken)} · </span>}
           <span>

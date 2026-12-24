@@ -33,6 +33,7 @@ import { cutText } from '../utils/cutText';
 import { readTileHeights } from '../utils/tileHeights';
 import { jsonOrNull, toJson } from '../utils/prisma-json';
 import { remapFigure } from './figures';
+import { readScene } from '../utils/mapScene';
 
 // ── The report ──────────────────────────────────────────────────────────────
 
@@ -217,6 +218,14 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
     else if (heights.cols === map.width && heights.rows === map.height) tileHeights = toJson(heights);
   }
 
+  // The built scene, under the rules the scene route applies.
+  let scene: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
+  if (map.scene !== undefined && map.scene !== null) {
+    const built = readScene(map.scene);
+    if (!built) say('left out its built ground and scenery, which could not be read.');
+    else if (built.cols === map.width && built.rows === map.height) scene = toJson(built);
+  }
+
   let annotations: Prisma.InputJsonValue = [];
   if (map.annotations !== undefined && map.annotations !== null) {
     const parsedAnnotations = ImportAnnotationsSchema.safeParse(map.annotations);
@@ -261,6 +270,7 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
       ...(map.explorationEnabled !== undefined ? { explorationEnabled: map.explorationEnabled } : {}),
       lights: lights as unknown as Prisma.InputJsonValue,
       tileHeights,
+      scene,
     },
   };
 }

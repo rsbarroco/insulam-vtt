@@ -326,12 +326,14 @@ export default function EditMapModal({
     setSpiritAssetId(asset?.id ?? null);
   };
 
-  const canSubmit = !!mapAssetId && name.trim().length > 0 && !isSubmitting;
+  // A map built from ground and scenery has no picture and needs none.
+  const needsPicture = !!map.imageUrl;
+  const canSubmit = (!!mapAssetId || !needsPicture) && name.trim().length > 0 && !isSubmitting;
 
   const handleClose = useCallback(() => onClose(), [onClose]);
 
   const handleSubmit = async () => {
-    if (!canSubmit || !mapAssetId) return;
+    if (!canSubmit) return;
     setIsSubmitting(true);
     setError(null);
 
@@ -381,8 +383,8 @@ export default function EditMapModal({
               )}
 
               <AssetPicker
-                label="Map Image"
-                required
+                label={needsPicture ? 'Map Image' : 'Map Image (optional)'}
+                required={needsPicture}
                 type={AssetType.MAP}
                 allowUpload={false}
                 searchPlaceholder="Search maps..."
