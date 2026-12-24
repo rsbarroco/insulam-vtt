@@ -44,6 +44,7 @@ import { GAME_SYSTEM_SHORT_LABELS } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import FigureField from '@/components/figures/FigureField';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { extractAssetId } from '@/utils/assetUrl';
 
@@ -1000,6 +1001,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
 
   // ── Image field ──
   const [imageUrl, setImageUrl] = useState(editingCreature?.imageUrl ?? '');
+  const [figure, setFigure] = useState(editingCreature?.figure ?? null);
 
   // ── Advanced stat block fields ──
   const [showAdvanced, setShowAdvanced] = useState(isEdit && !!(sb?.traits?.length || sb?.actions?.length));
@@ -1107,6 +1109,7 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
       creatureType: creatureType || null,
       alignment: alignment || null,
       imageUrl: imageUrl || null,
+      figure,
       statBlock,
       size: editingCreature?.size ?? { width: 1, height: 1 },
       disposition,
@@ -1169,6 +1172,11 @@ function CreatureForm({ campaignId, gameSystem, editingCreature, onCreated, onEd
         searchPlaceholder="Search token images..."
         emptyMessage="No token images yet. Upload one to get started."
       />
+
+      <div>
+        <span className="text-[10px] text-stone-gray block mb-0.5">Figure</span>
+        <FigureField value={figure} name={name || 'the creature'} campaignId={campaignId} onSave={setFigure} />
+      </div>
 
       {/* Type & Alignment */}
       <div className="grid grid-cols-2 gap-2">

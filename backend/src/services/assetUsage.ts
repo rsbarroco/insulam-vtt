@@ -91,8 +91,8 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
         WHERE m.tokens::text LIKE ${`%${assetId}%`}
       `,
       db.character.findMany({
-        where: { tokenImageUrl: mentions },
-        select: { name: true, userId: true, campaignId: true, tokenImageUrl: true, campaign: { select: { name: true } } },
+        where: { OR: [{ tokenImageUrl: mentions }, ...figureNaming(assetId)] },
+        select: { name: true, userId: true, campaignId: true, tokenImageUrl: true, figure: true, campaign: { select: { name: true } } },
       }),
       db.characterTemplate.findMany({
         where: { tokenImageUrl: mentions },
@@ -140,7 +140,7 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
   }
 
   for (const c of characters) {
-    if (names(c.tokenImageUrl)) {
+    if (names(c.tokenImageUrl) || figureAddresses(c.figure).some(names)) {
       found({
         kind: 'character', name: c.name, campaignId: c.campaignId, campaignName: c.campaign?.name ?? null,
         ownerId: c.userId,

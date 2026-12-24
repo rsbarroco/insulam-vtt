@@ -337,6 +337,19 @@ A creature at **zero hit points** is the exception. It's drawn faded to show it'
 
 If your token ends up underneath another one anyway — your DM can place tokens wherever they like — clicking the square still picks up **your** token, not the one drawn over it. You can always get your own token back.
 
+### Your character's figure
+
+In the tactical view your character stands on its square as a **figure**. A character built by the campaign's rules starts with one made from its species, class and equipment, and the builder's last step, **Make its figure**, lets you change it or **Skip**. For any other character, or to change it later, choose **Figure**: under the character's hit points in the campaign roster, or at the top of its sheet. There are two ways:
+
+- **Make a character** builds the figure from parts: build, species features, face and hair, clothes, armor and what each hand holds, in any colors. **Suggested** starts from a D&D 5e character's sheet, and **Random** surprises you.
+- **Upload a picture** takes a PNG or WebP of the whole body with a clear background, seen a little from above and looking to the right. Its empty borders are cut off for you.
+  - If the background is not clear, the dialog says so. **Clear the background** removes the color around the figure from the borders inwards; move **How much to clear** until only the figure is left, or choose **Undo clearing**. A gap closed in by the figure, such as between an arm and the body, is not cleared.
+  - Drag the round mark to where the feet stand, or use the two **Feet** sliders, and set the **Size**. The small tiles show the figure facing all four ways. Every slider works with the arrow keys.
+  - **Add a back** adds a second picture, shown when the figure walks away from you. Without one, the front is shown from both sides.
+  - Large pictures are made smaller for you. A file over 60 MB, or a picture over 80 million pixels, has to be made smaller first.
+
+**Save figure** changes your character's tokens at once, for everyone. **Use the round marker** goes back to the disc. The figure belongs to your character, so its next token stands the same way. An exported character file carries a figure you made, but not an uploaded picture.
+
 ### The tactical view
 
 When your DM is using a map without fog of war or dynamic lighting, a **Tactical view** button appears at the top of the map. It shows the same map from an angle, with raised ground drawn as raised tiles, the way tactical role-playing games do. **Top-down view** takes you back. The choice is yours alone; nobody else's view changes.
@@ -349,8 +362,8 @@ When your DM is using a map without fog of war or dynamic lighting, a **Tactical
 - **Your token's menu.** Right-click a token you control, or hold a finger on it: change its hit points, mark **Conditions**, **Turn to face** north, east, south or west, open its sheet, or **Roll...**.
 - **From the keyboard**, press **Tab** until a token's name appears at the bottom of the map, choose a token with the arrow keys, and press **Enter** for its menu. **Esc** closes it.
 - Under the buttons at the top you see the square under your pointer and its height, and, while you carry your token, what a click does.
-- A **character maker** for a standing figure of your character is being built (parts, colours, and a start from your sheet), but no button opens it yet.
 - Your DM can build the map from ground and scenery: trees, houses, walls, furniture. A piece turns pale while a token stands behind it, and your DM may have made its squares impassable. With two fingers on a touch screen you move and zoom the map.
+- What your character stands as is yours to choose: see [Your character's figure](#your-characters-figure).
 - If a token has a speed, pointing at it or picking it up tints the squares it can reach this turn in blue, and the hint counts the feet to the square you are pointing at and warns of a fall. Stepping off a drop of 10 feet or more is a fall: the VTT rolls the damage (1d6 for every 10 feet), takes it from your hit points and leaves you **Prone**. You can still put your token down outside them, on a square tinted amber; your DM decides whether that stands.
 
 - Carry your token over another one, without putting it down, to measure: a line joins the two and the hint gives the distance from where your token stands and the cover the other has, such as "30 ft to Ogre, half cover (+2 AC)". **Esc** puts your token back.

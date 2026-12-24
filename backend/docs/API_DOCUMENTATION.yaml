@@ -5283,6 +5283,9 @@ paths:
           `/api/assets/<maps|tokens|avatars|audio|documents>/<id>` with nothing
           after the id. The asset must be one the caller can read, or one that
           does not exist; otherwise the answer is 403 and nothing is created.
+        - `figure` is optional and nullable: what the character's tokens stand
+          as in the tactical view. Its pictures follow the rule of
+          `tokenImageUrl`.
         - One account may own at most 1,000 characters, copies included. Past
           that the request answers 400 with the message `You already have 1000
           characters, the most one account can. Delete one you no longer need
@@ -5321,6 +5324,11 @@ paths:
                   type: string
                   nullable: true
                   description: A bare asset id, or an asset's exact `/api/assets/<kind>/<id>` address.
+                figure:
+                  allOf:
+                    - $ref: '#/components/schemas/Figure'
+                  nullable: true
+                  description: How the character's tokens stand in the tactical view; none is a round marker.
       responses:
         '201':
           description: Character created. The `character` carries no `campaign` object.
@@ -5371,8 +5379,8 @@ paths:
                           type: string
         '403':
           description: >
-            `tokenImageUrl` names a picture the caller may not use. Nothing
-            is created.
+            `tokenImageUrl` or `figure` names a picture the caller may not use.
+            Nothing is created.
         '404':
           description: >-
             No campaign the caller is a member of has the id given in
@@ -5445,8 +5453,8 @@ paths:
           any of the four values or null. The body's shape is checked before the
           character is looked up: a `name` that is empty or over 200
           characters, a `gameSystem` that is not one of the four values or
-          null, a `tokenImageUrl` that is not text, or a malformed `updatedAt`
-          answers 400 to anyone, even for an id that does not exist.
+          null, a `tokenImageUrl` that is not text, a malformed `figure` or
+          `updatedAt` answers 400 to anyone, even for an id that does not exist.
         - If the character has a `gameSystem`, `data` is validated against
           that system's sheet schema (after moving sheet fields from before
           version 1.3.0 to their current names) and stored as the schema's
@@ -5460,13 +5468,16 @@ paths:
           different from the stored `name`, the `name` column is set to that
           value, trimmed. An explicit `name` in the body always wins.
         - A new `tokenImageUrl` follows the rule on create (403 otherwise); the
-          address already stored may be sent back unchanged.
+          address already stored may be sent back unchanged. The
+          pictures of a new `figure` follow it too.
         - Send `updatedAt` exactly as the character was loaded with, as a UTC
           ISO timestamp ending in `Z`, to have the save refused with 409 if the
           character has changed since, by another save or by a hit point or
           hit dice change made over the socket. Without it the save is made
           whatever changed in between. A 200 response carries the new
           `updatedAt` for the next save.
+        - When the saved `figure` actually changes, the same tokens as below
+          stand as the new one, or as a round marker when it was cleared.
         - When the saved `tokenImageUrl` actually changes, every map token
           bound to this character (found by its `characterId`, in any
           campaign, not only this character's own) has its picture set to the
@@ -5512,6 +5523,11 @@ paths:
                   type: string
                   nullable: true
                   description: A bare asset id, or a full `/api/assets/<kind>/<id>` address; the address already stored may be sent back unchanged.
+                figure:
+                  allOf:
+                    - $ref: '#/components/schemas/Figure'
+                  nullable: true
+                  description: How the character's tokens stand in the tactical view. Null makes them round markers.
                 gameSystem:
                   type: string
                   enum: [DND_5E, PATHFINDER_2E, SHADOWRUN_6E, CALL_OF_CTHULHU_7E]
@@ -5571,7 +5587,7 @@ paths:
           description: >-
             The caller may read the character but is neither its owner nor the
             DM of its campaign, or is a spectator in that campaign, or
-            `tokenImageUrl` names a picture the caller may not use.
+            `tokenImageUrl` or `figure` names a picture the caller may not use.
         '404':
           description: >-
             No character with this id that the caller may read. The caller
@@ -5834,8 +5850,8 @@ paths:
       summary: Duplicate a character
       description: |
         Creates a copy of the character for the same owner, with the same
-        `gameSystem`, sheet (less a Call of Cthulhu sheet's Keeper's Notes)
-        and `tokenImageUrl`. The copy is unassigned
+        `gameSystem`, sheet (less a Call of Cthulhu sheet's Keeper's Notes),
+        `tokenImageUrl` and `figure`. The copy is unassigned
         (`campaignId: null`), its name is the original's followed by a space
         and `(Copy)`, the original cut short first so the whole is at most 200
         characters, written into the sheet's own name field too
@@ -7766,10 +7782,9 @@ paths:
         see it, a player's own change included, up to 100 ms later and at most
         once in that time for each map (as for adding a token). The DM may update any token and any field. A player may
         update only a token that names them in `controlledBy`, and only its
-        `position`, `rotation`, `facing` and `conditions`, and its `figure`
-        when the token is bound to a character of their own (the picture of a
-        creature lent to them stays the DM's); every other field of the body
-        below, `size` and `sightRadius` included, answers 403 for a player
+        `position`, `rotation`, `facing` and `conditions`; every other field
+        of the body below, `size` and `sightRadius` included, answers 403 for
+        a player, who changes what their token looks like on its character
         (`Only DM can update token field: <field>`, or `Only DM can change
         token layer`). A spectator may not
         update a token at all, even one that still names them from before they
@@ -7946,7 +7961,7 @@ paths:
                   allOf:
                     - $ref: '#/components/schemas/Figure'
                   nullable: true
-                  description: The DM, or the player who controls the token when it is bound to a character of theirs. A player may name only pictures they can read themselves.
+                  description: DM only. A token bound to a character takes the character's own figure again when that changes.
                 facing:
                   type: integer
                   enum: [0, 1, 2, 3]
@@ -13176,6 +13191,11 @@ components:
         tokenImageUrl:
           type: string
           nullable: true
+        figure:
+          allOf:
+            - $ref: '#/components/schemas/Figure'
+          nullable: true
+          description: How the character's tokens stand in the tactical view; none is a round marker.
         createdAt:
           type: string
           format: date-time
@@ -13720,6 +13740,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/Figure'
           nullable: true
+          description: How the token stands in the tactical view; null is a round marker. Omitted with a characterId, the character's own figure.
         facing:
           type: integer
           enum: [0, 1, 2, 3]

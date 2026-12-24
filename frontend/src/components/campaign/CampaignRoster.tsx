@@ -5,7 +5,7 @@
  */
 
 import { HP_HUES, TEMP_HP_FILL, hpTier, hueColour } from '@/utils/tokenColours';
-import { useState, useEffect, useEffectEvent, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useEffectEvent, useRef } from 'react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { freeSpotNearMiddle } from '@/utils/placement';
@@ -16,7 +16,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { api } from '@/services/api';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
-import { Users, Crown, Gamepad2, Eye, Edit, X, Minus, Plus, Dices, MapPin, Coffee, BedDouble } from 'lucide-react';
+import { Users, Crown, Gamepad2, Eye, Edit, X, Minus, Plus, Dices, MapPin, Coffee, BedDouble, PersonStanding } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import CharacterSheetViewerModal from '../character/CharacterSheetViewerModal';
@@ -28,6 +28,8 @@ import Toast, { useToast } from '@/components/Toast';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { CampaignRole, GameSystem, Character, RosterMember } from '@/types';
 import { TokenLayer } from '@/types';
+
+const CharacterFigureDialog = lazy(() => import('@/components/figures/CharacterFigureDialog'));
 
 export default function CampaignRoster() {
   const { campaign, currentMap, userRole } = useCampaign();
@@ -44,6 +46,7 @@ export default function CampaignRoster() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [selectedCharacter, setSelectedCharacter] = useState<Character | null>(null);
   const [editorCharacter, setEditorCharacter] = useState<Character | null>(null);
+  const [figureCharacter, setFigureCharacter] = useState<Character | null>(null);
   const [_viewerLoading, setViewerLoading] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; characterId: string; characterUserId: string } | null>(null);
   const [rollPicker, setRollPicker] = useState<{ x: number; y: number; characterId: string } | null>(null);
@@ -183,6 +186,16 @@ export default function CampaignRoster() {
       } catch (error) {
         showToast(apiErrorMessage(error) || 'Failed to load character for editing', 'error');
       }
+    }
+  };
+
+  /** The figure dialog works on the character as stored, sheet and all: the sheet suggests a figure. */
+  const handleOpenFigure = async (characterId: string) => {
+    try {
+      const { character } = await api.getCharacter(characterId);
+      setFigureCharacter(character);
+    } catch (error) {
+      showToast(apiErrorMessage(error) || 'Could not open that character', 'error');
     }
   };
 
@@ -364,7 +377,7 @@ export default function CampaignRoster() {
               </h4>
               <div className="space-y-2">
                 {groupedRoster.DM.map((member) => (
-                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} getSystemBadgeColor={getSystemBadgeColor} getSystemShortName={getSystemShortName} onCharacterClick={handleCharacterClick} onCharacterRightClick={handleCharacterRightClick} isDM={userRole === 'DM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
+                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} getSystemBadgeColor={getSystemBadgeColor} getSystemShortName={getSystemShortName} onCharacterClick={handleCharacterClick} onCharacterRightClick={handleCharacterRightClick} onOpenFigure={handleOpenFigure} isDM={userRole === 'DM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
                 ))}
               </div>
             </div>
@@ -378,7 +391,7 @@ export default function CampaignRoster() {
               </h4>
               <div className="space-y-2">
                 {groupedRoster.PLAYER.map((member) => (
-                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} getSystemBadgeColor={getSystemBadgeColor} getSystemShortName={getSystemShortName} onCharacterClick={handleCharacterClick} onCharacterRightClick={handleCharacterRightClick} isDM={userRole === 'DM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
+                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} getSystemBadgeColor={getSystemBadgeColor} getSystemShortName={getSystemShortName} onCharacterClick={handleCharacterClick} onCharacterRightClick={handleCharacterRightClick} onOpenFigure={handleOpenFigure} isDM={userRole === 'DM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
                 ))}
               </div>
             </div>
@@ -392,7 +405,7 @@ export default function CampaignRoster() {
               </h4>
               <div className="space-y-2">
                 {groupedRoster.SPECTATOR.map((member) => (
-                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} getSystemBadgeColor={getSystemBadgeColor} getSystemShortName={getSystemShortName} onCharacterClick={handleCharacterClick} onCharacterRightClick={handleCharacterRightClick} isDM={userRole === 'DM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
+                  <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} getSystemBadgeColor={getSystemBadgeColor} getSystemShortName={getSystemShortName} onCharacterClick={handleCharacterClick} onCharacterRightClick={handleCharacterRightClick} onOpenFigure={handleOpenFigure} isDM={userRole === 'DM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
                 ))}
               </div>
             </div>
@@ -486,6 +499,12 @@ export default function CampaignRoster() {
               visible: canEditCharacter(user, { userId: contextMenu.characterUserId }, userMembership),
             },
             {
+              icon: PersonStanding,
+              label: 'Figure',
+              onClick: () => void handleOpenFigure(contextMenu.characterId),
+              visible: canEditCharacter(user, { userId: contextMenu.characterUserId }, userMembership),
+            },
+            {
               icon: MapPin,
               label: 'Add to Map',
               onClick: handleAddTokenToMap,
@@ -537,6 +556,16 @@ export default function CampaignRoster() {
         />
       )}
 
+      {figureCharacter && (
+        <Suspense fallback={null}>
+          <CharacterFigureDialog
+            character={figureCharacter}
+            onClose={() => setFigureCharacter(null)}
+            onSaved={(stored) => showToast(`${stored.name}'s figure is saved`, 'success')}
+          />
+        </Suspense>
+      )}
+
       {/* Character Editor Modal */}
       {editorCharacter && (
         <CharacterSheetEditorModal
@@ -568,6 +597,7 @@ interface MemberCardProps {
   getSystemShortName: (gameSystem: GameSystem | null) => string;
   onCharacterClick: (characterId: string) => void;
   onCharacterRightClick: (e: React.MouseEvent, characterId: string, characterUserId: string) => void;
+  onOpenFigure: (characterId: string) => void;
   isDM: boolean;
   currentUserId: string;
   /** The viewer is a player, so may adjust their own characters' hit points; a spectator may not. */
@@ -578,7 +608,7 @@ interface MemberCardProps {
   isOnline: boolean;
 }
 
-function MemberCard({ member, getRoleIcon, getSystemBadgeColor, getSystemShortName, onCharacterClick, onCharacterRightClick, isDM, currentUserId, canAdjustOwn, characterHpCache, onHpDelta, isOnline }: MemberCardProps) {
+function MemberCard({ member, getRoleIcon, getSystemBadgeColor, getSystemShortName, onCharacterClick, onCharacterRightClick, onOpenFigure, isDM, currentUserId, canAdjustOwn, characterHpCache, onHpDelta, isOnline }: MemberCardProps) {
   const RoleIcon = getRoleIcon(member.role);
 
   return (
@@ -753,6 +783,20 @@ function MemberCard({ member, getRoleIcon, getSystemBadgeColor, getSystemShortNa
                 </div>
               );
             })()}
+
+            {/* The menu needs a right click, which a phone does not have */}
+            {(isDM || (canAdjustOwn && character.userId === currentUserId)) && (
+              <button
+                type="button"
+                onClick={() => onOpenFigure(character.id)}
+                aria-label={`Figure of ${character.name}`}
+                title="What this character stands as in the tactical view"
+                className="mt-1 flex w-full items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium text-brand-ink hover:bg-moss-green/15 transition-colors"
+              >
+                <PersonStanding className="w-3.5 h-3.5" aria-hidden="true" />
+                Figure
+              </button>
+            )}
           </div>
           ); })}
         </div>

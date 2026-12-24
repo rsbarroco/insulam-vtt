@@ -13,6 +13,7 @@ import type { GameSystem } from '@/types';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorMessage } from '@/utils/errors';
 import type { CharacterData } from '@/types';
+import type { Figure } from '@/figures/types';
 
 interface ImportCharacterModalProps {
   onClose: () => void;
@@ -20,6 +21,7 @@ interface ImportCharacterModalProps {
     name: string;
     gameSystem: string | null;
     data: CharacterData;
+    figure?: Figure;
     description?: string;
   }) => Promise<void>;
   existingCharacterNames: string[];
@@ -52,6 +54,7 @@ export default function ImportCharacterModal({
     name: string;
     gameSystem: string | null;
     data: CharacterData;
+    figure?: Figure;
   } | null>(null);
   const [nameConflict, setNameConflict] = useState(false);
   const [importName, setImportName] = useState('');
@@ -135,6 +138,7 @@ export default function ImportCharacterModal({
         name: importName,
         gameSystem: previewData.gameSystem,
         data: previewData.data,
+        ...(previewData.figure && { figure: previewData.figure }),
         ...(isTemplate && importDescription.trim()
           ? { description: importDescription.trim() }
           : {}),

@@ -17,6 +17,7 @@ import { useToast } from '@/contexts/ToastContext';
 import api from '@/services/api';
 import { GameSystem, type CharacterTemplate, type CharacterTemplateSummary } from '@/types';
 import { canModifyTemplate } from '@/utils/templatePermissions';
+import { firstFigure } from '@/figures/characterFigure';
 import { apiErrorMessage } from '@/utils/errors';
 import { GAME_SYSTEM_OPTIONS, GAME_SYSTEM_SHORT_LABELS } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
@@ -80,6 +81,7 @@ export default function CharacterTemplatesPage() {
         gameSystem: template.gameSystem ?? undefined,
         data: template.data as never,
         tokenImageUrl: template.tokenImageUrl ?? undefined,
+        figure: firstFigure(template.gameSystem, template.data),
       });
       storeCharacterInList(queryClient, created.character);
       showToast(`Created "${created.character.name}" from this template`, 'success');

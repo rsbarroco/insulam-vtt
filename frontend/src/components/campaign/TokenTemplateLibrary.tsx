@@ -32,6 +32,7 @@ import type { TokenDisplayMode } from '@/types';
 import StatBlockEditor from './npc-stat-blocks/StatBlockEditor';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
+import FigureField from '@/components/figures/FigureField';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
@@ -548,6 +549,8 @@ function changedTemplateFields(
   const changes: Partial<TokenTemplate> = {};
   if (form.name !== original.name) changes.name = form.name;
   if ((form.imageUrl ?? null) !== (original.imageUrl ?? null)) changes.imageUrl = form.imageUrl;
+  // The form hands back the very figure it was given until another is saved.
+  if ((form.figure ?? null) !== (original.figure ?? null)) changes.figure = form.figure;
   if (form.type !== original.type) changes.type = form.type;
   if ((form.disposition ?? null) !== (original.disposition ?? null)) changes.disposition = form.disposition;
   if (form.displayMode !== original.displayMode) changes.displayMode = form.displayMode;
@@ -606,6 +609,7 @@ function TemplateForm({ campaignId, editingTemplate, onCreated, onEdited, onCanc
   const [height, setHeight] = useState(editingTemplate?.size?.height ?? 1);
   const [notes, setNotes] = useState(editingTemplate?.notes ?? '');
   const [imageUrl, setImageUrl] = useState(editingTemplate?.imageUrl ?? '');
+  const [figure, setFigure] = useState(editingTemplate?.figure ?? null);
   const [showHpBar, setShowHpBar] = useState(editingTemplate?.showHpBar ?? false);
   // The template's hit points, as typed. Separate from Show HP Bar, which only
   // decides whether players see the bar: a goblin with its bar hidden still
@@ -663,6 +667,7 @@ function TemplateForm({ campaignId, editingTemplate, onCreated, onEdited, onCanc
     const payload: Partial<TokenTemplate> = {
       name: name.trim(),
       imageUrl: imageUrl || null,
+      figure,
       type: type as TokenTemplate['type'],
       disposition: disposition ? (disposition as TokenTemplate['disposition']) : null,
       displayMode: displayMode as TokenTemplate['displayMode'],
@@ -736,6 +741,11 @@ function TemplateForm({ campaignId, editingTemplate, onCreated, onEdited, onCanc
           </button>
           {imageUrl && <button type="button" onClick={() => setImageUrl('')} className="text-[10px] text-danger-ink hover:text-danger-ink">Remove</button>}
         </div>
+      </div>
+
+      <div>
+        <span className="text-[10px] text-stone-gray block mb-0.5">Figure</span>
+        <FigureField value={figure} name={name || 'the token'} campaignId={campaignId} onSave={setFigure} />
       </div>
 
       {/* Type & Display Mode */}

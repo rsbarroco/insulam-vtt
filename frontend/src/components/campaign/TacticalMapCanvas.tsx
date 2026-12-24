@@ -93,6 +93,7 @@ import {
   type IsoView,
   type QuarterTurn,
 } from './map/iso/projection';
+import { beginRasterFrame, endRasterFrame } from './map/iso/figureRaster';
 import {
   drawIsoScene,
   ISO_COLOURS,
@@ -880,6 +881,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
         canvas.width = width;
         canvas.height = height;
       }
+      beginRasterFrame();
       drawIsoScene(
         ctx,
         {
@@ -903,7 +905,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
         { width, height }
       );
       // One frame more after a walk ends draws the token standing.
-      if (walksRef.current.size > 0) frame = requestAnimationFrame(draw);
+      if (endRasterFrame() || walksRef.current.size > 0) frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);

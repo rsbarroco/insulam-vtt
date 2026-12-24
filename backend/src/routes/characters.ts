@@ -4,9 +4,12 @@ import { authenticated } from '../middleware/compose';
 import { prisma } from '../config/database';
 import { ownerStillIn, mayReadCharacter } from '../utils/characterCampaign';
 import { holdCharacter, addToMemberCharacters, removeFromMemberCharacters, removeFromEveryMemberCharacters } from '../utils/memberCharacters';
+import { isDeepStrictEqual } from 'util';
 import type { Prisma } from '@prisma/client';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset } from '../services/permissions';
+import { storableFigure, readFigure, FIGURE_PICTURE_REFUSAL } from '../services/figures';
+import type { Figure } from '../figures/types';
 import { GameSystem } from '../game-systems';
 import {
   validateCharacterData,
@@ -23,7 +26,7 @@ import {
 import { resendInitiative } from '../websocket/handlers/initiative';
 import logger from '../utils/logger';
 import { cutText } from '../utils/cutText';
-import { readTokens, toJson, readJsonObject } from '../utils/prisma-json';
+import { jsonOrNull, readTokens, toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import { withMapsLocked } from '../utils/mapTokens';
@@ -135,7 +138,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         message: parsed.error.issues[0]?.message ?? 'Invalid character data',
       });
     }
-    const { name, data, tokenImageUrl, gameSystem, campaignId } = parsed.data;
+    const { name, data, tokenImageUrl, figure: requestedFigure, gameSystem, campaignId } = parsed.data;
 
     // Determine final gameSystem value
     let finalGameSystem = gameSystem;
@@ -249,6 +252,12 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
 
+    // The pictures of its figure, by the same rule.
+    const figure = requestedFigure ? await storableFigure(requestedFigure, userId) : null;
+    if (requestedFigure && !figure) {
+      return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+    }
+
     // Keeper's Notes are written only by the Keeper: the DM of the campaign
     // the character is created in. Anyone else's are not stored.
     const keeper = await isKeeperOf(userId, campaignId || null);
@@ -265,6 +274,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
           name,
           data: toJson(sheetData),
           tokenImageUrl: normalizedTokenImageUrl,
+          figure: jsonOrNull(figure),
           campaignId: campaignId || null,
           gameSystem: finalGameSystem || null,
         },
@@ -555,7 +565,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         message: parsed.error.issues[0]?.message ?? 'Invalid character data',
       });
     }
-    const { name, data, tokenImageUrl, gameSystem, updatedAt: loadedAt } = parsed.data;
+    const { name, data, tokenImageUrl, figure: requestedFigure, gameSystem, updatedAt: loadedAt } = parsed.data;
 
     // Find character first to check authorization
     const character = await prisma.character.findUnique({
@@ -655,6 +665,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       name?: string;
       data?: Prisma.InputJsonValue;
       tokenImageUrl?: string | null;
+      figure?: ReturnType<typeof jsonOrNull>;
     } = {};
     if (name !== undefined) updateData.name = name;
     // A save by anyone but the Keeper keeps the Keeper's Notes as stored,
@@ -688,6 +699,17 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
       }
       updateData.tokenImageUrl = normalizedTokenImageUrl;
+    }
+    // The figure it stands as in the tactical view: checked, stored and
+    // copied to its tokens as its picture is.
+    const storedFigure = readFigure(character.figure);
+    let nextFigure: Figure | null | undefined;
+    if (requestedFigure !== undefined) {
+      nextFigure = requestedFigure ? await storableFigure(requestedFigure, userId, storedFigure) : null;
+      if (requestedFigure && !nextFigure) {
+        return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+      }
+      updateData.figure = jsonOrNull(nextFigure);
     }
 
     const withCampaign = { campaign: { select: { id: true, name: true } } } as const;
@@ -739,15 +761,19 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // DM-only field on PUT /maps/:id/tokens/:tokenId, so a player editing their
     // own character would be refused.
     //
-    // Only the image is synced. A token's NAME is deliberately left alone: the
+    // Its figure is a copy like the image, and goes the same way.
+    //
+    // Only those two are synced. A token's NAME is deliberately left alone: the
     // DM may have renamed it ("Aldra (charmed)", or A/B for duplicates) and
     // silently overwriting that on the player's next save would be its own bug.
     let tokensChanged = false;
     const campaignsWithChangedTokens = new Set<string>();
-    if (
-      updateData.tokenImageUrl !== undefined &&
-      updateData.tokenImageUrl !== character.tokenImageUrl
-    ) {
+    const repaint: { imageUrl?: string; figure?: Figure | null } = {
+      ...(updateData.tokenImageUrl !== undefined &&
+        updateData.tokenImageUrl !== character.tokenImageUrl && { imageUrl: updateData.tokenImageUrl ?? '' }),
+      ...(nextFigure !== undefined && !isDeepStrictEqual(nextFigure, storedFigure) && { figure: nextFigure }),
+    };
+    if (Object.keys(repaint).length > 0) {
       try {
         // Maps are found by the binding itself — a token carrying this
         // `characterId` — rather than by the character's own `campaignId`.
@@ -799,7 +825,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
             const nextTokens = readTokens(fresh.tokens).map((token) => {
               if (token?.characterId !== updatedCharacter.id) return token;
               changed = true;
-              return { ...token, imageUrl: updateData.tokenImageUrl ?? '' };
+              return { ...token, ...repaint };
             });
             if (changed) await tx.map.update({ where: { id: map.id }, data: { tokens: toJson(nextTokens) } });
             return changed;
@@ -1206,6 +1232,7 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
           name,
           data: toJson(copiedSheet),
           tokenImageUrl: originalCharacter.tokenImageUrl,
+          figure: jsonOrNull(originalCharacter.figure),
           gameSystem: originalCharacter.gameSystem,
           campaignId: null, // Copies are unassigned by default
         },

@@ -802,6 +802,8 @@ export interface Character {
   name: string;
   data: CharacterData;
   tokenImageUrl: string | null;
+  /** What it stands as in the tactical view; its tokens follow. Null is the round marker. */
+  figure?: Figure | null;
   createdAt: string;
   updatedAt: string;
   /**
@@ -1216,6 +1218,7 @@ export interface CreateCharacterRequest {
   name: string;
   data?: CharacterData;
   tokenImageUrl?: string;
+  figure?: Figure | null;
   gameSystem?: GameSystem | null;
   campaignId?: string;
 }
@@ -1224,6 +1227,7 @@ export interface UpdateCharacterRequest {
   name?: string;
   data?: CharacterData;
   tokenImageUrl?: string;
+  figure?: Figure | null;
   /**
    * The character's `updatedAt` as the sheet was loaded. The server refuses the
    * save with 409 if the character has changed since.

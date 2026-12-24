@@ -449,6 +449,7 @@ erDiagram
         GameSystem gameSystem
         json data
         string tokenImageUrl
+        json figure
     }
 
     CharacterTemplate {

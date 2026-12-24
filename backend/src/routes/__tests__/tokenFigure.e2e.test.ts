@@ -99,28 +99,21 @@ afterAll(async () => {
 });
 
 describe('who may set a figure', () => {
-  it("lets a player set and clear their own character's, and the DM any", async () => {
-    const res = await put(player, HERO, { figure: made });
-    expect(res.status).toBe(200);
-    expect(res.body.token.figure).toEqual(made);
+  it('lets the DM set and clear any', async () => {
+    expect((await put(dm, HERO, { figure: made })).status).toBe(200);
     expect((await stored(HERO)).figure).toEqual(made);
-    expect((await put(player, HERO, { figure: null })).status).toBe(200);
+    expect((await put(dm, HERO, { figure: null })).status).toBe(200);
     expect((await stored(HERO)).figure).toBeNull();
     expect((await put(dm, WOLF, { figure: made })).status).toBe(200);
   });
 
-  it('refuses a player for a creature lent to them, whose picture is the DM\'s as well', async () => {
+  it('refuses a player on the token: their own character holds it, and a lent creature is the DM\'s', async () => {
+    expect((await put(player, HERO, { figure: made })).status).toBe(403);
+    expect((await put(other, HERO, { figure: made })).status).toBe(403);
+    expect((await stored(HERO)).figure).toBeNull();
     expect((await put(player, WOLF, { figure: null })).status).toBe(403);
     expect((await put(player, WOLF, { imageUrl: '' })).status).toBe(403);
     expect((await stored(WOLF)).figure).toEqual(made);
-  });
-
-  it("refuses another player, and an owner made a spectator", async () => {
-    expect((await put(other, HERO, { figure: made })).status).toBe(403);
-    const where = { userId_campaignId: { userId: playerId, campaignId } };
-    await prisma.campaignMembership.update({ where, data: { role: 'SPECTATOR' } });
-    expect((await put(player, HERO, { figure: made })).status).toBe(403);
-    await prisma.campaignMembership.update({ where, data: { role: 'PLAYER' } });
   });
 
   it('lets a player turn a token they control, as they may rotate it', async () => {
@@ -131,7 +124,7 @@ describe('who may set a figure', () => {
   });
 
   it('refuses a figure that is not one, and changes nothing', async () => {
-    const res = await put(player, HERO, { figure: { kind: 'made', recipe: { v: 1, parts: {}, colours: { skin: 'red' } } } });
+    const res = await put(dm, HERO, { figure: { kind: 'made', recipe: { v: 1, parts: {}, colours: { skin: 'red' } } } });
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/figure/);
     expect((await stored(HERO)).figure).toBeNull();
@@ -161,28 +154,6 @@ describe('the pictures a figure names', () => {
       expect((await dm.get(address(secret))).status).toBe(404);
       expect((await write(pictured(own))).status).toBeLessThan(300);
     }
-  });
-
-  it("are the player's to use when they uploaded them, and then the table's to see", async () => {
-    const [front, back] = [await asset(playerId), await asset(playerId)];
-    expect((await other.get(address(back))).status).toBe(404);
-    // A bare id is stored as its full address.
-    expect((await put(player, HERO, { figure: { ...pictured(front, back), front } })).status).toBe(200);
-    expect((await stored(HERO)).figure).toEqual(pictured(front, back));
-    expect((await other.get(address(front))).status).toBe(200);
-    expect((await other.get(address(back))).status).toBe(200);
-  });
-
-  it("are not opened to a player by being stored on a map they are not shown", async () => {
-    const hidden = await asset(dmId);
-    await prisma.map.create({
-      data: {
-        campaignId, name: 'Prepared', imageUrl: '', baseLayerUrl: '', width: 5, height: 5, gridSize: 50, annotations: [],
-        tokens: toJson([{ id: randomUUID(), name: 'Boss', imageUrl: address(hidden), position: { x: 0, y: 0 }, size: { width: 1, height: 1 } }]),
-      },
-    });
-    expect((await put(player, HERO, { figure: pictured(hidden) })).status).toBe(403);
-    expect((await player.get(address(hidden))).status).toBe(404);
   });
 
   it('count as uses: deleting one asks first and names the token and the template', async () => {

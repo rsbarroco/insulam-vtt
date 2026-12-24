@@ -40,14 +40,20 @@ import {
 import type { WalkPose } from './figureWalk';
 import { placeLabels, type LabelPlacement, type Rect } from './labelPlacement';
 
+/** A loaded picture, or a canvas that says its size as a picture does. */
+export type FigurePicture = (HTMLImageElement | HTMLCanvasElement) & {
+  readonly naturalWidth: number;
+  readonly naturalHeight: number;
+};
+
 /** A figure as the scene draws it: the choices of a made one, or loaded pictures. */
 export type IsoFigure =
   | { readonly kind: 'made'; readonly recipe: FigureRecipe }
   | {
       readonly kind: 'picture';
-      readonly front: HTMLImageElement;
+      readonly front: FigurePicture;
       /** None is seen from the front from every side. */
-      readonly back?: HTMLImageElement;
+      readonly back?: FigurePicture;
       readonly scale: number;
       readonly footX: number;
       readonly footY: number;
@@ -239,7 +245,7 @@ export function figureBox(
 function pictureFor(
   figure: Extract<IsoFigure, { kind: 'picture' }>,
   side: FigureSide
-): HTMLImageElement {
+): FigurePicture {
   return side === 'back' ? (figure.back ?? figure.front) : figure.front;
 }
 
@@ -305,6 +311,20 @@ export function drawStandingToken(
   ctx.restore();
 }
 
+/** Whether nothing of the box would be seen, so its picture need not be made or kept. */
+function offCanvas(ctx: CanvasRenderingContext2D, box: FigureBox): boolean {
+  const at = ctx.getTransform?.();
+  if (!at) return false;
+  const left = box.x * at.a + at.e;
+  const top = box.y * at.d + at.f;
+  return (
+    left > ctx.canvas.width ||
+    top > ctx.canvas.height ||
+    left + box.width * at.a < 0 ||
+    top + box.height * at.d < 0
+  );
+}
+
 function drawFigureAt(
   ctx: CanvasRenderingContext2D,
   token: IsoToken & { figure: IsoFigure },
@@ -314,6 +334,7 @@ function drawFigureAt(
 ): void {
   const { figure } = token;
   const box = figureBox(token, foot, view);
+  if (offCanvas(ctx, box)) return;
   ctx.imageSmoothingQuality = 'high';
   if (figure.kind === 'made') {
     const raster = figureRaster(figure.recipe, box.side, box.mirrored, box.height * zoom);
