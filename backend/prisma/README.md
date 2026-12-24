@@ -7,7 +7,7 @@ through the `pg` driver (`src/config/prismaClient.ts`).
 
 ## Models
 
-The schema is in [`schema.prisma`](./schema.prisma) — 24 models grouped by domain:
+The schema is in [`schema.prisma`](./schema.prisma) — 25 models grouped by domain:
 
 **User & auth**
 - `User` — accounts with optional MFA, which an administrator must turn on within 7 days
@@ -17,6 +17,7 @@ The schema is in [`schema.prisma`](./schema.prisma) — 24 models grouped by dom
 **Campaigns & membership**
 - `Campaign` — game-system, vibe settings, spirit-layer config, status
 - `CampaignFight` — the fight under way, as one versioned JSON document (`websocket/fightStore.ts`); a row only while there is one
+- `Adventure` — an ordered list of scenes the DM runs (each a map, texts, objectives, challenges, entry squares), as JSON, with the ready characters it offers (`services/adventures.ts`). A scene names its map by id with no foreign key: deleting the map leaves the scene, which then asks for another
 - `CampaignMembership` — join table with role (DM/PLAYER/SPECTATOR)
 - `CampaignInvitation` — pending/accepted/declined invites
 - `Session` — live game sessions with full state snapshots
@@ -87,6 +88,7 @@ Several models use Prisma's `Json` type for flexibility:
 | Model.field | Shape |
 |---|---|
 | `Campaign.vibeSettings` | Vibe periods with color/audio config |
+| `Adventure.scenes`, `.characters`, `.party` | Scenes in order, ready characters, and who travels (`validators/adventures.ts`) |
 | `Map.tokens` | Array of token objects (position, image, HP, conditions, stat block, etc.) |
 | `Map.annotations` | Kept for drawings and markers; always `[]` today (fog is `Map.fogData`) |
 | `Map.wallSegments` | Wall geometry (`WallSegment[]`) |

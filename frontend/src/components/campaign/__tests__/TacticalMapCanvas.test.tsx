@@ -229,3 +229,34 @@ it('puts a character dragged in from the roster on the square it is dropped on',
   await frame();
   expect(drawn().kael).toEqual({ x: 6, y: 4 });
 });
+
+it('takes up a living creature behind one lying dead in front of it', async () => {
+  const view = { cols: 10, rows: 8, gridSize: 50, rotation: 0 as const };
+  const at = footprintCentre({ x: 2, y: 2 }, { width: 1, height: 1 }, 0, view);
+  const clickOn = async (ogreHp: number) => {
+    const ogre = { ...goblin, id: 'ogre', name: 'Ogre', position: { x: 3, y: 1 } };
+    act(() =>
+      useGameStore
+        .getState()
+        .setTokens([goblin, { ...ogre, hp: { current: ogreHp, max: 7, temp: 0 } }])
+    );
+    await frame();
+    const { zoom, pan } = camera();
+    const point = { button: 0, clientX: at.x * zoom + pan.x, clientY: at.y * zoom + pan.y };
+    const board = screen.getByTestId('tactical-map').querySelector('canvas')!;
+    board.setPointerCapture = () => undefined;
+    // With no canvas to draw a figure's outline on, its box stands for its body.
+    const context = vi.mocked(HTMLCanvasElement.prototype.getContext);
+    context.mockReturnValue(null);
+    fireEvent.pointerDown(board, point);
+    fireEvent.pointerUp(board, point);
+    context.mockReturnValue({} as never);
+    await frame();
+    const held = screen.getByText(/to put (Goblin|Ogre) down/).textContent;
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await frame();
+    return held;
+  };
+  expect(await clickOn(7)).toContain('Ogre');
+  expect(await clickOn(0)).toContain('Goblin');
+});

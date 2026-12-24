@@ -27,6 +27,8 @@ import { canReadAsset } from './permissions';
 import { readFigure, remapFigure } from './figures';
 import { figureAddresses } from '../figures/addresses';
 import type { Figure } from '../figures/types';
+import { archivedAdventure } from '../adventures/archive';
+import { readyOf, scenesOf } from './adventures';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
 
 // ── Exported types ──────────────────────────────────────────────────────────
@@ -56,6 +58,7 @@ function dataFileLabel(name: string): string {
   if (name.startsWith('creatures/')) return 'creatures';
   if (name.startsWith('token-templates/')) return 'token templates';
   if (name.startsWith('scene-stamps/')) return 'scene stamps';
+  if (name.startsWith('adventures/')) return 'adventures';
   if (name.startsWith('assets/')) return 'picture and sound list';
   return 'settings';
 }
@@ -311,6 +314,11 @@ export async function prepareCampaignExport(
     const stamps = campaign.sceneStamps.map(({ name, data }) => ({ name, stamp: data }));
     dataFiles.push({ name: 'scene-stamps/stamps.json', content: JSON.stringify(stamps, null, 2) });
   }
+  // An export without its tokens is one without the monsters a scene is made of, but its texts and maps still are.
+  const adventures = (await prisma.adventure.findMany({ where: { campaignId }, orderBy: { createdAt: 'asc' } })).map((adventure) =>
+    archivedAdventure({ ...adventure, scenes: scenesOf(adventure), characters: readyOf(adventure) }, campaign.maps.map((map) => map.id))
+  );
+  if (adventures.length > 0) dataFiles.push({ name: 'adventures/adventures.json', content: JSON.stringify(adventures, null, 2) });
   const assetManifestFile = { name: 'assets/asset-manifest.json', content: JSON.stringify(assetManifest, null, 2) };
 
   // 11. Refuse an archive an import would refuse or cut, before sending any

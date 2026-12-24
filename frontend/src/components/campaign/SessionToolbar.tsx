@@ -7,6 +7,7 @@
 // ============================================
 
 import {
+  BookMarked,
   Map as MapIcon,
   Swords,
   Skull,
@@ -22,6 +23,7 @@ import { cn } from '@/utils/cn';
 
 export type SessionToolKey =
   | 'maps'
+  | 'adventures'
   | 'tokens'
   | 'creatures'
   | 'templates'
@@ -39,6 +41,7 @@ interface ToolDef {
 const TOOL_GROUPS: ToolDef[][] = [
   [
     { key: 'maps', label: 'Map Library', icon: MapIcon },
+    { key: 'adventures', label: 'Adventures', icon: BookMarked },
     { key: 'tokens', label: 'Token Manager', icon: Swords },
     { key: 'creatures', label: 'Creature Library', icon: Skull },
     { key: 'templates', label: 'Token Templates', icon: Stamp },

@@ -34,6 +34,7 @@ import characterLevelRoutes from './routes/characterLevels';
 import characterTemplateRoutes from './routes/characterTemplates';
 import invitationRoutes from './routes/invitations';
 import assetRoutes from './routes/assets';
+import adventureRoutes from './routes/adventures';
 import mapRoutes from './routes/maps';
 import creatureRoutes from './routes/creatures';
 import tokenTemplateRoutes from './routes/tokenTemplates';
@@ -251,6 +252,9 @@ export function createApp(options: AppOptions): express.Express {
 
   // Maps (nested under campaigns)
   app.use('/api/campaigns/:campaignId/maps', mapRoutes);
+
+  // Adventures (nested under campaigns)
+  app.use('/api/campaigns/:campaignId/adventures', adventureRoutes);
 
   // Creature Library (nested under campaigns)
   app.use('/api/campaigns/:campaignId/creatures', creatureRoutes);

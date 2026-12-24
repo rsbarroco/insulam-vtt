@@ -38,7 +38,7 @@ import { checkStamp, STAMP_LIMITS } from '../utils/sceneStamp';
 
 // ── The report ──────────────────────────────────────────────────────────────
 
-export type SkippedKind = 'map' | 'token' | 'creature' | 'tokenTemplate' | 'asset';
+export type SkippedKind = 'map' | 'token' | 'creature' | 'tokenTemplate' | 'adventure' | 'asset';
 
 /** Something the archive held that the import left out, and why. */
 export interface SkippedItem {

@@ -109,8 +109,8 @@ export default function CharacterContextMenu({
               item.className || 'text-stone-gray'
             }`}
           >
-            <Icon className="w-4 h-4" />
-            <span>{item.label}</span>
+            <Icon className="w-4 h-4 shrink-0" />
+            <span className="text-left">{item.label}</span>
           </button>
         );
       })}

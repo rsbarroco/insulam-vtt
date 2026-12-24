@@ -6,6 +6,7 @@ import { signInPath } from '@/utils/returnTo';
 import type { SceneProp } from '@/utils/mapScene';
 import type { SceneStamp } from '@/utils/sceneStamp';
 import type { WallSegment } from '@/types/walls';
+import type { Adventure, AdventureEdit, AdventureTable, SceneEdit } from '@/types/adventure';
 import type {
   User,
   AdminListedUser,
@@ -70,7 +71,7 @@ import type {
   CampaignMembership,
 } from '@/types';
 import { withKnownCreatureChoices, withKnownTemplateChoices } from '@/utils/knownChoices';
-import { saveBlob } from '@/utils/download';
+import { downloadTextFile, saveBlob } from '@/utils/download';
 
 // ============================================
 // API Client Configuration
@@ -1231,6 +1232,84 @@ class ApiClient {
 
   async deleteSceneStamp(campaignId: string, stampId: string): Promise<void> {
     await this.client.delete(`/api/campaigns/${campaignId}/scene-stamps/${stampId}`);
+  }
+
+  // ── Adventures ──────────────────────────────────────────────────────────
+
+  async listAdventures(campaignId: string): Promise<Adventure[]> {
+    const response = await this.client.get<{ adventures: Adventure[] }>(`/api/campaigns/${campaignId}/adventures`);
+    return response.data.adventures;
+  }
+
+  /** What the table is shown of the adventure it is playing. Any member may read it. */
+  async getAdventureTable(campaignId: string): Promise<AdventureTable> {
+    const response = await this.client.get<{ table: AdventureTable }>(`/api/campaigns/${campaignId}/adventures/table`);
+    return response.data.table;
+  }
+
+  async createAdventure(campaignId: string, name: string): Promise<Adventure> {
+    const response = await this.client.post<{ adventure: Adventure }>(`/api/campaigns/${campaignId}/adventures`, { name });
+    return response.data.adventure;
+  }
+
+  async addSampleAdventure(campaignId: string): Promise<Adventure> {
+    const response = await this.client.post<{ adventure: Adventure }>(`/api/campaigns/${campaignId}/adventures/sample`);
+    return response.data.adventure;
+  }
+
+  async importAdventure(campaignId: string, file: File): Promise<Adventure> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await this.client.post<{ adventure: Adventure }>(`/api/campaigns/${campaignId}/adventures/import`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data.adventure;
+  }
+
+  /** Save an adventure as a file. A refusal rejects like any other request, as with `downloadUVTTExport`. */
+  async downloadAdventure(campaignId: string, adventureId: string, name: string): Promise<void> {
+    const response = await this.client.get<Record<string, unknown>>(`/api/campaigns/${campaignId}/adventures/${adventureId}/export`);
+    downloadTextFile(`${name.replace(/[^\p{L}\p{N}_-]+/gu, '-')}.adventure.json`, JSON.stringify(response.data), 'application/json');
+  }
+
+  async updateAdventure(campaignId: string, adventureId: string, edit: AdventureEdit): Promise<Adventure> {
+    const response = await this.client.put<{ adventure: Adventure }>(`/api/campaigns/${campaignId}/adventures/${adventureId}`, edit);
+    return response.data.adventure;
+  }
+
+  async deleteAdventure(campaignId: string, adventureId: string): Promise<void> {
+    await this.client.delete(`/api/campaigns/${campaignId}/adventures/${adventureId}`);
+  }
+
+  async addScene(campaignId: string, adventureId: string, scene: SceneEdit): Promise<Adventure> {
+    const response = await this.client.post<{ adventure: Adventure }>(`/api/campaigns/${campaignId}/adventures/${adventureId}/scenes`, scene);
+    return response.data.adventure;
+  }
+
+  async updateScene(campaignId: string, adventureId: string, sceneId: string, edit: SceneEdit): Promise<Adventure> {
+    const response = await this.client.put<{ adventure: Adventure }>(`/api/campaigns/${campaignId}/adventures/${adventureId}/scenes/${sceneId}`, edit);
+    return response.data.adventure;
+  }
+
+  async deleteScene(campaignId: string, adventureId: string, sceneId: string): Promise<Adventure> {
+    const response = await this.client.delete<{ adventure: Adventure }>(`/api/campaigns/${campaignId}/adventures/${adventureId}/scenes/${sceneId}`);
+    return response.data.adventure;
+  }
+
+  /** Bring the table to a scene. Rejects with code `FIGHT_RUNNING` when a fight would end and `endFight` is not said. */
+  async goToScene(campaignId: string, adventureId: string, sceneId: string, options: { showText: boolean; endFight: boolean }): Promise<Adventure> {
+    const response = await this.client.post<{ adventure: Adventure }>(`/api/campaigns/${campaignId}/adventures/${adventureId}/scenes/${sceneId}/go`, options);
+    return response.data.adventure;
+  }
+
+  async startSceneFight(campaignId: string, adventureId: string, sceneId: string): Promise<{ added: number }> {
+    const response = await this.client.post<{ added: number }>(`/api/campaigns/${campaignId}/adventures/${adventureId}/scenes/${sceneId}/fight`);
+    return response.data;
+  }
+
+  async takeReadyCharacter(campaignId: string, adventureId: string, index: number): Promise<{ character: { id: string; name: string } }> {
+    const response = await this.client.post<{ character: { id: string; name: string } }>(`/api/campaigns/${campaignId}/adventures/${adventureId}/characters/${index}/take`);
+    return response.data;
   }
 
   async setCurrentMap(campaignId: string, mapId: string): Promise<{ message: string }> {

@@ -17,6 +17,7 @@ import { isHeightGrid, type HeightGrid } from './map/iso/heightGrid';
 import { readScene } from '@/utils/mapScene';
 import { usePreviewChoice } from './usePreviewChoice';
 import TurnBar from './TurnBar';
+import SceneBanner from '@/components/campaign/adventure/SceneBanner';
 import ReactionPrompt from '@/components/campaign/ReactionPrompt';
 
 const MapCanvas = lazy(() => import('@/components/campaign/MapCanvas'));
@@ -27,7 +28,7 @@ interface MapViewProps {
 }
 
 export default function MapView({ onEditToken }: MapViewProps) {
-  const { currentMap, setCurrentMap } = useCampaign();
+  const { currentMap, setCurrentMap, userRole } = useCampaign();
   const { socket } = useWebSocket();
   const [tactical, setTactical] = useState(true);
   const preview = usePreviewChoice();
@@ -79,10 +80,24 @@ export default function MapView({ onEditToken }: MapViewProps) {
   return (
     <div className="relative w-full h-full">
       {tactical ? (
-        <TacticalMapCanvas onEditToken={onEditToken} viewSwitch={viewSwitch} preview={preview} />
+        // Made anew when the campaign shows its first map: it measures itself once, as it is mounted.
+        <TacticalMapCanvas
+          key={currentMap ? 'map' : 'none'}
+          onEditToken={onEditToken}
+          viewSwitch={viewSwitch}
+          preview={preview}
+        />
       ) : (
         <MapCanvas onEditToken={onEditToken} viewSwitch={viewSwitch} preview={preview} />
       )}
+      {!currentMap && (
+        <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-ink-secondary">
+          {userRole === 'DM'
+            ? 'No map is on the table. Choose or make one in the Map Library, or go to a scene of an adventure.'
+            : 'The DM has not put a map on the table yet.'}
+        </p>
+      )}
+      {currentMap && userRole !== 'DM' && <SceneBanner />}
       {currentMap && <TurnBar />}
       {currentMap && socket && <ReactionPrompt socket={socket} />}
     </div>

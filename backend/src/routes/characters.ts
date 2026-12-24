@@ -41,7 +41,7 @@ const router = Router();
  * Tell a campaign's open pages that one of its characters came, went or was
  * deleted; they refetch the roster. Never throws: the change is saved.
  */
-function announceCharacter(
+export function announceCharacter(
   campaignId: string,
   action: 'character.assigned' | 'character.unassigned' | 'character.deleted',
   characterId: string,
@@ -65,15 +65,15 @@ const FLEXIBLE_SHEET_REFUSED = 'Character data does not match the Flexible sheet
  * sheets for a table in advance a few dozen; 1,000 is far above either.
  */
 export const MAX_CHARACTERS_PER_USER = 1000;
-const CHARACTER_LIMIT_REACHED =
+export const CHARACTER_LIMIT_REACHED =
   `You already have ${MAX_CHARACTERS_PER_USER} characters, the most one account can. ` +
   'Delete one you no longer need to make room.';
 
 /** Refused inside a create's transaction when the owner is at the ceiling. */
-class CharacterLimitReached extends Error {}
+export class CharacterLimitReached extends Error {}
 
 /** Inside a create's transaction: refuse when the owner already has the most characters allowed. */
-async function roomForCharacter(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+export async function roomForCharacter(tx: Prisma.TransactionClient, userId: string): Promise<void> {
   await holdOwnerCreates(tx, 'characters', userId);
   if ((await tx.character.count({ where: { userId } })) >= MAX_CHARACTERS_PER_USER) {
     throw new CharacterLimitReached();

@@ -15,6 +15,7 @@ import { TokenLayer, TokenType } from '@/types';
 
 const seat = vi.hoisted(() => ({ role: 'PLAYER' }));
 const emitInitiativeReorder = vi.hoisted(() => vi.fn());
+const rollFor = vi.hoisted(() => vi.fn());
 
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({ userRole: seat.role, currentMap: { id: 'map-1' } }),
@@ -27,7 +28,7 @@ vi.mock('@/contexts/AuthContext', () => ({
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
 vi.mock('@/contexts/WebSocketContext', () => ({
-  useWebSocket: () => ({ socket: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), emitInitiativeReorder }, isConnected: true }),
+  useWebSocket: () => ({ socket: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), emitInitiativeReorder, emitInitiativeRoll: rollFor }, isConnected: true }),
 }));
 
 const token = (id: string, name: string): Token => ({
@@ -127,6 +128,25 @@ describe('a combatant a weapon mastery marked', () => {
     });
     render(<InitiativeTracker />);
     expect(screen.getByText('Sapped · Slowed')).toBeInTheDocument();
+  });
+});
+
+describe('rolling for many at once', () => {
+  it('rolls for every combatant without a roll that no other member plays', () => {
+    seat.role = 'DM';
+    rollFor.mockReset();
+    useGameStore.getState().setTokens([
+      token('g', 'Goblin'), token('o', 'Ogre'), token('r', 'Rolled'),
+      { ...token('m', 'Mine'), controlledBy: 'alice' }, { ...token('p', 'Bobs'), controlledBy: 'bob' },
+    ]);
+    const unrolled = (id: string, name: string) => ({ ...entry(id, name, 0), initiative: null });
+    useGameStore.getState().setCombatState({
+      active: false, round: 0, currentTokenId: null,
+      combatants: [entry('r', 'Rolled', 9), unrolled('g', 'Goblin'), unrolled('o', 'Ogre'), unrolled('m', 'Mine'), unrolled('p', 'Bobs')],
+    });
+    render(<InitiativeTracker />);
+    fireEvent.click(screen.getByRole('button', { name: 'Roll initiative for 3 creatures' }));
+    expect(rollFor.mock.calls.map(([sent]) => sent.tokenId)).toEqual(['g', 'o', 'm']);
   });
 });
 

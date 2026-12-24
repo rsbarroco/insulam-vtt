@@ -35,7 +35,7 @@ import { castWithSlot, concentrationSpellsOf, findSpell, spellMechanics, freeCas
 import { chosenConditions, immuneByStatBlock, spellConditionsOf, targetableType, type SpellConditions } from '../../rules/dnd/spellConditions';
 import { resolveSave, type SaveResult } from '../../rules/dnd/resolveSave';
 import { canAct, DODGING, effectiveSpeed, RAGING, readConditions, saveModifiers, type Ability } from '../../rules/dnd/conditions';
-import { rollDie, rollMode, savingThrow, type RollMode } from '../../rules/dnd/d20';
+import { rollDie, rollMode, savingThrow, type D20Roll, type RollMode, type SaveOutcome } from '../../rules/dnd/d20';
 import { leavesReachOf, sideOf } from '../../rules/dnd/opportunity';
 import { resolveFall, withFeatherFall, withSlowFall } from '../../rules/dnd/falling';
 import { longRest, spendHitDie, tokenLongRest } from '../../rules/dnd/rests';
@@ -2703,6 +2703,96 @@ function saveBonusOf(token: Token, sheet: Record<string, unknown> | null, abilit
   if (typeof modifier === 'number') return modifier;
   const score = block.abilities?.[ability];
   return typeof score === 'number' ? Math.floor((score - 10) / 2) : null;
+}
+
+/** A d20 roll as the dice log keeps it. */
+function loggedD20(roll: D20Roll): LoggedRoll {
+  const notation = roll.mode === 'normal' ? '1d20' : roll.mode === 'advantage' ? '2d20kh1' : '2d20kl1';
+  const sign = roll.modifier < 0 ? '-' : '+';
+  const expression = `${notation}${sign}${Math.abs(roll.modifier)}`;
+  return {
+    expression,
+    total: roll.total,
+    breakdown: {
+      expression,
+      rolls: [
+        { type: 'dice' as const, notation, count: roll.dice.length, sides: 20, results: roll.dice, kept: [roll.natural], total: roll.natural },
+        { type: 'modifier' as const, value: roll.modifier },
+      ],
+      total: roll.total,
+      formula: `[${roll.dice.join(', ')}] ${sign} ${Math.abs(roll.modifier)} = ${roll.total}`,
+    },
+  };
+}
+
+/**
+ * A saving throw the DM calls for, with no effect behind it. What counts on
+ * any save counts here, and a character that fails is asked what may answer a
+ * failure. Null for a token with no bonus to read.
+ */
+async function calledSave(
+  io: Server,
+  campaignId: string,
+  mapId: string,
+  token: Token,
+  sheet: Record<string, unknown> | null,
+  ability: Ability,
+  dc: number,
+  mode: RollMode | undefined
+): Promise<{ outcome: SaveOutcome; summary: string } | null> {
+  const own = saveBonusOf(token, sheet, ability);
+  if (own === null) return null;
+  const creature = combatant(await calmedByAura(campaignId, mapId, token), sheet, [], isRaging(campaignId, token.id));
+  const modifiers = saveModifiers(readConditions(creature.conditions, creature.exhaustion), ability, { dangerSense: sheet !== null && hasFeature(readFeatures(sheet), 'Danger Sense') });
+  const aura = await auraFor(campaignId, mapId, token);
+  const spelled = spellSave(campaignId, token, ability);
+  const input = {
+    bonus: own + modifiers.penalty + aura.bonus + spelled.bonus,
+    dc,
+    mode: rollMode(modifiers.mode === 'advantage' || spelled.advantage || mode === 'advantage', modifiers.mode === 'disadvantage' || mode === 'disadvantage'),
+    autoFail: modifiers.autoFail,
+  };
+  const die = hasLuck(sheet) ? lucky(rollDie) : rollDie;
+  const label = `${ABILITY_CHECK_NAMES[ability]} save`;
+  const notes = [spelled.note, aura.bonus > 0 ? `${aura.from}'s Aura of Protection +${aura.bonus}` : null].filter((note): note is string => note !== null);
+  let outcome = savingThrow(input, die);
+  const failed = () => `${token.name} fails the ${label} (${outcome.roll?.total} vs DC ${dc}).`;
+  const might = ability === 'str' && outcome.roll && !outcome.success ? indomitableMight(sheet, outcome.roll.total) : null;
+  if (might !== null && outcome.roll && might >= dc) {
+    notes.push(`Indomitable Might, rolled ${outcome.roll.total}`);
+    outcome = { ...outcome, roll: { ...outcome.roll, total: might }, success: true };
+  }
+  if (outcome.roll && !outcome.success) {
+    const fighter = indomitableBonus(sheet);
+    const heroic = Boolean(token.characterId) && hasHeroicInspiration(sheet);
+    const options = [...(fighter !== null ? ['Indomitable'] : []), ...(heroic ? [HEROIC_INSPIRATION] : [])];
+    const choice = options.length > 0 ? await askReaction(io, campaignId, { token, text: failed(), options }) : null;
+    if (choice === 'Indomitable') {
+      outcome = savingThrow({ ...input, bonus: input.bonus + fighter! }, die);
+      await spendSheetUse(campaignId, token, 'Indomitable');
+      notes.push('rolled again with Indomitable');
+    } else if (choice === HEROIC_INSPIRATION) {
+      outcome = rerolledSave(outcome, die);
+      await setHeroicInspiration(campaignId, token.characterId, false);
+      notes.push(`rolled again with ${HEROIC_INSPIRATION}`);
+    }
+  }
+  if (outcome.roll && !outcome.success) {
+    const added = await offerInspiration(io, campaignId, mapId, token, failed());
+    if (added !== null) {
+      const total = outcome.roll.total + added;
+      outcome = { ...outcome, roll: { ...outcome.roll, total }, success: total >= dc };
+      notes.push(`Bardic Inspiration +${added}`);
+    }
+  }
+  if (outcome.roll && !outcome.success && (await offerStrokeOfLuck(io, campaignId, token, sheet, failed()))) {
+    const total = 20 + outcome.roll.modifier;
+    outcome = { ...outcome, roll: { ...outcome.roll, natural: 20, total }, success: total >= dc };
+    await spendSheetUse(campaignId, token, 'Stroke of Luck');
+    notes.push('Stroke of Luck');
+  }
+  const verdict = outcome.roll ? `${outcome.roll.total} vs DC ${dc}: ${outcome.success ? 'success' : 'failure'}` : `fails (DC ${dc}): it cannot move`;
+  return { outcome, summary: `${token.name} ${label}: ${verdict}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}` };
 }
 
 /** The scores a Wild Shape form replaces. */
@@ -5937,7 +6027,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.CHECK — A token on the current map makes an ability check: a skill, a bare ability, or the Hide action. A failed check with a DC by a Fighter with Tactical Mind waits while its controller is asked whether to add 1d10 (`combat.prompt`), and one by a level 20 Rogue with Stroke of Luck unspent while it is asked whether to turn the d20 into a 20. A Rogue with Reliable Talent treats a d20 of 9 or lower as a 10 on a check with a skill its sheet marks proficient. With `skill: 'sleightOfHand'` and `bonusAction: true` a Thief with Fast Hands makes the check as a Bonus Action on its own turn. A Lore Bard with Peerless Skill that fails is asked whether to add its Bardic Inspiration die, the use spent only on a success; and when a check with a DC succeeds, a Bard with Cutting Words on another side that sees the creature within 60 feet is asked whether to take its die off the total (a Reaction and a use of Bardic Inspiration). The server reads the bonus from the character's sheet or the stat block, rolls the d20 with the token's conditions (Disadvantage while Poisoned or Frightened, the Exhaustion penalty), compares the total with the DC when one is given, and records the roll in the dice log. The Hide action is a Dexterity (Stealth) check against DC 15 that gives the token the Invisible condition on a success and is its action on its own turn. A raging Barbarian with Primal Knowledge makes an Acrobatics, Intimidation, Perception, Stealth or Survival check with Strength when that is no worse than the skill's own ability, and one with Indomitable Might uses its Strength score for a Strength check that totals less. A Fiend Patron Warlock with a use of Dark One's Own Luck left is asked after a failed check, and after one with no DC, whether to add 1d10. The DM, or the player who controls the token. A character that fails a check against a DC while it holds Heroic Inspiration is asked (`combat.prompt`, option `Heroic Inspiration`): one d20 is rolled again, the new roll stands and the inspiration is expended.
+   * COMBAT.CHECK — A token on the current map makes an ability check: a skill, a bare ability, or the Hide action. A failed check with a DC by a Fighter with Tactical Mind waits while its controller is asked whether to add 1d10 (`combat.prompt`), and one by a level 20 Rogue with Stroke of Luck unspent while it is asked whether to turn the d20 into a 20. A Rogue with Reliable Talent treats a d20 of 9 or lower as a 10 on a check with a skill its sheet marks proficient. With `skill: 'sleightOfHand'` and `bonusAction: true` a Thief with Fast Hands makes the check as a Bonus Action on its own turn. A Lore Bard with Peerless Skill that fails is asked whether to add its Bardic Inspiration die, the use spent only on a success; and when a check with a DC succeeds, a Bard with Cutting Words on another side that sees the creature within 60 feet is asked whether to take its die off the total (a Reaction and a use of Bardic Inspiration). The server reads the bonus from the character's sheet or the stat block, rolls the d20 with the token's conditions (Disadvantage while Poisoned or Frightened, the Exhaustion penalty), compares the total with the DC when one is given, and records the roll in the dice log. The Hide action is a Dexterity (Stealth) check against DC 15 that gives the token the Invisible condition on a success and is its action on its own turn. A raging Barbarian with Primal Knowledge makes an Acrobatics, Intimidation, Perception, Stealth or Survival check with Strength when that is no worse than the skill's own ability, and one with Indomitable Might uses its Strength score for a Strength check that totals less. A Fiend Patron Warlock with a use of Dark One's Own Luck left is asked after a failed check, and after one with no DC, whether to add 1d10. The DM, or the player who controls the token. A character that fails a check against a DC while it holds Heroic Inspiration is asked (`combat.prompt`, option `Heroic Inspiration`): one d20 is rolled again, the new roll stands and the inspiration is expended. With `save` in place of a skill or ability it is a saving throw against `dc` that the DM calls for with no effect behind it (a slippery ledge): the bonus of the sheet or stat block, conditions, Aura of Protection, Bless and Bane count, and a character that fails may use Indomitable, Heroic Inspiration, Bardic Inspiration or Stroke of Luck. With `ask: true` (the DM only) the token's player is asked first (`combat.prompt`, option `Roll`), and nothing is rolled if they do not answer.
    */
   socket.on('combat.check', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -5952,13 +6042,32 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const skill = hide ? 'stealth' : parsed.data.skill;
       const dc = hide ? HIDE_DC : parsed.data.dc;
 
-      const map = await currentMap(campaignId);
+      const { save, ask } = parsed.data;
+      if (ask && socket.role !== 'DM') return refuseRequest(socket, ack, 'Only the DM calls for a roll');
+      let map = await currentMap(campaignId);
+      if (ask) {
+        // The question comes first: the token, its sheet and its conditions are read as they are once it is answered.
+        const asked = map && readTokens(map.tokens).find((t) => t.id === tokenId);
+        if (!asked) return refuseRequest(socket, ack, 'Token not found on the current map');
+        const what = save ? `${ABILITY_CHECK_NAMES[save]} saving throw` : `${skill ? `${ABILITY_CHECK_NAMES[SKILL_CHECKS[skill].ability]} (${SKILL_CHECKS[skill].name})` : ABILITY_CHECK_NAMES[ability!]} check`;
+        const choice = await askReaction(io, campaignId, { token: asked, text: `The DM asks ${asked.name} for ${/^[AEIOU]/.test(what) ? 'an' : 'a'} ${what}.`, options: ['Roll'] });
+        if (choice !== 'Roll') return refuseRequest(socket, ack, `${asked.name} did not roll`);
+        map = await currentMap(campaignId);
+      }
       if (!map) return refuseRequest(socket, ack, 'Combat is resolved for D&D campaigns, on the map on screen');
       const token = readTokens(map.tokens).find((t) => t.id === tokenId);
       if (!token || !canControlToken(socket.role, token.controlledBy, socket.userId)) {
         return refuseRequest(socket, ack, 'You can only act for your own token');
       }
       const sheet = await sheetOf(token, campaignId);
+      if (save) {
+        const made = await calledSave(io, campaignId, map.id, token, sheet, save, dc!, mode);
+        if (made === null) return refuseRequest(socket, ack, `${token.name} has no sheet or stat block to make the saving throw with`);
+        const { outcome, summary } = made;
+        if (outcome.roll) await logRoll(io, socket, campaignId, loggedD20(outcome.roll), token.name, summary, hiddenFromPlayers(token));
+        ack?.({ ok: true, summary, total: outcome.roll?.total ?? 0, success: outcome.success, reasons: [], hidden: false });
+        return;
+      }
       // In an Aura of Courage, the Frightened condition does not affect the check.
       const creature = combatant(await calmedByAura(campaignId, map.id, token), sheet, [], isRaging(campaignId, tokenId));
       const state = readConditions(creature.conditions, creature.exhaustion);
@@ -6103,31 +6212,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       // Hiding well enough to be Invisible sets what a search for the creature must beat.
       const summary = hidden ? `${result.summary}; hidden (Invisible) until found with a Wisdom (Perception) check of DC ${result.total}` : result.summary;
 
-      const { roll } = result;
-      const notation = roll.mode === 'normal' ? '1d20' : roll.mode === 'advantage' ? '2d20kh1' : '2d20kl1';
-      const sign = roll.modifier < 0 ? '-' : '+';
-      const expression = `${notation}${sign}${Math.abs(roll.modifier)}`;
-      await logRoll(
-        io,
-        socket,
-        campaignId,
-        {
-          expression,
-          total: roll.total,
-          breakdown: {
-            expression,
-            rolls: [
-              { type: 'dice' as const, notation, count: roll.dice.length, sides: 20, results: roll.dice, kept: [roll.natural], total: roll.natural },
-              { type: 'modifier' as const, value: roll.modifier },
-            ],
-            total: roll.total,
-            formula: `[${roll.dice.join(', ')}] ${sign} ${Math.abs(roll.modifier)} = ${roll.total}`,
-          },
-        },
-        token.name,
-        summary,
-        hiddenFromPlayers(token)
-      );
+      await logRoll(io, socket, campaignId, loggedD20(result.roll), token.name, summary, hiddenFromPlayers(token));
 
       ack?.({ ok: true, summary, total: result.total, success: result.success, reasons: result.reasons, hidden });
       logger.debug('combat.check', { campaignId, tokenId, skill, ability, total: result.total });

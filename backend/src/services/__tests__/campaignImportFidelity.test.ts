@@ -25,6 +25,8 @@ const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
 import { importCampaign } from '../campaignImporter';
+import { importAdventure, readyOf, scenesOf } from '../adventures';
+import { sampleAdventure } from '../../adventures/sample';
 import { prepareCampaignExport } from '../campaignExporter';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers } from '../../__tests__/helpers/db';
 import { writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
@@ -67,6 +69,30 @@ async function importedMaps(campaignId: string) {
 // ── A round trip through the exporter ───────────────────────────────────────
 
 describe('a campaign exported and imported again', () => {
+  it('brings its adventures, each scene on its own map again', async () => {
+    const source = await createTestCampaign(userId, { name: 'With an adventure' });
+    await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'DM', characterIds: [] } });
+    const made = await importAdventure(source.id, sampleAdventure());
+    const scenes = scenesOf(made);
+    scenes[0].objectives[0].done = true;
+    scenes[0].left = { someone: { x: 1, y: 1 } };
+    await prisma.map.delete({ where: { id: scenes[3].mapId } });
+    await prisma.adventure.update({ where: { id: made.id }, data: { scenes: scenes as never } });
+
+    const file = path.join(SCRATCH, 'adventure.cozyvtt');
+    await (await prepareCampaignExport(source.id, { userId, isAdmin: false })).writeTo(fs.createWriteStream(file));
+    const result = await importCampaign(file, userId);
+
+    expect(result).toMatchObject({ mapCount: 3, warnings: [], skipped: [] });
+    const copy = await prisma.adventure.findFirstOrThrow({ where: { campaignId: result.campaignId } });
+    const names = new Map((await importedMaps(result.campaignId)).map((map) => [map.id, map.name]));
+    expect(scenesOf(copy).map((scene) => names.get(scene.mapId))).toEqual(['Osier Ford at dusk', 'The Reed Bridge', 'The Drowned Chapel', undefined]);
+    expect(scenesOf(copy)[0].objectives[0].done).toBe(true);
+    expect(scenesOf(copy)[0].left).toEqual({});
+    expect(scenesOf(copy).map((scene) => scene.notes)).toEqual(scenes.map((scene) => scene.notes));
+    expect(readyOf(copy).map((ready) => ready.about)).toEqual(readyOf(made).map((ready) => ready.about));
+  });
+
   it('comes back whole at the limits the app allows', async () => {
     const source = await createTestCampaign(userId, { name: 'At the limits' });
     await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'DM', characterIds: [] } });

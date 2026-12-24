@@ -84,6 +84,15 @@ it('gives a player the Short Rest of their own character, and no Long Rest', asy
   expect(screen.queryByRole('button', { name: 'Long rest' })).not.toBeInTheDocument();
 });
 
+it('opens the menu from a button, for a screen with no right click', async () => {
+  seat.role = 'PLAYER';
+  seat.userId = 'p1';
+  render(<CampaignRoster />);
+  await userEvent.click(await screen.findByRole('button', { name: "More for Ash's hero" }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Short rest: spend a Hit Die' }));
+  await waitFor(() => expect(rest).toHaveBeenCalledWith('ash-hero', 'short'));
+});
+
 it('offers no rest to a character that is not a D&D 5e one', async () => {
   await openMenu('Ash in another game');
   expect(await screen.findByRole('button', { name: 'View Character Sheet' })).toBeInTheDocument();

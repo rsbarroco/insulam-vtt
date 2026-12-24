@@ -73,6 +73,8 @@ Before you can fully participate in a campaign, you'll want a character. On your
 
 *Screenshot pending — Characters page (empty state).*
 
+**Or take a ready one.** When your DM runs an adventure that brings its own characters, a bar on the campaign page says so. Press **Take a ready one**, look at who is there, and press **Play**. The character is yours from then on, sheet and figure included: you can change its name, its look and everything on its sheet.
+
 ### Step 1: Start a New Character
 
 Click **Create Character**. A dialog pops up asking you to choose a **Game System** — this determines which character sheet you'll fill out.
@@ -339,6 +341,12 @@ Try to finish a move on a square somebody is already standing in and the move is
 A creature at **zero hit points** is the exception. It's drawn faded to show it's down, and you can move onto its square — the body stays there marking where it fell without getting in the way of the fight. That only works when you can see its hit points: another player's character, or a creature whose HP bar the DM has turned on. A creature whose hit points the DM keeps hidden looks standing to you until the DM removes it.
 
 If your token ends up underneath another one anyway — your DM can place tokens wherever they like — clicking the square still picks up **your** token, not the one drawn over it. You can always get your own token back.
+
+### The scene and its objectives
+
+When your DM opens a scene of an adventure, the text they read aloud can appear over the map, with the objectives you know of. Press the cross to fold it away: a small button at the top of the map keeps the count, such as **Objectives 0/2**, and opens it again. Your DM ticks the objectives off. Going to another scene moves your token there by itself.
+
+Your DM can also ask for a roll. A card says what it is, such as "The DM asks Hedda for a Dexterity saving throw". Press **Roll** and the server rolls with your sheet's bonus; everyone sees the result in the dice log. **Not now** tells the DM you did not roll.
 
 ### Your character's figure
 
@@ -621,7 +629,7 @@ It rolls **one** die, not the whole pool — spending is one die at a time, and 
 
 Once the pool is empty the number stops being clickable. Your DM can also spend one on your behalf if you're not at the table, and it comes off your sheet the same way.
 
-**Letting the VTT do it.** Right-click your character in the Campaign Roster and choose **Short rest: spend a Hit Die**: the server rolls one die from your pool, adds your Constitution modifier, puts the hit points on your sheet (at least 1, never above your maximum) and logs the roll. Choose it again for another die. It works for a pool of plain dice (`d10`); a homebrew die such as `2d6` is still rolled from the sheet as above. The menu shows Arcane or Natural Recovery, Sorcerous Restoration and Magical Cunning only to a character that has them. During a fight a rest is refused, unless your DM gives it.
+**Letting the VTT do it.** Right-click your character in the Campaign Roster, or press the button with three dots on its card, and choose **Short rest: spend a Hit Die**: the server rolls one die from your pool, adds your Constitution modifier, puts the hit points on your sheet (at least 1, never above your maximum) and logs the roll. Choose it again for another die. It works for a pool of plain dice (`d10`); a homebrew die such as `2d6` is still rolled from the sheet as above. The menu shows Arcane or Natural Recovery, Sorcerous Restoration and Magical Cunning only to a character that has them. During a fight a rest is refused, unless your DM gives it.
 
 **Getting them back.** A short rest is when you *spend* hit dice — it doesn't give any back. A **long rest** does, by the 2024 rules: all your lost hit points, **all** your spent hit dice and all your spell slots come back, temporary hit points end, and one level of exhaustion goes. Your DM gives it, from the same menu.
 

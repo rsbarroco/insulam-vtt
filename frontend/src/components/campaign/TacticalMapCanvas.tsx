@@ -1066,16 +1066,34 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     [camera]
   );
 
-  /** The token whose body is under an iso point, wherever it is on its walk. */
-  const bodyUnder = (at: { x: number; y: number }, among: readonly IsoToken[]): IsoToken | null =>
-    view &&
-    pickToken(
-      at.x,
-      at.y,
-      passing(onTheirWalks(among, walksRef.current, performance.now(), boardHeights)),
-      boardHeights,
-      view
+  /**
+   * The token whose body is under an iso point, wherever it is on its walk.
+   * One lying dead in front never takes the place of a living one behind it:
+   * the living body is asked first, then whoever lives on the square.
+   */
+  const bodyUnder = (at: { x: number; y: number }, among: readonly IsoToken[]): IsoToken | null => {
+    if (!view) return null;
+    const standing = passing(
+      onTheirWalks(among, walksRef.current, performance.now(), boardHeights)
     );
+    const bodyOf = (tokens: readonly IsoToken[]) =>
+      pickToken(at.x, at.y, tokens, boardHeights, view);
+    const isDead = (body: IsoToken) => {
+      const token = visibleTokens.find(({ id }) => id === body.id);
+      return token !== undefined && isTokenDead(token, characterHpCache);
+    };
+    const living = standing.filter((body) => !isDead(body));
+    const body = bodyOf(living);
+    if (body || living.length === standing.length) return body;
+    const cell = pickCell(at.x, at.y, view, boardHeights);
+    const onSquare =
+      cell &&
+      living.find(
+        ({ cell: { x, y }, size }) =>
+          cell.x >= x && cell.x < x + size.width && cell.y >= y && cell.y < y + size.height
+      );
+    return onSquare || bodyOf(standing);
+  };
 
   const canEmit = useCallback(() => Boolean(socket?.getSocket()), [socket]);
 
@@ -1860,6 +1878,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
 
       {look.offersPreview && !building && !brushMode && (
         <PreviewControls
+          clearOfTurnBar
           preview={preview ?? ownPreview}
           choices={look.choices}
           memberships={look.memberships}

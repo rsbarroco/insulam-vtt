@@ -25,6 +25,9 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 
 ### Added
 
+- **Adventures.** The DM lines up maps as scenes, each with a text to read aloud, notes, objectives and challenges, and goes from one to the next with a press: the map changes and the party stands on the entry squares. Players see only the text and the open objectives. An adventure can be saved to a file and imported into another campaign.
+- **A sample adventure, *The Quiet Bell*,** for four characters of level 3, who come with it. An empty D&D 5e campaign offers it.
+- **The DM can ask a player for a check or a saving throw,** give the whole party a Long Rest, and roll initiative for all monsters at once.
 - **A fight survives a server restart.** The initiative order, round, turn, concentration, conditions, buffs and spell areas of a fight under way are saved as it goes and come back after a restart, an upgrade or a crash. A choice that was waiting for an answer is settled and the chat says how.
 - **Dead monsters' turns are skipped** in D&D 5e campaigns, and the DM can go back to one from the turn bar. Characters at 0 hit points keep theirs.
 

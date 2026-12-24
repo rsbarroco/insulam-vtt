@@ -46,6 +46,7 @@ const SKIPPED_KIND: Record<CampaignImportSkipped['kind'], string> = {
   token: 'token',
   creature: 'creature',
   tokenTemplate: 'token template',
+  adventure: 'adventure',
   asset: 'file',
 };
 

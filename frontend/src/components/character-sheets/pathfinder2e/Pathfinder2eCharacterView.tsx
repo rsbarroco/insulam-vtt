@@ -157,7 +157,8 @@ export const Pathfinder2eCharacterView: React.FC<Pathfinder2eCharacterViewProps>
           </button>
         )}
 
-      <div className="flex items-start justify-between pr-24">
+      {/* On a phone the Edit button has a line of its own, above. */}
+      <div className={`flex items-start justify-between gap-3 max-sm:flex-col sm:pr-24 ${onEdit ? 'max-sm:pt-8' : ''}`}>
         <div className="flex items-start space-x-4">
           {/* Token Image */}
           {character.tokenImageUrl && (
@@ -202,7 +203,7 @@ export const Pathfinder2eCharacterView: React.FC<Pathfinder2eCharacterViewProps>
           </div>
         </div>
 
-        <div className="text-right">
+        <div className="sm:text-right">
           <div className="text-xs opacity-70 mb-1">Experience Points</div>
           <div className="text-2xl font-bold">{data.experiencePoints || 0}</div>
           {data.heroPoints !== undefined && (

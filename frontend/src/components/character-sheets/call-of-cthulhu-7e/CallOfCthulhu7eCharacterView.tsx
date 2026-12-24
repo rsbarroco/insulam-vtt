@@ -116,7 +116,8 @@ export const CallOfCthulhu7eCharacterView: React.FC<CallOfCthulhu7eCharacterView
           </button>
         )}
 
-      <div className="flex items-start justify-between pr-24">
+      {/* On a phone the Edit button has a line of its own, above. */}
+      <div className={`flex items-start justify-between gap-3 max-sm:flex-col sm:pr-24 ${onEdit ? 'max-sm:pt-8' : ''}`}>
         <div className="flex items-start space-x-4">
           {/* Token Image */}
           <div className="shrink-0">
@@ -159,7 +160,7 @@ export const CallOfCthulhu7eCharacterView: React.FC<CallOfCthulhu7eCharacterView
 
         {/* Player Name */}
         {data.playerName && (
-          <div className="text-right">
+          <div className="sm:text-right">
             <div className={`text-xs ${ink.soft} uppercase tracking-wide`}>Player</div>
             <div className="text-lg font-semibold">{data.playerName}</div>
           </div>

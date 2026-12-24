@@ -179,6 +179,33 @@ function reachOf(action: CombatActionSummary): number | null {
   return save.rangeFeet;
 }
 
+/**
+ * The actions, with each step of a Multiattack that can be one of several
+ * attacks offering first those that reach the target: a Scout 70 feet away
+ * shoots its Longbow, and does not swing the Shortsword its text names first.
+ */
+export function reachingFirst(
+  actions: readonly CombatActionSummary[],
+  distanceFeet: number | null
+): CombatActionSummary[] {
+  if (distanceFeet === null) return [...actions];
+  const beyond = (index: number) => {
+    const made = actions.find((action) => action.index === index);
+    return Number(distanceFeet > ((made && reachOf(made)) ?? Infinity));
+  };
+  return actions.map((action) =>
+    action.multiattack
+      ? {
+          ...action,
+          multiattack: action.multiattack.map((step) => ({
+            ...step,
+            choices: [...step.choices].sort((a, b) => beyond(a) - beyond(b)),
+          })),
+        }
+      : action
+  );
+}
+
 /** Why an action cannot be used now, or null when it can. */
 export function unavailable(action: CombatActionSummary, moment: Moment): Unavailable | null {
   if (takesSlot(action) && action.spell!.slotLevels.length === 0)
