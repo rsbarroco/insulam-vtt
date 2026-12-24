@@ -13,6 +13,7 @@ import { GROUNDS, type MapScene, type SceneProp } from '@/utils/mapScene';
 import { hash, clear } from './artColour';
 import { PictureCache, pictureFor, startFrame, unhurried, type ArtFrame } from './artCache';
 import {
+  atBeat,
   drawPropShadow,
   drawPropStrip,
   FADED,
@@ -69,6 +70,8 @@ export interface BuiltScene {
   readonly chosen?: string | null;
   /** Mark the squares scenery makes impassable, as painted ones are. */
   readonly showHeld?: boolean;
+  /** Where in its round what burns and hangs is, in ticks (sceneMotion.ts); absent, it is still. */
+  readonly beat?: number;
   /** Called when this frame used stand-ins and another should be drawn. */
   readonly onUnfinished?: () => void;
 }
@@ -536,7 +539,8 @@ export function paintBuiltScene(
   };
   const ghosts = built.ghost ? placeProps([built.ghost], heights, view) : [];
   for (const entry of [...placed, ...ghosts]) {
-    const picture = propPicture(entry.look, pixels * (entry.prop.scale ?? 1), frame);
+    const look = atBeat(entry.look, built.beat, entry.prop);
+    const picture = propPicture(look, pixels * (entry.prop.scale ?? 1), frame);
     if (!picture) continue;
     const scale = ((entry.prop.scale ?? 1) * view.gridSize) / picture.level;
     const left = entry.foot.x - picture.footX * scale;

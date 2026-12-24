@@ -77,6 +77,15 @@ export function isProne(token: Pick<Token, 'conditions'>): boolean {
   return carries(token, 'prone', 'unconscious');
 }
 
+/** How a creature lies on the ground: limp at 0 Hit Points or Unconscious, or Prone; null when it stands. */
+export function lyingOf(
+  token: Token,
+  characterHp: Record<string, CharacterHpInfo>
+): 'down' | 'prone' | null {
+  if (isTokenDowned(token, characterHp) || carries(token, 'unconscious')) return 'down';
+  return carries(token, 'prone') ? 'prone' : null;
+}
+
 /**
  * A speed as the token's conditions leave it, by the D&D rules: 0 while
  * Grappled, Paralyzed, Petrified, Restrained or Unconscious, and 5 feet less

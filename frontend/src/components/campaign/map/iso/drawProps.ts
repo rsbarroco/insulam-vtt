@@ -56,6 +56,22 @@ export interface PropLook {
   readonly variant: number;
   /** For walls and fences: the sides they carry on to. */
   readonly joins: number;
+  /** Where in its round a piece that moves is, of BEATS; absent and 0 are how it stands still. */
+  readonly beat?: number;
+}
+
+/** Pictures in the round of a flame, a lamp and a hanging cloth. */
+const BEATS = 8;
+/** Kinds that move, and the ticks each picture stays: fire is quicker than cloth. */
+const MOVES: Partial<Record<PropKindId, number>> = { campfire: 1, lamp: 2, banner: 2 };
+
+/** A piece as it looks at a tick of the scene; no two of a kind move together. */
+export function atBeat(look: PropLook, tick: number | undefined, prop: SceneProp): PropLook {
+  const stays = MOVES[look.kind];
+  // Tick 0 is stillness: a scene at rest shows every piece as it was built.
+  if (!tick || !stays) return look;
+  const beat = Math.floor((tick + ((prop.x * 5 + prop.y * 3) % BEATS) * stays) / stays) % BEATS;
+  return beat === 0 ? look : { ...look, beat };
 }
 
 const pictures = new PictureCache<PropPicture>(
@@ -63,7 +79,7 @@ const pictures = new PictureCache<PropPicture>(
 );
 
 const lookKey = (look: PropLook) =>
-  `${look.kind}:${look.look}:${look.turn}:${look.tint ?? ''}:${look.variant}:${look.joins}`;
+  `${look.kind}:${look.look}:${look.turn}:${look.tint ?? ''}:${look.variant}:${look.joins}${look.beat ? `:b${look.beat}` : ''}`;
 
 const SOLID_STEP = 6;
 
@@ -100,7 +116,7 @@ function drawPicture(look: PropLook, level: number): PropPicture {
   const ctx = plain.getContext('2d')!;
   ctx.translate(footX, footY);
   const seed = look.variant * 53 + look.kind.length * 7 + look.kind.charCodeAt(0);
-  const pen = new PropPen(ctx, level, look.turn, look.look, look.tint, seed);
+  const pen = new PropPen(ctx, level, look.turn, look.look, look.tint, seed, (look.beat ?? 0) / BEATS);
   art.draw(pen, look.tint ?? art.colour ?? '#999999', look.joins);
   pen.finish();
 
@@ -135,6 +151,8 @@ export function propPicture(look: PropLook, pixels: number, frame: ArtFrame): Pr
   const keys = [best, ...LEVELS.filter((level) => level !== best).reverse()].map(
     (level) => `${key}:${level}`
   );
+  // One that moves stands still until its next picture is drawn.
+  if (look.beat) keys.splice(1, 0, `${lookKey({ ...look, beat: 0 })}:${best}`);
   return pictureFor(pictures, keys, frame, () => drawPicture(look, best));
 }
 

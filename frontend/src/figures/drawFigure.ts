@@ -12,7 +12,9 @@
 // colour it names that is not known is left out or replaced, never an error.
 // ============================================
 
-import { drawCreature, planOf } from './creatures';
+import { creatureFallen, drawCreature, planOf } from './creatures';
+import { type Pose, STILL } from './motion';
+import { toppled } from './parts/posing';
 import { BACK_ORDER, drawParts, frameOf, FRONT_ORDER } from './person';
 import { Brush, Pen } from './pen';
 import type { FigureRecipe } from './types';
@@ -37,38 +39,51 @@ export const figureBoxOf = (recipe: FigureRecipe): FigureBox => planOf(recipe)?.
 /**
  * Draws the figure into its box (figureBoxOf: 256 by 384 for a character) at
  * the context's origin. Scale and place it with the context's transform; nothing
- * outside the figure is painted.
+ * outside the figure is painted. In a pose (motion.ts) it can reach past the box:
+ * an arm drawn back, a body lying down.
  */
 export function drawFigure(
   ctx: CanvasRenderingContext2D,
   recipe: FigureRecipe,
   side: 'front' | 'back',
-  opts: { mirrored?: boolean } = {}
+  opts: { mirrored?: boolean; pose?: Pose } = {}
 ): void {
   const front = side === 'front';
   const plan = planOf(recipe);
+  const pose = opts.pose === STILL ? undefined : opts.pose;
+  const mirrored = Boolean(opts.mirrored);
+  const pen = new Pen();
+  /** Turns what is drawn next as a falling body goes over. */
+  const topple = (by: ReturnType<typeof toppled>, footX: number, footY: number): void => {
+    if (!by) return;
+    ctx.translate(footX + by.dx, footY + by.dy);
+    ctx.rotate(by.angle);
+    ctx.scale(by.squash, by.squash);
+    ctx.translate(-footX, -footY);
+  };
   if (plan) {
-    const mirrored = Boolean(opts.mirrored);
-    const pen = new Pen();
-    drawCreature(pen, plan, recipe, front);
+    const { footX, footY } = plan.box;
+    drawCreature(pen, plan, recipe, front, pose);
     ctx.save();
     if (mirrored) {
-      ctx.translate(plan.box.footX * 2, 0);
+      ctx.translate(footX * 2, 0);
       ctx.scale(-1, 1);
     }
+    if (pose) topple(creatureFallen(plan, recipe, pose, front), footX, footY);
     pen.paint(new Brush(ctx, mirrored ? -1 : 1), ['creature']);
     ctx.restore();
     return;
   }
   // Both sides are drawn with the weapon arm at the left; the back is flipped.
-  const flipped = front === Boolean(opts.mirrored);
-  const pen = new Pen();
-  drawParts(frameOf(recipe, pen, front));
+  const flipped = front === mirrored;
+  const f = frameOf(recipe, pen, front, undefined, pose);
+  drawParts(f);
   ctx.save();
   if (flipped) {
     ctx.translate(FIGURE_BOX.width, 0);
     ctx.scale(-1, 1);
   }
+  if (pose) topple(toppled(pose.lie, f.sk.height), FIGURE_BOX.footX, FIGURE_BOX.footY);
   pen.paint(new Brush(ctx, flipped ? -1 : 1), front ? FRONT_ORDER : BACK_ORDER);
   ctx.restore();
 }

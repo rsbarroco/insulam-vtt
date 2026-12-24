@@ -9,11 +9,13 @@ import type { Pen } from '../pen';
 import type { FigureRecipe } from '../types';
 import { drawBird, drawManta, drawStirge } from './air';
 import { drawBug } from './bugs';
+import type { Pose } from '../motion';
 import { Clay, own } from './clay';
 import { drawFish, drawFrog, drawSeahorse, drawSerpent, drawTentacled } from './crawl';
 import { drawBiped, drawDragon } from './dragon';
 import { drawFolk } from './folk';
 import { drawApe, drawGolem, drawSwarm } from './heavy';
+import { BUILDS, bodyWarp, fallen, type Build } from './moves';
 import { drawQuadruped } from './quadruped';
 import { drawElemental, drawOoze, drawPlant, drawSpirit, drawThing } from './strange';
 
@@ -64,8 +66,49 @@ function sizeOf(recipe: FigureRecipe): number {
   return size >= 20 && size <= 150 ? size / 100 : 1;
 }
 
-export function drawCreature(pen: Pen, plan: Plan, recipe: FigureRecipe, front: boolean): void {
-  plan.draw(
-    new Clay(pen, front, plan.box.footX, plan.box.footY, plan.unit * sizeOf(recipe), recipe)
+const idOf = (recipe: FigureRecipe): string => String(own(recipe.parts, 'body'));
+
+/** Half people keep the legs of what they are the rest of: they sink down where they stand. */
+const HALVES = { hip: 1, tall: 300, half: 60, fall: 'sink' } as const;
+function buildOf(recipe: FigureRecipe): Build | undefined {
+  const build = own(BUILDS, idOf(recipe)) as Build | undefined;
+  // On the wing it bobs, and drops when it is struck down; stone falls over, as flame cannot.
+  if (idOf(recipe) === 'bird' && own(recipe.parts, 'pose') === 'hover') return BUILDS.stirge;
+  if (own(recipe.parts, 'kind') === 'earth') return { ...BUILDS.golem, hip: 70 };
+  return build;
+}
+
+export function drawCreature(
+  pen: Pen,
+  plan: Plan,
+  recipe: FigureRecipe,
+  front: boolean,
+  pose?: Pose
+): void {
+  const { footX, footY } = plan.box;
+  const k = plan.unit * sizeOf(recipe);
+  const clay = new Clay(pen, front, footX, footY, k, recipe, pose);
+  const build = buildOf(recipe);
+  pen.bent(pose && build ? bodyWarp(build, pose, front, footX, footY, k) : null, () =>
+    plan.draw(clay)
   );
+}
+
+/** How a creature's whole drawing is turned as it goes down (moves.ts); null when it is not. */
+export function creatureFallen(
+  plan: Plan,
+  recipe: FigureRecipe,
+  pose: Pose,
+  front: boolean
+): ReturnType<typeof fallen> {
+  const k = plan.unit * sizeOf(recipe);
+  const legs = own(recipe.parts, 'lower') ?? 'legs';
+  if (idOf(recipe) === 'folk')
+    return legs === 'legs' || legs === 'goat'
+      ? fallen({ ...HALVES, fall: 'topple' }, pose.lie, 0, k, front)
+      : pose.lie > 0
+        ? { angle: -0.34 * (front ? 1 : -1) * pose.lie * (1 - pose.prop), dx: 8 * k, dy: 0, squash: 1 - 0.24 * Math.min(1, pose.lie) }
+        : null;
+  const build = buildOf(recipe);
+  return build ? fallen(build, pose.lie, pose.prop, k, front) : null;
 }

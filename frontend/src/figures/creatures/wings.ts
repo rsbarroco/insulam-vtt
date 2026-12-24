@@ -29,6 +29,16 @@ const onto =
       return c ? [at[0], at[1], c] : at;
     });
 
+/** The wing as it is beaten: turned about its shoulder, and shorter to the eye as it comes down. */
+function beaten(frame: WingFrame, beat: number): WingFrame {
+  if (!beat) return frame;
+  const side = frame.out[0] < 0 ? -1 : 1;
+  const angle = side * (beat > 0 ? -beat * 0.24 : -beat * 0.8);
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  const turn = ([x, y]: V2, by: number): V2 => [(x * c - y * s) * by, (x * s + y * c) * by];
+  return { ...frame, out: turn(frame.out, 1), up: turn(frame.up, beat < 0 ? 1 + beat * 0.42 : 1) };
+}
+
 const size = ({ out, up }: WingFrame) => (Math.hypot(...out) + Math.hypot(...up)) / 2;
 
 /** A wing of skin between long fingers. */
@@ -39,7 +49,7 @@ export function skinWing(
   arm: string,
   ragged = false
 ): void {
-  const q = onto(frame);
+  const q = onto(beaten(frame, pen.beat));
   const k = size(frame);
   const [membrane, bone] = frame.far ? [far(skin), far(arm)] : [skin, arm];
   const elbow: Pt = [0.2, 0.34];
@@ -123,7 +133,7 @@ export function featherWing(
   tip: string,
   spread = 1
 ): void {
-  const q = onto(frame);
+  const q = onto(beaten(frame, pen.beat));
   const k = size(frame);
   const [base, dark] = frame.far ? [far(feather), far(tip)] : [feather, tip];
   const wrist: V2 = [0.4, 0.78];
@@ -205,7 +215,7 @@ export function featherWing(
 
 /** A clear wing with veins: wasps, flies, sprites. */
 export function gauzeWing(pen: Pen, frame: WingFrame, colour: string): void {
-  const q = onto(frame);
+  const q = onto(beaten(frame, pen.beat));
   const web = q([
     [0, 0],
     [0.18, 0.34],

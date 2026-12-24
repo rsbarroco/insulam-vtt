@@ -1543,7 +1543,7 @@ export const PROP_ART: Record<PropKindId, PropArt> = {
       pen.part(pen.box(-0.2, -0.2, 1.95, 0.2, 0.2, 2.6), () => {
         const mid = pen.p(0, 0, 2.2);
         const g = ctx.createRadialGradient(mid.x, mid.y, 0, mid.x, mid.y, s * 0.62);
-        g.addColorStop(0, 'rgba(255, 224, 130, 0.6)');
+        g.addColorStop(0, `rgba(255, 224, 130, ${0.6 + 0.1 * Math.sin(pen.beat * TAU)})`);
         g.addColorStop(0.4, 'rgba(255, 200, 100, 0.2)');
         g.addColorStop(1, 'rgba(255, 190, 90, 0)');
         ctx.fillStyle = g;
@@ -1641,13 +1641,17 @@ export const PROP_ART: Record<PropKindId, PropArt> = {
             '#7a4e33'
           );
         }
-        const flame = (x: number, wide: number, tall: number, colour: string) => {
+        const flame = (x: number, wide: number, high: number, colour: string, quick = 1) => {
           const at = pen.p(0, 0, 0.12);
           const k = pen.look === 'top' ? 0.35 : 1;
           const px = at.x + x * s;
+          // Each tongue reaches up and leans in its own time.
+          const lick = Math.sin(pen.beat * TAU * quick);
+          const tall = high * (1 + 0.13 * lick);
+          const tip = px + 0.05 * s * Math.sin(pen.beat * TAU * (quick > 0 ? 2 : 1));
           ctx.fillStyle = colour;
           ctx.beginPath();
-          ctx.moveTo(px, at.y - tall * k * s);
+          ctx.moveTo(tip, at.y - tall * k * s);
           ctx.bezierCurveTo(
             px + wide * 0.25 * s,
             at.y - tall * 0.7 * k * s,
@@ -1662,19 +1666,19 @@ export const PROP_ART: Record<PropKindId, PropArt> = {
             at.y - tall * 0.36 * k * s,
             px - wide * 0.1 * s,
             at.y - tall * 0.52 * k * s,
-            px,
+            tip,
             at.y - tall * k * s
           );
           ctx.fill();
         };
-        flame(-0.09, 0.13, 0.46, '#ee6a2c');
-        flame(0.11, 0.12, 0.5, '#ee6a2c');
+        flame(-0.09, 0.13, 0.46, '#ee6a2c', 2);
+        flame(0.11, 0.12, 0.5, '#ee6a2c', -1);
         flame(0, 0.2, 0.76, '#f2792f');
-        flame(-0.05, 0.09, 0.34, '#ffb03e');
-        flame(0.02, 0.135, 0.52, '#ffb93f');
+        flame(-0.05, 0.09, 0.34, '#ffb03e', -2);
+        flame(0.02, 0.135, 0.52, '#ffb93f', 2);
         flame(0.01, 0.075, 0.31, '#fff0a6');
         for (let i = 0; i < 6; i++) {
-          const spark = pen.p((next() - 0.5) * 0.4, (next() - 0.5) * 0.4, 0.75 + next() * 0.5);
+          const spark = pen.p((next() - 0.5) * 0.4, (next() - 0.5) * 0.4, 0.75 + ((next() + pen.beat) % 1) * 0.5);
           ctx.fillStyle = 'rgba(255, 207, 90, 0.7)';
           ctx.beginPath();
           ctx.arc(spark.x, spark.y, s * 0.014, 0, TAU);
@@ -1693,14 +1697,17 @@ export const PROP_ART: Record<PropKindId, PropArt> = {
       pen.barPart([-0.4, 0, 2.2], [0.4, 0, 2.2], 0.055, DARK_WOOD);
       pen.part(pen.box(-0.34, -0.05, 0.7, 0.34, 0.01, 2.18), () => {
         const cloth = (c: Ctx, lit: Lit) => {
+          // The hem swings, and the folds go with it.
+          const sway = Math.sin(pen.beat * TAU) * 0.05;
+          const lift = Math.sin(pen.beat * TAU * 2) * 0.02;
           const trace = () => {
             c.beginPath();
             c.moveTo(0, 1.5);
             c.lineTo(0.68, 1.5);
-            c.quadraticCurveTo(0.72, 0.9, 0.67, 0.12);
-            c.lineTo(0.34, 0.36);
-            c.lineTo(0.01, 0.12);
-            c.quadraticCurveTo(-0.03, 0.9, 0, 1.5);
+            c.quadraticCurveTo(0.72 - sway * 0.6, 0.9, 0.67 + sway, 0.12 + lift);
+            c.lineTo(0.34 + sway * 0.9, 0.36);
+            c.lineTo(0.01 + sway, 0.12 - lift);
+            c.quadraticCurveTo(-0.03 - sway * 0.6, 0.9, 0, 1.5);
           };
           trace();
           c.fillStyle = lit(colour);
@@ -1714,7 +1721,7 @@ export const PROP_ART: Record<PropKindId, PropArt> = {
             [0.58, 0.08, true],
           ] as const) {
             c.fillStyle = dark ? 'rgba(40, 20, 60, 0.22)' : 'rgba(255, 240, 210, 0.2)';
-            c.fillRect(x, 0, w, 1.5);
+            c.fillRect(x + sway * 0.9, 0, w, 1.5);
           }
           c.strokeStyle = lit('#e6c063');
           c.lineWidth = 0.09;

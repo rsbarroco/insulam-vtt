@@ -20,6 +20,7 @@ import { extractCharacterHp } from '../../utils/characterHp';
 import { canControlToken } from '../../services/permissions';
 import { ackFrom, refuseRequest, type SocketAck } from '../ack';
 import { broadcastMapData, withinCeiling, type Token } from '../shared';
+import { attackPlay, harmPlay, healPlay, savePlay, sendRollWithPlay, shownArea, type CombatPlay } from '../combatPlay';
 import { bestEffort, campaignSockets, emitCharacterUpdated, stillInCampaign } from '../utils';
 import { getState as getCombatState, setState as setCombatState, endTimedZones, someoneActing, turnSerial, type SpellZone, type WeaponMark } from '../initiativeState';
 import { inZone, middleSquare, moveThrough, nearWall, wallLayout, withinMove, zoneDamage, zoneEndsRound, zoneSaveDeals, zoneSpellOf, type WallPlacement, type ZoneBoard } from '../../rules/dnd/spellZones';
@@ -1045,7 +1046,7 @@ async function offerHellishRebuke(
   const [target] = result.targets;
   const endured = await applyDealt(io, campaignId, map.id, [{ token: struck, sheet: struckSheet, dealt: target.dealt, hp: target.hp }]);
   const summary = [`${damaged.name} casts ${cast.option}`, result.summary, ...endured].join('; ');
-  await logRoll(io, socket, campaignId, saveBreakdown(result, action), damaged.name, summary, hiddenFromPlayers(damaged));
+  await logRoll(io, socket, campaignId, saveBreakdown(result, action), damaged.name, summary, hiddenFromPlayers(damaged), savePlay(map.id, damaged.id, [struck.id], action, result));
   commitUndo(campaignId, undo, summary);
 }
 
@@ -1521,7 +1522,8 @@ async function dividePreserveLife(
     },
     cleric.name,
     summary,
-    hiddenFromPlayers(cleric) || chosen.some(hiddenFromPlayers)
+    hiddenFromPlayers(cleric) || chosen.some(hiddenFromPlayers),
+    healPlay(map.id, cleric.id, chosen.map((token, index) => [token.id, plan.restored[index]]))
   );
   commitUndo(campaignId, undo, summary);
   ack?.({ ok: true, summary, healed: total, restored: chosen.map((token, index) => ({ tokenId: token.id, healed: plan.restored[index] })) });
@@ -1862,7 +1864,8 @@ async function castDarts(
     },
     caster.name,
     summary,
-    hiddenFromPlayers(caster) || targets.some(hiddenFromPlayers)
+    hiddenFromPlayers(caster) || targets.some(hiddenFromPlayers),
+    { mapId: map.id, by: caster.id, move: 'bolt', types: ['force'], targets: result.targets.map(({ dealt }, index) => ({ id: targets[index].id, outcome: 'hit', amount: dealt })) }
   );
   commitUndo(campaignId, undo, summary);
   ack?.({
@@ -2559,7 +2562,9 @@ async function logRoll(
   rolled: LoggedRoll,
   characterName: string,
   purpose: string,
-  secret: boolean
+  secret: boolean,
+  /** The same result for the board to show, to each member as much as they may see. */
+  play?: CombatPlay
 ): Promise<void> {
   const userId = socket.userId;
   if (!userId) return;
@@ -2590,11 +2595,12 @@ async function logRoll(
       secret,
     };
     if (!secret) {
-      io.to(campaignId).emit('dice.rolled', rollData);
+      if (play) await sendRollWithPlay(io, campaignId, rollData, play);
+      else io.to(campaignId).emit('dice.rolled', rollData);
       return;
     }
     for (const member of stillInCampaign(await campaignSockets(io, campaignId), campaignId)) {
-      if ((member as unknown as AuthenticatedFields).role === 'DM') member.emit('dice.rolled', rollData);
+      if ((member as unknown as AuthenticatedFields).role === 'DM') member.emit('dice.rolled', play ? { ...rollData, play } : rollData);
     }
   });
 }
@@ -3414,7 +3420,8 @@ async function heroicRallyAtTurnStart(io: Server, socket: AuthenticatedSocket, c
     },
     token.name,
     `${token.name} rallies (Survivor): Bloodied at the start of its turn, it regains ${amount} Hit Points`,
-    hiddenFromPlayers(token)
+    hiddenFromPlayers(token),
+    healPlay(map.id, null, [[token.id, amount]])
   );
 }
 onTurnStart(heroicRallyAtTurnStart);
@@ -4191,7 +4198,7 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
     }
   }
   const summary = [`${why}: ${result.summary}`, ...chain.defenseLines, ...chain.mightLines, ...lines, ...endured].join('; ');
-  await logRoll(io, socket, campaignId, saveBreakdown(result, action), caster.name, summary, hiddenFromPlayers(caster) || due.some(hiddenFromPlayers));
+  await logRoll(io, socket, campaignId, saveBreakdown(result, action), caster.name, summary, hiddenFromPlayers(caster) || due.some(hiddenFromPlayers), savePlay(map.id, null, due.map((token) => token.id), action, result));
   await resendInitiativeState(io, campaignId);
 }
 
@@ -4229,7 +4236,8 @@ async function zoneSpikes(io: Server, socket: AuthenticatedSocket, campaignId: s
     },
     token.name,
     summary,
-    hiddenFromPlayers(token)
+    hiddenFromPlayers(token),
+    harmPlay(map.id, token.id, dealt, [type])
   );
   await resendInitiativeState(io, campaignId);
 }
@@ -4277,7 +4285,8 @@ async function zoneBurn(io: Server, socket: AuthenticatedSocket, campaignId: str
     },
     token.name,
     summary,
-    hiddenFromPlayers(token)
+    hiddenFromPlayers(token),
+    harmPlay(map.id, token.id, dealt, damage.map((component) => component.type ?? 'fire'))
   );
   await resendInitiativeState(io, campaignId);
 }
@@ -4417,7 +4426,8 @@ async function castZone(
     { expression, total: 0, breakdown: { expression, rolls: [], total: 0, formula: expression } },
     caster.name,
     summary,
-    hiddenFromPlayers(caster)
+    hiddenFromPlayers(caster),
+    savePlay(map.id, caster.id, [], action, { targets: [] })
   );
   commitUndo(campaignId, undo, summary);
   ack?.({ ok: true, summary, ...(save ? { dc: save.dc, ability: save.ability } : {}), targets: [], ...(zone ? { zone } : {}) });
@@ -5803,7 +5813,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
               : 'Light extra attack, a Bonus Action'
             : null;
       const summary = [result.summary, ...(extraLabel ? [extraLabel] : []), ...result.bonuses, ...(mastered ? [mastered] : []), ...(spread ? [spread.line] : []), ...sacredLines, ...brutalLines, ...cunningLines, ...stunLines, ...riders, ...endured].join('; ');
-      await logRoll(io, socket, campaignId, breakdownOf(result), attackerToken.name, summary, secret);
+      await logRoll(io, socket, campaignId, breakdownOf(result), attackerToken.name, summary, secret, attackPlay(map.id, attackerId, targetId, action, result));
 
       commitUndo(campaignId, undo, summary);
       answer(ack, { ...result, summary });
@@ -5891,7 +5901,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         },
         token.name,
         summary,
-        hiddenFromPlayers(token)
+        hiddenFromPlayers(token),
+        harmPlay(map.id, tokenId, result.dealt, ['bludgeoning'])
       );
 
       commitUndo(campaignId, undo, summary);
@@ -6559,7 +6570,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           },
           token.name,
           summary,
-          hiddenFromPlayers(token)
+          hiddenFromPlayers(token),
+          healPlay(map.id, null, [[tokenId, healed.rolled + healed.bonus]])
         );
       } else if (tireless) {
         // A Magic action: it is the turn's action when none is taken yet.
@@ -6980,7 +6992,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         },
         caster.name,
         summary,
-        hiddenFromPlayers(caster) || hiddenFromPlayers(target)
+        hiddenFromPlayers(caster) || hiddenFromPlayers(target),
+        healPlay(map.id, casterId, [[target.id, rolled.total], ...(blessed > 0 ? [[casterId, blessed] as const] : [])])
       );
       commitUndo(campaignId, undo, summary);
       ack?.({ ok: true, summary, healed: rolled.total });
@@ -7026,7 +7039,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!last) return refuseRequest(socket, ack, 'There is no combat action to undo');
 
       const { map, characters } = await restoreSnapshot(campaignId, last);
-      if (map) await bestEffort('map after an undo', () => broadcastMapData(io, campaignId, map as unknown as Parameters<typeof broadcastMapData>[2]));
+      if (map) await bestEffort('map after an undo', () => broadcastMapData(io, campaignId, map as unknown as Parameters<typeof broadcastMapData>[2], 'everyone', { undone: true }));
       for (const character of characters) {
         const hp = extractCharacterHp(DND, (character.data ?? {}) as Record<string, unknown>);
         if (hp) io.to(campaignId).emit('character.hp.updated', { characterId: character.id, hp });
@@ -7470,7 +7483,10 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         await resendInitiativeState(io, campaignId);
       } else await spendAction(io, campaignId, sourceId, action.source === 'spell' || action.channel ? 'Magic' : action.name);
       const secret = hiddenFromPlayers(sourceToken) || targetTokens.some(hiddenFromPlayers);
-      await logRoll(io, socket, campaignId, saveBreakdown(result, action), sourceToken.name, summary, secret);
+      // An area that stays on the map shows as it appears there.
+      const area = shownArea(action, sourceToken);
+      const aimed = area && !placed ? { ...area, ...(point ? { at: point } : targetIds[0] ? { on: targetIds[0] } : {}) } : undefined;
+      await logRoll(io, socket, campaignId, saveBreakdown(result, action), sourceToken.name, summary, secret, savePlay(map.id, sourceId, targetIds, action, result, aimed));
       commitUndo(campaignId, undo, summary);
 
       if (ack) {

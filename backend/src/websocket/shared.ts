@@ -491,7 +491,9 @@ export async function broadcastMapData(
   io: Server,
   campaignId: string,
   map: MapData,
-  audience: 'everyone' | 'players' = 'everyone'
+  audience: 'everyone' | 'players' = 'everyone',
+  /** `undone`: the map as it was before a combat action the DM took back, so no browser shows the difference as healing. */
+  why: { undone?: true } = {}
 ): Promise<void> {
   const members = await campaignSockets(io, campaignId);
   const visibility = await getSpiritVisibilityBatch(
@@ -503,7 +505,7 @@ export async function broadcastMapData(
     if (audience === 'players' && member.role === 'DM') continue;
     const spiritVisible = member.role === 'DM' ? true : member.userId ? (visibility.get(member.userId) ?? false) : false;
     const mapData = filterMapData(map, member.role || 'PLAYER', spiritVisible, member.userId);
-    s.emit('map.changed', { mapId: map.id, mapData, spiritVisible });
+    s.emit('map.changed', { mapId: map.id, mapData, spiritVisible, ...why });
     // A page takes the heights and scenery from this, but keeps the walls and
     // lights it has of a map it is on already.
     if (member.role !== 'DM' && map.fogEnabled) {

@@ -30,13 +30,18 @@ import {
   type Point,
 } from './projection';
 import {
+  figureFrame,
   figureRaster,
+  frameMask,
   madeFigureMask,
   maskHit,
   pictureMask,
+  type FigureFrame,
   type FigureMask,
   type FigureSide,
 } from './figureRaster';
+import { posePicture } from './picturePose';
+import type { TokenMotion } from './sceneMotion';
 import type { WalkPose } from './figureWalk';
 import { placeLabels, type LabelPlacement, type Rect } from './labelPlacement';
 
@@ -83,6 +88,12 @@ export interface IsoToken {
   /** Hit points this viewer may see; none draws no bar. */
   readonly hp?: { readonly current: number; readonly max: number; readonly temp: number } | null;
   readonly conditions?: readonly string[];
+  /** It lies on the ground: at 0 hit points, or prone. */
+  readonly lies?: 'down' | 'prone' | null;
+  /** A thing and no creature: it does not breathe, act or fall. */
+  readonly stiff?: boolean;
+  /** The frame of motion it is in; none stands still. */
+  readonly motion?: TokenMotion | null;
 }
 
 /** What of the scene a token's drawing depends on. */
@@ -257,8 +268,13 @@ function maskFor(figure: IsoFigure, box: FigureBox): FigureMask | null {
     : pictureMask(pictureFor(figure, box.side));
 }
 
+/** How high a body on the ground reaches, in cells. */
+const LYING_CELLS = 0.7;
+const isLying = ({ motion }: IsoToken) => motion?.name === 'down' || motion?.name === 'prone';
+
 /** The top of a token's body, in iso pixels. */
 function bodyTop(token: IsoToken, foot: Point, view: IsoView): number {
+  if (isLying(token)) return foot.y - view.gridSize * reachOf(token.size) * LYING_CELLS;
   if (!token.figure) return discCentre(foot, token.size, view).y - tokenRadius(token.size, view);
   const box = figureBox({ ...token, figure: token.figure }, foot, view);
   return box.y + box.height * (maskFor(token.figure, box)?.top ?? 0);
@@ -320,11 +336,34 @@ function offCanvas(ctx: CanvasRenderingContext2D, box: FigureBox): boolean {
   const left = box.x * at.a + at.e;
   const top = box.y * at.d + at.f;
   return (
-    left > ctx.canvas.width ||
+    // A pose reaches past the box: an arm drawn back, a body on the ground.
+    left - box.width * at.a > ctx.canvas.width ||
     top > ctx.canvas.height ||
-    left + box.width * at.a < 0 ||
-    top + box.height * at.d < 0
+    left + box.width * 2 * at.a < 0 ||
+    top + box.height * 1.2 * at.d < 0
   );
+}
+
+type MadeFigure = Extract<IsoFigure, { kind: 'made' }>;
+
+/** The kept picture of a made figure in the motion it is in, or null when it stands or has none yet. */
+function frameOf(
+  { figure, motion }: IsoToken,
+  box: FigureBox,
+  pixels: number
+): FigureFrame | null {
+  if (!motion || figure?.kind !== 'made') return null;
+  return figureFrame(figure.recipe, box.side, box.mirrored, pixels, motion.name, motion.index);
+}
+
+function placeFrame(frame: FigureFrame, recipe: MadeFigure['recipe'], box: FigureBox) {
+  const unit = box.width / figureBoxOf(recipe).width;
+  return {
+    x: box.x + frame.x * unit,
+    y: box.y + frame.y * unit,
+    width: frame.width * unit,
+    height: frame.height * unit,
+  };
 }
 
 function drawFigureAt(
@@ -339,16 +378,30 @@ function drawFigureAt(
   if (offCanvas(ctx, box)) return;
   ctx.imageSmoothingQuality = 'high';
   if (figure.kind === 'made') {
+    const frame = frameOf(token, box, box.height * zoom);
+    if (frame) {
+      const at = placeFrame(frame, figure.recipe, box);
+      ctx.drawImage(frame.canvas, at.x, at.y, at.width, at.height);
+      return;
+    }
+    // Not a moment on its feet while the picture of it lying is drawn.
+    if (isLying(token)) return;
     const raster = figureRaster(figure.recipe, box.side, box.mirrored, box.height * zoom);
     if (raster) ctx.drawImage(raster, box.x, box.y, box.width, box.height);
     return;
   }
   const image = pictureFor(figure, box.side);
-  if (!box.mirrored) {
+  if (!box.mirrored && !token.motion) {
     ctx.drawImage(image, box.x, box.y, box.width, box.height);
     return;
   }
   ctx.save();
+  if (token.motion) posePicture(ctx, token.motion, box.side, box.mirrored, foot, box.height);
+  if (!box.mirrored) {
+    ctx.drawImage(image, box.x, box.y, box.width, box.height);
+    ctx.restore();
+    return;
+  }
   ctx.translate(box.x + box.width, box.y);
   ctx.scale(-1, 1);
   ctx.drawImage(image, 0, 0, box.width, box.height);
@@ -365,6 +418,7 @@ function drawRoundMarker(
   const radius = tokenRadius(token.size, view);
   const centre = discCentre(foot, token.size, view);
   const line = Math.max(1.5, radius * 0.08);
+  const { side, mirrored } = figureSide(token.walk?.facing ?? token.facing ?? FIRST_FACING, view);
 
   // The stand: a low foot the marker is slotted into.
   groundEllipse(ctx, foot, radius * 0.55);
@@ -374,6 +428,7 @@ function drawRoundMarker(
   ctx.strokeStyle = COLOURS.edge;
   ctx.stroke();
 
+  if (token.motion) posePicture(ctx, token.motion, side, mirrored, foot, radius * 2.4, true);
   ctx.beginPath();
   ctx.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
   ctx.fillStyle = token.colour;
@@ -592,8 +647,26 @@ function drawHead(
 }
 
 /** Whether a point, in iso pixels, is on a token's body. */
+/** Whether a point is on a body on the ground: its picture where that can be read, or the ground it covers. */
+function onLyingBody(at: Point, token: IsoToken, foot: Point, view: IsoView): boolean {
+  if (token.figure?.kind === 'made') {
+    const box = figureBox({ ...token, figure: token.figure }, foot, view);
+    const frame = frameOf(token, box, 1);
+    const mask = frame && frameMask(frame);
+    if (mask) {
+      const place = placeFrame(frame, token.figure.recipe, box);
+      const x = (at.x - place.x) / place.width;
+      const y = (at.y - place.y) / place.height;
+      return x >= 0 && x <= 1 && y >= 0 && y <= 1 && maskHit(mask, x, y);
+    }
+  }
+  const cells = view.gridSize * reachOf(token.size);
+  return Math.abs(at.x - foot.x) < cells * 0.65 && at.y < foot.y + cells * 0.25 && at.y > foot.y - cells * 0.5;
+}
+
 function onBody(at: Point, token: IsoToken, ground: Ground): boolean {
   const foot = tokenFoot(token, ground);
+  if (isLying(token)) return onLyingBody(at, token, foot, ground.view);
   if (!token.figure) {
     const centre = discCentre(foot, token.size, ground.view);
     return Math.hypot(at.x - centre.x, at.y - centre.y) <= tokenRadius(token.size, ground.view);

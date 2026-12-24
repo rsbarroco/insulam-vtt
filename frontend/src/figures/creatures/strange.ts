@@ -3,7 +3,9 @@
 // were never alive
 // ============================================
 
-import { ellipse, jitter, tube, type Brush, type Path } from '../pen';
+import { drive, held, STILL } from '../motion';
+import { ellipse, jitter, tube, turning, type Brush, type Path } from '../pen';
+import { armTurn } from './moves';
 import {
   Clay,
   comb,
@@ -238,8 +240,9 @@ export function drawOoze(c: Clay): void {
         w * 0.56 * k,
         w * 0.5 * k,
       ]);
-      pen.solid(path, hide, { shade: 6, light: 0.75 });
-      pen.flat(q(ellipse(pts[0][0] * 0.86, Y(pts[0][1]) + 6, 18, 18)), hide);
+      const [x, y] = [pts[0][0], Y(pts[0][1])];
+      c.arm(x < 0, q([[x, y]])[0], () => pen.solid(path, hide, { shade: 6, light: 0.75 }), 0.6);
+      pen.flat(q(ellipse(x * 0.86, y + 6, 18, 18)), hide);
     }
   pen.within(body, (b) => {
     b.fill(
@@ -421,7 +424,12 @@ export function drawElemental(c: Clay): void {
               [104, -148],
               [62, -172],
             ];
-      pen.solid(q(armP), side < 0 ? tones[1] : tones[0], { shade: 6, light: 0.8 });
+      c.arm(
+        side < 0,
+        q([[side * 52, -164]])[0],
+        () => pen.solid(q(armP), side < 0 ? tones[1] : tones[0], { shade: 6, light: 0.8 }),
+        0.7
+      );
     }
     pen.solid(flame(1, 0), tones[0], { shade: 0, light: 0 });
     pen.solid(flame(0.82, 6), tones[1], { shade: 0, contour: false, line: 0 });
@@ -709,6 +717,7 @@ export function drawElemental(c: Clay): void {
     ],
     far(stone)
   );
+  c.arm(false, q([[86, -190]])[0], () => {
   rock(
     [
       [70, -200, 1],
@@ -731,6 +740,7 @@ export function drawElemental(c: Clay): void {
     ],
     far(stone)
   );
+  }, 0.8);
   rock(
     [
       [-74, -64, 1],
@@ -801,6 +811,7 @@ export function drawElemental(c: Clay): void {
       ],
     ]
   );
+  c.arm(true, q([[-88, -180]])[0], () => {
   rock(
     [
       [-88, -196, 1],
@@ -837,6 +848,7 @@ export function drawElemental(c: Clay): void {
       ],
     ]
   );
+  }, 0.8);
   for (const [x, y, l] of [
     [-70, -226, 34],
     [-50, -236, 24],
@@ -988,6 +1000,8 @@ export function drawSpirit(c: Clay): void {
           [88, -124],
           [54, -144],
         ]);
+  const limb = (side: 1 | -1, draw: () => void) =>
+    c.arm(side < 0, q([[side * 54, -152]])[0], draw, 0.7);
   const hands = (side: 1 | -1) => {
     const [x, y] = side < 0 ? [-138, -138] : [138, -148];
     const bone = kind === 'shadow' ? cloak : lightOf(hide, 0.25);
@@ -1009,8 +1023,10 @@ export function drawSpirit(c: Clay): void {
         { shade: 1, alpha }
       );
   };
-  hands(1);
-  pen.solid(sleeve(1), far(cloak), { shade: 7, alpha });
+  limb(1, () => {
+    hands(1);
+    pen.solid(sleeve(1), far(cloak), { shade: 7, alpha });
+  });
   pen.solid(robe, cloak, { shade: 12, alpha, light: 0.7 });
   pen.within(robe, (b) => {
     for (const l of [
@@ -1048,8 +1064,10 @@ export function drawSpirit(c: Clay): void {
       kind === 'shadow' ? 0 : 0.34
     );
   });
-  hands(-1);
-  pen.solid(sleeve(-1), cloak, { shade: 7, alpha, light: 0.7 });
+  limb(-1, () => {
+    hands(-1);
+    pen.solid(sleeve(-1), cloak, { shade: 7, alpha, light: 0.7 });
+  });
   if (kind === 'ghost' || kind === 'specter') {
     // A face still its own, with hair adrift.
     const hair = kind === 'ghost' ? lightOf(hide, 0.35) : shadeOf(hide, 0.35);
@@ -1512,7 +1530,15 @@ export function drawPlant(c: Clay): void {
         [62 * k, 56 * k, 60 * k]
       ),
     ];
-    c.mass([legs[1], armP(1)], far(leaf), { shade: 8 });
+    const step = (side: 1 | -1, path: Path) =>
+      c.legPath(side < 0 ? 0 : 0.5, [0, 0, side < 0 ? -6 : 4], 70, path, -side, 20);
+    const swung = (side: 1 | -1): Path => {
+      const [x, y] = q([[side * 55, -156]])[0];
+      const angle = c.pose === STILL ? 0 : armTurn(c.pose, side < 0) * 0.8;
+      const turn = turning(angle, x, y);
+      return armP(side).map(([px, py]) => turn(px, py));
+    };
+    c.mass([step(1, legs[1]), swung(1)], far(leaf), { shade: 8 });
     const heap = q([
       [-92, -120],
       [-88, -178],
@@ -1525,8 +1551,9 @@ export function drawPlant(c: Clay): void {
       [0, -40],
       [-62, -54],
     ]);
-    pen.mass([heap, legs[0], armP(-1)], leaf, { shade: 12 });
-    pen.withinAny([heap, legs[0], armP(-1)], (b) => {
+    const shapes = [heap, step(-1, legs[0]), swung(-1)];
+    pen.mass(shapes, leaf, { shade: 12 });
+    pen.withinAny(shapes, (b) => {
       for (let i = 0; i < 46; i++) {
         const [x, y] = [-120 + jitter(i) * 216, -236 + jitter(i + 50) * 240];
         b.stroke(
@@ -1569,17 +1596,23 @@ export function drawPlant(c: Clay): void {
       [118, -30],
       [106, -22],
     ])
-      pen.solid(
-        tube(
-          q([
-            [x, y - 8],
-            [x - 5, y + 10],
-            [x + 2, y + 24],
-          ]),
-          [11 * k, 8 * k, 2]
-        ),
-        hide,
-        { shade: 1.4 }
+      c.arm(
+        x < 0,
+        q([[x < 0 ? -55 : 55, -156]])[0],
+        () =>
+          pen.solid(
+            tube(
+              q([
+                [x, y - 8],
+                [x - 5, y + 10],
+                [x + 2, y + 24],
+              ]),
+              [11 * k, 8 * k, 2]
+            ),
+            hide,
+            { shade: 1.4 }
+          ),
+        0.8
       );
     if (front) {
       pen.flat(
@@ -1725,7 +1758,7 @@ export function drawPlant(c: Clay): void {
     shadeOf(leaf, 0.25),
     11
   );
-  for (const [l, w, near] of legs) {
+  const root = ([l, w, near]: (typeof legs)[number]) => {
     const tone = near ? hide : far(hide);
     const [x, y] = l[2];
     for (const [dx, dy] of front
@@ -1759,8 +1792,12 @@ export function drawPlant(c: Clay): void {
       tone,
       { shade: 7 }
     );
-  }
-  const bough = (side: 1 | -1) => {
+  };
+  for (const one of legs)
+    c.leg(one[2] ? 0 : 0.5, [0, 0, -one[0][2][1]], 80, () => root(one), one[2] ? 1 : -1, 22);
+  const bough = (side: 1 | -1) =>
+    c.arm(side < 0, q([[side * 45, -187]])[0], () => boughAt(side), 0.85);
+  const boughAt = (side: 1 | -1) => {
     const tone = side < 0 ? hide : far(hide);
     const l: Path =
       side < 0
@@ -1953,7 +1990,11 @@ export function drawThing(c: Clay): void {
     const steel = c.colour('hide', '#b9c4cf');
     const gold = c.colour('mark', '#d19a3a');
     halo(c, 0, -150, 120, c.colour('eyes', '#7fd0f0'), 0.3);
-    const s = spot(c.ox, c.oy - 150 * k, k, front ? 0.42 : -0.42);
+    // It fences by itself: what an arm would do, the blade does.
+    const { lie, act, t } = c.pose;
+    const cut = act === 'strike' ? drive(t) * (t < 0.42 ? 1 : 1.5) : act ? held(t, 0.4, 0.6) * 3 : 0;
+    const lean = (0.42 - cut * 0.9 + 1.2 * lie) * (front ? 1 : -1);
+    const s = spot(c.ox, c.oy - (150 - 118 * Math.min(1, lie)) * k, k, lean);
     pen.solid(
       s.ps([
         [-13, -40, 1],
@@ -2184,7 +2225,9 @@ export function drawThing(c: Clay): void {
       true,
     ],
   ] as Array<[Path, boolean]>)
-    pen.solid(tube(q(l), [28 * k, 22 * k, 16 * k, 5 * k]), near ? goo : far(goo), { shade: 4 });
+    c.arm(near, q([l[0]])[0], () =>
+      pen.solid(tube(q(l), [28 * k, 22 * k, 16 * k, 5 * k]), near ? goo : far(goo), { shade: 4 })
+    );
   if (front) {
     // The lid, thrown back.
     box(
@@ -2514,7 +2557,9 @@ function drawXorn(c: Clay): void {
   const hide = c.colour('hide', '#8a7a6a');
   const mark = c.colour('mark', '#5b4a40');
   const claw = c.colour('horn', '#d8ccb0');
-  const leg = (x: number, y: number, tone: string) => {
+  const leg = (x: number, y: number, tone: string) =>
+    c.leg(x < 0 ? 0 : 0.5, [0, 0, -y], 60, () => legAt(x, y, tone), x < 0 ? 1 : -1, 16);
+  const legAt = (x: number, y: number, tone: string) => {
     pen.solid(
       tube(
         q([
@@ -2540,7 +2585,9 @@ function drawXorn(c: Clay): void {
           claw
         );
   };
-  const arm = (points: Path, tone: string) => {
+  const arm = (points: Path, tone: string) =>
+    c.arm(points[0][0] < 0, q([points[0]])[0], () => armAt(points, tone), 0.7);
+  const armAt = (points: Path, tone: string) => {
     pen.solid(tube(q(points), [36 * k, 30 * k, 27 * k, 24 * k]), tone, { shade: 6 });
     const [x, y] = points[3];
     const s = Math.sign(x) || 1;

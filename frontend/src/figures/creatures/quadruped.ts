@@ -226,7 +226,20 @@ export function drawQuadruped(c: Clay, headless = false): void {
   const foreX = (side: 1 | -1) => back * 0.66 - side * stride * 0.5;
   const hindX = (side: 1 | -1) => -back * 0.72 + side * stride * 0.5;
   const middle = c.part('legs', 'four') === 'six' ? -back * 0.7 : 0;
-  const leg = (fore: boolean, side: 1 | -1, shift = 0): Path => {
+  // Legs across from each other step together.
+  const turnOf = (fore: boolean, side: 1 | -1, shift: number) =>
+    (fore === side > 0 ? 0 : 0.5) + (shift ? 0.5 : 0);
+  const reach = Math.min(32, H * 0.3);
+  const leg = (fore: boolean, side: 1 | -1, shift = 0): Path =>
+    c.legPath(
+      turnOf(fore, side, shift),
+      [fore ? foreX(side) + shift : hindX(side), side * (stance + sprawl), 0],
+      H * 0.66,
+      standing(fore, side, shift),
+      fore ? 1 : -1,
+      reach
+    );
+  const standing = (fore: boolean, side: 1 | -1, shift: number): Path => {
     const [foreAt, hindAt] = [foreX(side) + shift, hindX(side)];
     const s = side * stance;
     const out = side * (stance + sprawl);
@@ -261,7 +274,16 @@ export function drawQuadruped(c: Clay, headless = false): void {
     );
   };
 
-  const foot = (fore: boolean, side: 1 | -1, shift = 0): void => {
+  const foot = (fore: boolean, side: 1 | -1, shift = 0): void =>
+    c.leg(
+      turnOf(fore, side, shift),
+      [fore ? foreX(side) + shift : hindX(side), side * (stance + sprawl), 0],
+      H * 0.66,
+      () => footAt(fore, side, shift),
+      fore ? 1 : -1,
+      reach
+    );
+  const footAt = (fore: boolean, side: 1 | -1, shift: number): void => {
     const out = side * (stance + sprawl);
     const a = fore ? foreX(side) + 3 + shift : hindX(side) - 2;
     const w = f.leg[2];
@@ -783,10 +805,13 @@ export function drawQuadruped(c: Clay, headless = false): void {
     drawHorns(pen, front, horns, coat.horn, x, y, u, true);
   };
 
-  const tail = () =>
-    drawTail(c, c.part('tail', 'bushy'), coat, [-back + 3, 0, H * 0.99 - rump * 0.28], H);
+  const tail = () => {
+    const root: P3 = [-back + 3, 0, H * 0.99 - rump * 0.28];
+    c.wag(0.12, at(root), () => drawTail(c, c.part('tail', 'bushy'), coat, root, H));
+  };
 
-  const wing = (near: boolean) => {
+  const wing = (near: boolean) => c.winged(false, () => wingAt(near));
+  const wingAt = (near: boolean) => {
     if (wings === 'none') return;
     const root = at([back * 0.42, near ? stance * 0.75 : -stance * 0.6, H - 8]);
     const reach = Number(c.part('span', '100')) / 100;

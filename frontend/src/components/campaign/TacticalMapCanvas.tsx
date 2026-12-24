@@ -83,6 +83,7 @@ import { cellKey, computeReach, FALL_FEET, fallDamageDice, impassableUnder, path
 import {
   reachObstacles,
   isProne,
+  lyingOf,
   movingSpeed,
 } from './map/iso/tacticalStats';
 import api from '@/services/api';
@@ -110,7 +111,9 @@ import { beginWalk, onTheirWalks, type Walk } from './map/iso/figureWalk';
 import { facingAfterWalk, straightWalk, walkedPath } from '@/figures/tokenWalk';
 import { isRoundMarker, standInFor } from '@/figures/standIn';
 import type { Figure } from '@/figures/types';
-import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { useMotionLevel } from '@/utils/motionSetting';
+import { useSceneMotion } from './map/iso/useSceneMotion';
+import { MotionControl } from './map/MotionControl';
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
@@ -136,6 +139,9 @@ const BRUSHES: ReadonlyArray<{ mode: BrushMode; icon: typeof ArrowUp; label: str
   { mode: 'difficult', icon: Shrub, label: 'Mark Difficult Terrain (start on a marked square to clear)' },
   { mode: 'blocked', icon: Ban, label: 'Mark impassable squares: trees, rocks, objects (start on a marked square to clear)' },
 ];
+
+/** A figure on the ground is solid enough to be seen, and fainter than one that stands. */
+const DOWNED_FIGURE_ALPHA = 0.85;
 
 const cellOf = (position: { x: number; y: number }): Cell => ({ x: Math.floor(position.x), y: Math.floor(position.y) });
 
@@ -578,7 +584,8 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
   // ── Walking ────────────────────────────────────────────────────────────
   // A token moved, by anyone, is at its new square at once; only its drawing
   // walks there. With reduced motion there are no walks, so it jumps.
-  const reducedMotion = useReducedMotion();
+  const motionLevel = useMotionLevel();
+  const reducedMotion = motionLevel !== 'full';
   const walksRef = useRef(new Map<string, Walk>());
   const startWalk = useCallback(
     (token: Token, squares: readonly Cell[]) => {
@@ -620,7 +627,11 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     () =>
       visibleTokens.map((token) => {
         let alpha = 1;
-        if (isTokenDowned(token, characterHpCache)) alpha = DOWNED_TOKEN_ALPHA;
+        const figure = loadedFigure(token.figure ?? standInFor(token, isDM && !look.previewing), figurePictures);
+        const stiff = token.type === TokenType.OBJECT;
+        const lies = lyingOf(token, characterHpCache);
+        // A figure lies there to be seen; a round marker says it by fading.
+        if (isTokenDowned(token, characterHpCache)) alpha = figure && !stiff ? DOWNED_FIGURE_ALPHA : DOWNED_TOKEN_ALPHA;
         if (token.layer === TokenLayer.SPIRIT) alpha = Math.min(alpha, 0.6);
         // Only the DM is sent a hidden token.
         if (!token.visible) alpha = Math.min(alpha, 0.5);
@@ -632,7 +643,9 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
           image: cachedTokenImage(token, tokenImages),
           colour: placeholderColor(token),
           initial: (token.name || '?').charAt(0).toUpperCase(),
-          figure: loadedFigure(token.figure ?? standInFor(token, isDM && !look.previewing), figurePictures),
+          figure,
+          stiff,
+          lies,
           facing: token.facing,
           name: tokenDisplayName(token),
           hp: visibleTokenHp(token, characterHpCache, isDM && !look.previewing),
@@ -879,6 +892,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
   const zoneScene = useMemo(
     () =>
       zonesInSight(spellZones, known).map((zone) => ({
+        id: zone.id,
         spell: zone.spell,
         cells: new Set(zone.cells.map((cell) => `${cell.x},${cell.y}`)),
         look: zone.look,
@@ -916,6 +930,14 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
   const labelMemoryRef = useRef<LabelMemory>({ placement: null });
 
   const { passing } = look;
+  const life = useSceneMotion({
+    socket,
+    map: currentMap,
+    level: motionLevel,
+    tokens: sceneTokens,
+    zones: zoneScene,
+    built: look.built,
+  });
   // ── Drawing ────────────────────────────────────────────────────────────
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -923,6 +945,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     if (!canvas || !ctx || !view || canvasSize.width === 0) return;
     let frame = 0;
     const draw = () => {
+      const now = performance.now();
       const ratio = window.devicePixelRatio || 1;
       const width = Math.round(canvasSize.width * ratio);
       const height = Math.round(canvasSize.height * ratio);
@@ -930,16 +953,18 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         canvas.width = width;
         canvas.height = height;
       }
-      beginRasterFrame();
+      const moving = life.step(passing(onTheirWalks(sceneTokens, walksRef.current, now, boardHeights)), now);
+      beginRasterFrame(moving.length);
       drawIsoScene(
         ctx,
         {
           view,
           heights: boardHeights,
-          built,
+          built: built && { ...built, beat: life.beat(now) },
           mapImage,
           showGrid,
-          tokens: passing(onTheirWalks(sceneTokens, walksRef.current, performance.now(), boardHeights)),
+          tokens: moving,
+          motion: life.painter(now, { view, heights: boardHeights, tokens: moving, sight: known, built, zones: zoneScene }),
           sight: known,
           walls,
           pointedDoorId,
@@ -957,10 +982,19 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
         { width, height }
       );
       // One frame more after a walk ends draws the token standing.
-      if (endRasterFrame() || walksRef.current.size > 0) frame = requestAnimationFrame(draw);
+      if (endRasterFrame() || walksRef.current.size > 0 || life.running(now)) again();
+      else life.whenNext(now, again);
     };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    const again = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(draw);
+    };
+    again();
+    const forget = life.onWake(again);
+    return () => {
+      forget();
+      cancelAnimationFrame(frame);
+    };
   }, [
     view,
     boardHeights,
@@ -984,6 +1018,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
     passing,
     camera,
     canvasSize,
+    life,
   ]);
 
   // ── Pointer ────────────────────────────────────────────────────────────
@@ -1671,6 +1706,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
               }}
             />
           )}
+          <MotionControl />
           {viewSwitch && (
             <>
               <div className="w-px h-6 bg-moss-green/20" aria-hidden="true" />

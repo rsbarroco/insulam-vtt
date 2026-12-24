@@ -82,7 +82,7 @@ describe('AttackMenu for an Evoker', () => {
     await waitFor(() =>
       expect(socket.resolveSave).toHaveBeenCalledWith({
         sourceId: 'hero',
-        targetIds: ['hero', 'ogre', 'ally'],
+        targetIds: ['ogre', 'hero', 'ally'],
         action: 0,
         slotLevel: 3,
         sculpt: { targetIds: ['ally'] },

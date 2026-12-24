@@ -189,8 +189,8 @@ describe('standAnchor', () => {
   it('keeps a walker behind a taller tile in front until it has climbed', () => {
     const heights = withHeight(createHeightGrid(8, 8), 4, 3, 4);
     const at = { x: 3.4, y: 3 };
-    const climbing = token({ walk: { at, height: 1, facing: 1 } });
-    const up = token({ walk: { at, height: 4, facing: 1 } });
+    const climbing = token({ walk: { at, height: 1, facing: 1, squares: 0 } });
+    const up = token({ walk: { at, height: 4, facing: 1, squares: 0 } });
     expect(standAnchor(climbing, { view: view(), heights })).toEqual({ x: 3, y: 3 });
     expect(standAnchor(up, { view: view(), heights })).toEqual({ x: 4, y: 3 });
   });
@@ -280,7 +280,7 @@ describe('pickToken', () => {
   it('finds a walking token where it is drawn', () => {
     const walking = token({
       figure: picture(),
-      walk: { at: { x: 1, y: 3 }, height: 0, facing: 1 },
+      walk: { at: { x: 1, y: 3 }, height: 0, facing: 1, squares: 0 },
     });
     const drawn = tokenFoot(walking, ground);
     const standing = tokenFoot(token(), ground);

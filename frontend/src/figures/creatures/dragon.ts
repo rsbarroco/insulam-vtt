@@ -132,6 +132,12 @@ export function drawDragon(c: Clay): void {
       ];
 
   const leg = (fore: boolean, side: 1 | -1) => {
+    const at0: P3 = [(fore ? 46 : -44) - side * (fore ? 7 : -5), side * 34, 0];
+    const turn = fore === side > 0 ? 0 : 0.5;
+    const made = g.leg(turn, at0, 62, () => legAt(fore, side), fore ? 1 : -1, 17);
+    return { ...made, path: g.legPath(turn, at0, 62, made.path, fore ? 1 : -1, 17) };
+  };
+  const legAt = (fore: boolean, side: 1 | -1): { path: Path; tone: string } => {
     const tone = side < 0 ? far(hide) : hide;
     const s = side * 27;
     const x = (fore ? 46 : -44) - side * (fore ? 7 : -5);
@@ -209,7 +215,8 @@ export function drawDragon(c: Clay): void {
     return { path, tone };
   };
 
-  const tail = () => {
+  const tail = () => c.wag(0.055, at([-46, 0, 60]), tailAt);
+  const tailAt = () => {
     const t = age.tail;
     const line: P3[] = front
       ? [
@@ -299,7 +306,9 @@ export function drawDragon(c: Clay): void {
       up: [left ? -20 * r : 22 * r, -138 * r] as const,
       far: !near,
     };
-    skinWing(pen, frame, coat.wing, hide, c.part('age', 'adult') === 'ancient');
+    c.winged(false, () =>
+      skinWing(pen, frame, coat.wing, hide, c.part('age', 'adult') === 'ancient')
+    );
   };
 
   const torso = g.limb(
@@ -577,7 +586,16 @@ export function drawBiped(c: Clay): void {
       : [72, 0, 166];
   const hipH = 112;
 
-  const leg = (side: 1 | -1) => {
+  const leg = (side: 1 | -1) =>
+    c.leg(
+      side > 0 ? 0 : 0.5,
+      [side * -9, side * 28 * bulk, 0],
+      hipH * 0.9,
+      () => legAt(side),
+      side > 0 ? 1 : -0.4,
+      27
+    );
+  const legAt = (side: 1 | -1) => {
     const s = side * 26 * bulk;
     const x = side * -9 - 8;
     const tone = side < 0 ? far(feathered ? coat.horn : hide) : feathered ? coat.horn : hide;
@@ -639,7 +657,8 @@ export function drawBiped(c: Clay): void {
       c.mass([upper], thigh, { shade: 7 });
     } else c.mass([upper, shin], thigh, { shade: 7 });
   };
-  const tail = () => {
+  const tail = () => c.wag(0.05, at([-40, 0, 118]), tailAt);
+  const tailAt = () => {
     const end = c.part('tail', 'long');
     if (end === 'fan') {
       const [x, y] = at([-62, 0, 122]);
@@ -793,7 +812,8 @@ export function drawBiped(c: Clay): void {
         coat.horn
       );
   };
-  const arms = (side: 1 | -1) => {
+  const arms = (side: 1 | -1) => c.arm(side > 0, at([50, side * 26, 126]), () => armAt(side), 0.7);
+  const armAt = (side: 1 | -1) => {
     if (c.part('arms', 'small') === 'none') return;
     const big = c.part('arms', 'small') === 'large' ? 1.7 : 1;
     const tone = side < 0 ? far(hide) : hide;
@@ -827,7 +847,8 @@ export function drawBiped(c: Clay): void {
         coat.horn
       );
   };
-  const wing = (near: boolean) => {
+  const wing = (near: boolean) => c.winged(false, () => wingAt(near));
+  const wingAt = (near: boolean) => {
     if (wings === 'none') return;
     const root = at([14, near ? 24 : -20, 150]);
     const left = near === front;
