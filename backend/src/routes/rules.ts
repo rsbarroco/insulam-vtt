@@ -16,11 +16,12 @@ import { campaignMember } from '../middleware/compose';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { readCharacterRules } from '../utils/characterRules';
-import { CharacterChoicesSchema } from '../validators/characterBuild';
+import { BuildDraftSchema, CharacterChoicesSchema } from '../validators/characterBuild';
 import { CLASSES, improvements, type Tracks } from '../rules/dnd/advancement';
 import { allClasses } from '../rules/dnd/classes';
 import { allBackgrounds, allFeats, allSpecies } from '../rules/dnd/origins';
 import { buildCharacter, classSkillChoices, featPointsRule } from '../rules/dnd/buildCharacter';
+import { buildQuestions } from '../rules/dnd/buildQuestions';
 import { choiceCatalogue, FEATURE_CHOICES } from '../rules/dnd/featureChoices';
 import { hasSpeciesSpells, speciesSpellsOf } from '../rules/dnd/grantedSpells';
 import { allRules, RULES_SOURCE } from '../rules/dnd/rulesText';
@@ -121,9 +122,32 @@ router.get('/:campaignId/rules/dnd/reference', campaignMember, async (req: Authe
 });
 
 /**
+ * POST /api/campaigns/:campaignId/rules/dnd/build/questions
+ * What the choices made so far give to choose, each with the options the
+ * character can take now, and the parts of the choices the answers make.
+ * Stores nothing.
+ * Requires: Campaign membership (any role)
+ */
+router.post('/:campaignId/rules/dnd/build/questions', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rules = await rulesOf(req.params.campaignId);
+    if (!rules) return res.status(404).json(NOT_DND);
+    const parsed = BuildDraftSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return res.status(400).json({ error: 'Validation Error', message: issue ? `${issue.path.join('.') || 'choices'}: ${issue.message}` : 'Invalid choices' });
+    }
+    return res.status(200).json(buildQuestions(parsed.data, rules));
+  } catch (error) {
+    logger.error('Error reading what a character still chooses', { err: error });
+    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to work out the choices' });
+  }
+});
+
+/**
  * POST /api/campaigns/:campaignId/rules/dnd/build
  * The D&D 5e sheet a set of choices makes under the campaign's rules, or
- * everything wrong with the choices. Stores nothing.
+ * everything wrong with the choices or left to choose. Stores nothing.
  * Requires: Campaign membership (any role)
  */
 router.post('/:campaignId/rules/dnd/build', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
@@ -138,6 +162,11 @@ router.post('/:campaignId/rules/dnd/build', campaignMember, async (req: Authenti
     }
     const built = buildCharacter(parsed.data, rules);
     if (!built.ok) return res.status(400).json({ error: 'Validation Error', message: built.errors[0], errors: built.errors });
+    // A choice the rules ask for and the player has not made would be missing from the sheet without a word.
+    if (built.open.length > 0) {
+      const errors = built.open.map(({ title, missing }) => `Still to choose: ${title}${missing > 1 ? ` (${missing} more)` : ''}`);
+      return res.status(400).json({ error: 'Validation Error', message: errors[0], errors });
+    }
     return res.status(200).json({ sheet: built.sheet, summary: built.summary });
   } catch (error) {
     logger.error('Error building a character', { err: error });

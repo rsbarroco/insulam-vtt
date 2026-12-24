@@ -50,7 +50,8 @@ export interface Spell {
 const SPELLS: readonly Spell[] = catalogue.spells;
 const BY_KEY = new Map<string, Spell>();
 const key = (name: string) => name.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-for (const spell of SPELLS) BY_KEY.set(spell.id, spell);
+// By its name as printed too: most lookups are by it, and need nothing worked out.
+for (const spell of SPELLS) BY_KEY.set(spell.id, spell).set(spell.name, spell);
 
 /** The attribution the licence asks for, as the document words it. */
 export const SRD_ATTRIBUTION: string = catalogue.attribution;
@@ -62,7 +63,7 @@ export function allSpells(): readonly Spell[] {
 
 /** A spell by its id or its name, whatever the case and apostrophes. */
 export function findSpell(name: string | null | undefined): Spell | null {
-  return name ? (BY_KEY.get(key(name)) ?? null) : null;
+  return name ? (BY_KEY.get(name) ?? BY_KEY.get(key(name)) ?? null) : null;
 }
 
 export interface SpellFilter {

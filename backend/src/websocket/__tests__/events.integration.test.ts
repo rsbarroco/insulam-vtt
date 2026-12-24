@@ -84,7 +84,8 @@ async function resetGameState() {
       tokens: toJson(seedTokens()),
       wallSegments: toJson(seedWalls()),
       fogData: Prisma.JsonNull,
-      fogEnabled: true,
+      // Under fog players are sent only what is revealed (playerFog.integration.test.ts).
+      fogEnabled: false,
       lights: toJson([]),
     },
   });
@@ -408,6 +409,10 @@ describe('walls & doors', () => {
 // ── 4. Fog of war ────────────────────────────────────────────────────────────
 
 describe('fog of war', () => {
+  beforeEach(async () => {
+    await prisma.map.update({ where: { id: mapId }, data: { fogEnabled: true } });
+  });
+
   it('DM fog reveal: DM gets full state, player gets revealed cells, state persists', async () => {
     const dm = await server.connectAndAuth(dmCookie, campaignId);
     const player = await server.connectAndAuth(player1Cookie, campaignId);

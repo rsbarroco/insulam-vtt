@@ -86,9 +86,10 @@ export interface TokenVisibility {
  * Written out here because the draw loop and the hover panel both need it and
  * used to disagree. Drawing skipped fogged tokens; hit testing did not, so the
  * lower-left panel happily named a creature standing in unrevealed dark that
- * the player could not see and had been given no other hint about. Fog is a
- * *rendering* filter — the token really is in the client's data, unlike a
- * DM-hidden one, which the server never sends at all.
+ * the player could not see and had been given no other hint about. The server
+ * leaves out of what it sends a player the tokens this hides from them, by the
+ * same rule (backend/src/utils/fogMask.ts); it is what the DM's Preview Player
+ * View goes by, and the safeguard on a player's own page.
  *
  * Deliberately excludes the dragged-token skip: that is a drawing concern (it
  * is drawn as a ghost instead), and a dragged token must stay hit-testable.

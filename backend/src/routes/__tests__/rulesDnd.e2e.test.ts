@@ -10,6 +10,8 @@
 
 import { randomUUID } from 'crypto';
 import request from 'supertest';
+import type { CharacterChoices } from '../../rules/dnd/buildCharacter';
+import { completed } from '../../rules/dnd/__tests__/helpers/levelling';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
@@ -24,7 +26,7 @@ let otherSystemId: string;
 let player: ReturnType<typeof request.agent>;
 let outsider: ReturnType<typeof request.agent>;
 
-const choices = {
+const partial: CharacterChoices = {
   name: 'Brann',
   species: 'Dwarf',
   background: 'Soldier',
@@ -36,6 +38,8 @@ const choices = {
   skills: ['arcana', 'perception'],
   improvements: [{ level: 4, feat: 'Grappler', featPoints: { str: 1 }, abilityPoints: { int: 2 } }],
 };
+/** Every choice made, those not named answered with the first options. */
+const choices = completed(partial);
 
 beforeAll(async () => {
   const stamp = randomUUID().slice(0, 8);
@@ -153,21 +157,21 @@ describe('POST /api/campaigns/:campaignId/rules/dnd/build', () => {
   });
 
   it('writes the options chosen for a feature under the names the server reads', async () => {
-    const res = await player.post(`/api/campaigns/${campaignId}/rules/dnd/build`).send({ ...choices, featureChoices: { fightingStyleFighter: ['Defense'] } });
+    const res = await player.post(`/api/campaigns/${campaignId}/rules/dnd/build`).send(completed({ ...partial, featureChoices: { fightingStyleFighter: ['Defense'] } }));
     expect(res.status).toBe(200);
     expect(res.body.sheet.featuresAndTraits.map((entry: { name: string }) => entry.name)).toContain('Defense (Fighting Style feat)');
-    const refused = await player.post(`/api/campaigns/${campaignId}/rules/dnd/build`).send({ ...choices, featureChoices: { metamagic: ['Careful Spell'] } });
+    const refused = await player.post(`/api/campaigns/${campaignId}/rules/dnd/build`).send({ ...choices, featureChoices: { ...choices.featureChoices, metamagic: ['Careful Spell'] } });
     expect([refused.status, refused.body.errors]).toEqual([400, ['This character has no Metamagic to choose']]);
   });
 
   it('writes the starting equipment and the spells chosen, and checks them', async () => {
     const wizard = {
-      class: 'Wizard',
+      class: 'Wizard' as const,
       cantrips: ['Fire Bolt', 'Mage Hand', 'Ray of Frost', 'Light'],
       spellbook: ['Detect Magic', 'Feather Fall', 'Mage Armor', 'Magic Missile', 'Sleep', 'Thunderwave', 'Shield', 'Misty Step', 'Web', 'Shatter', 'Grease', 'Find Familiar'],
       prepared: ['Magic Missile', 'Shield', 'Misty Step', 'Web', 'Thunderwave', 'Sleep', 'Mage Armor'],
     };
-    const res = await player.post(`/api/campaigns/${campaignId}/rules/dnd/build`).send({ ...choices, equipment: { class: 'A', background: 'A' }, spells: [wizard] });
+    const res = await player.post(`/api/campaigns/${campaignId}/rules/dnd/build`).send(completed({ ...partial, equipment: { class: 'A', background: 'A' }, spells: [wizard] }));
     expect([res.status, res.body.errors]).toEqual([200, undefined]);
     expect(res.body.sheet.attacks.map((attack: { name: string }) => attack.name)).toEqual(['Greatsword', 'Flail', 'Javelin', 'Spear', 'Shortbow']);
     expect(res.body.sheet.armorClass).toBe(16);
@@ -179,6 +183,21 @@ describe('POST /api/campaigns/:campaignId/rules/dnd/build', () => {
     expect([refused.status, refused.body.errors]).toEqual([400, ['Sacred Flame is not on the Wizard spell list']]);
     const shape = await player.post(`/api/campaigns/${campaignId}/rules/dnd/build`).send({ ...choices, equipment: { class: 'A' } });
     expect(shape.body.message).toMatch(/^equipment/);
+  });
+
+  it('asks what the choices so far give, and refuses to build while any is open', async () => {
+    const url = `/api/campaigns/${campaignId}/rules/dnd/build`;
+    const asked = await player.post(`${url}/questions`).send({ species: 'Human', background: 'Criminal', classes: ['Rogue'], level: 1, originFeat: 'Alert', answers: { 'choice:skillful': ['Arcana'] } });
+    expect(asked.status).toBe(200);
+    expect(asked.body.questions.find((question: { id: string }) => question.id === 'choice:rogueExpertise')).toMatchObject({ section: 'features', from: 'Rogue 1', min: 2, picked: [] });
+    expect(asked.body.choices.featureChoices).toEqual({ skillful: ['Arcana'] });
+    const refused = await player.post(url).send({ ...choices, featureChoices: { ...choices.featureChoices, languages: [] } });
+    expect(refused.status).toBe(400);
+    expect(refused.body.errors).toContain('Still to choose: Languages, besides Common (2 more)');
+    const unticked = await player.post(url).send({ ...choices, masteries: [] });
+    expect(unticked.body.errors).toEqual(['Still to choose: Weapon Mastery (4 more)']);
+    expect((await outsider.post(`${url}/questions`).send({ level: 1 })).status).toBe(403);
+    expect((await player.post(`${url}/questions`).send({ level: 0 })).status).toBe(400);
   });
 
   it('stores nothing itself', async () => {

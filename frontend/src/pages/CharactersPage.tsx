@@ -5,7 +5,7 @@ import CharacterMakerPanel from '@/integrations/insulam/CharacterMakerPanel';
 // Character library management for players
 // ============================================
 
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
@@ -28,6 +28,8 @@ import { canEditCharacterIn } from '@/services/permissions';
 import type { CharacterData } from '@/types';
 import { firstFigure } from '@/figures/characterFigure';
 import type { Figure } from '@/figures/types';
+
+const LevelUpDialog = lazy(() => import('@/components/character/dnd/LevelUpDialog'));
 
 export default function CharactersPage() {
   const { logout, user } = useAuth();
@@ -82,6 +84,7 @@ export default function CharactersPage() {
     showSuccess('Character created successfully!');
   };
 
+  const [levelCharacter, setLevelCharacter] = useState<CharacterSummary | null>(null);
   const [viewingCharacter, setViewingCharacter] = useState<Character | null>(null);
 
   // Clicking a card opens the sheet to READ. Editing is a deliberate second
@@ -325,6 +328,7 @@ export default function CharactersPage() {
                     campaign={getCharacterCampaign(character)}
                     onView={handleView}
                     onEdit={handleEdit}
+                    onLevelUp={setLevelCharacter}
                     canEdit={user ? canEditCharacterIn(user, character, getCharacterCampaign(character)) : false}
                     onCopy={handleCopy}
                     onDelete={handleDeleteClick}
@@ -377,6 +381,18 @@ export default function CharactersPage() {
             setCharactersData((prev) => prev.map((c) => (c.id === stored.id ? toCharacterSummary(stored) : c)))
           }
         />
+      )}
+
+      {levelCharacter && (
+        <Suspense fallback={null}>
+          <LevelUpDialog
+            character={levelCharacter}
+            onClose={() => setLevelCharacter(null)}
+            onSaved={(stored) =>
+              setCharactersData((prev) => prev.map((c) => (c.id === stored.id ? toCharacterSummary(stored) : c)))
+            }
+          />
+        </Suspense>
       )}
 
       <NewCharacterModal

@@ -40,7 +40,7 @@ beforeAll(async () => {
     ],
   });
   mapId = (await prisma.map.create({
-    data: { campaignId, name: 'Walls', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x', width: 10, height: 10, gridSize: 50, annotations: [], tokens: [] },
+    data: { campaignId, name: 'Walls', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x', width: 10, height: 10, gridSize: 50, annotations: [], fogEnabled: false, tokens: [] },
   })).id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
   dm = request.agent(app);
@@ -84,7 +84,7 @@ it('tells an open page of every wall change made over the API', async () => {
 // alone, so its walls reach the DM's pages and no player's.
 it("tells only the DM's pages of a wall added to a prepared map", async () => {
   const preparedId = (await prisma.map.create({
-    data: { campaignId, name: 'Prepared', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x', width: 10, height: 10, gridSize: 50, annotations: [], tokens: [] },
+    data: { campaignId, name: 'Prepared', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x', width: 10, height: 10, gridSize: 50, annotations: [], fogEnabled: false, tokens: [] },
   })).id;
   try {
     const player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);

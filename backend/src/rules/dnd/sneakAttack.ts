@@ -18,15 +18,15 @@
 import type { CombatAction, DamageComponent } from './actions';
 import { columnAt } from './classes';
 import type { RollMode } from './d20';
-import { classesOf } from './resources';
+import { classLevel } from './resources';
 
 type Sheet = Record<string, unknown>;
 
 /** How many d6 a sheet's Sneak Attack rolls; 0 for a character who is no Rogue. */
 export function sneakAttackDice(sheet: Sheet | null): number {
   if (!sheet) return 0;
-  const { classes, level } = classesOf(sheet);
-  if (!classes.some((name) => name.toLowerCase() === 'rogue')) return 0;
+  const level = classLevel(sheet, 'Rogue');
+  if (level === 0) return 0;
   const dice = /^(\d+)d6$/.exec(columnAt('Rogue', 'Sneak Attack', level) ?? '');
   return dice ? Number(dice[1]) : 0;
 }

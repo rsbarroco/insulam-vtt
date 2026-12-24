@@ -47,6 +47,7 @@ import { deathSavesAfterDamage, deathSavingThrow, isDying, readDeathSaves } from
 import { attacksPerAction, featureName, featureOptions, hasFeature, readFeatures } from '../../rules/dnd/featureEffects';
 import { resolveAttack, withDamageRollReduced, withExtraDamage, withReaction, withRerolledDamage, type AttackRequest, type AttackResult, type Combatant } from '../../rules/dnd/resolveAttack';
 import { distanceFeet, type Standing } from '../../utils/boardSight';
+import { clearOfFog, fogHides, type FoggedMap } from '../../utils/fogMask';
 import { sneakAttackDamage, sneakAttackDice } from '../../rules/dnd/sneakAttack';
 import { canSmiteWith, divineSmiteDamage, hasDivineSmite } from '../../rules/dnd/smites';
 import { deflectReduction } from '../../rules/dnd/reactions';
@@ -477,6 +478,14 @@ function breakdownOf(result: AttackResult) {
 /** A player is told the same of a token that is hidden as of one that is not there. */
 const hiddenFromPlayers = (token: Token) => token.visible === false || token.obscured === true;
 
+/** Whether a member may not know where this token is: hidden from the players, or under the DM's fog (utils/fogMask.ts). */
+const keptFrom = (member: { role?: string; userId?: string }, token: Token, map: FoggedMap): boolean =>
+  member.role !== 'DM' && (hiddenFromPlayers(token) || fogHides(map, token, member.userId));
+
+/** The same asked of whoever answers for a creature, before it is offered a reaction to `seen`: the DM, for one no player controls. */
+const keptFromPlayerOf = (creature: Token, seen: Token, map: FoggedMap): boolean =>
+  !!creature.controlledBy && fogHides(map, seen, creature.controlledBy);
+
 /**
  * Take damage from each target's hit points, on its sheet or on its token, and
  * tell the table. A character whose species has Relentless Endurance left drops
@@ -661,7 +670,7 @@ async function offerRetaliation(
   await resendInitiativeState(io, campaignId);
 }
 
-type ReactionMap = Parameters<typeof creatureSees>[2] & { id: string; tileHeights: unknown; feetPerSquare: number; diagonalRule: string; lightingEnabled: boolean };
+type ReactionMap = Parameters<typeof creatureSees>[2] & FoggedMap & { id: string; tileHeights: unknown; feetPerSquare: number; diagonalRule: string; lightingEnabled: boolean };
 
 /**
  * The slots a creature could cast a Reaction spell with right now, lowest
@@ -806,6 +815,7 @@ function dailyUseRefusal(token: Token, action: CombatAction): string | null {
 /** Whether a creature sees another, for a Reaction spell that asks it: not Blinded, the other not Invisible, and on a lit map as the views draw it. */
 function seesForReaction(viewer: Token, seen: Token, map: ReactionMap): boolean {
   if (readConditions(viewer.conditions ?? []).has.has('blinded') || readConditions(seen.conditions ?? []).has.has('invisible')) return false;
+  if (keptFromPlayerOf(viewer, seen, map)) return false;
   return !map.lightingEnabled || creatureSees(viewer, seen, map);
 }
 
@@ -1377,14 +1387,14 @@ async function layOnHands(
   io: Server,
   socket: AuthenticatedSocket,
   campaignId: string,
-  map: { id: string; tokens: Parameters<typeof readTokens>[0]; tileHeights: Parameters<typeof readTileHeights>[0]; feetPerSquare: number; diagonalRule: string },
+  map: FoggedMap & { id: string; tokens: Parameters<typeof readTokens>[0]; tileHeights: Parameters<typeof readTileHeights>[0]; feetPerSquare: number; diagonalRule: string },
   paladin: Token,
   targetId: string,
   amount: number | undefined,
   cures: string[]
 ): Promise<{ summary: string; left: number } | { refusal: string }> {
   const target = readTokens(map.tokens).find((t) => t.id === targetId);
-  if (!target || target.layer !== paladin.layer || (socket.role !== 'DM' && hiddenFromPlayers(target))) {
+  if (!target || target.layer !== paladin.layer || keptFrom(socket, target, map)) {
     return { refusal: 'That creature is not on the map' };
   }
   const board = {
@@ -1453,7 +1463,7 @@ async function dividePreserveLife(
   io: Server,
   socket: AuthenticatedSocket,
   campaignId: string,
-  map: { id: string; tokens: Parameters<typeof readTokens>[0]; tileHeights: Parameters<typeof readTileHeights>[0]; feetPerSquare: number; diagonalRule: string },
+  map: FoggedMap & { id: string; tokens: Parameters<typeof readTokens>[0]; tileHeights: Parameters<typeof readTileHeights>[0]; feetPerSquare: number; diagonalRule: string },
   cleric: Token,
   actionIndex: number,
   shares: ReadonlyArray<{ targetId: string; amount: number }>,
@@ -1472,7 +1482,7 @@ async function dividePreserveLife(
   const chosen: Token[] = [];
   for (const share of shares) {
     const token = tokens.find((t) => t.id === share.targetId);
-    if (!token || token.layer !== cleric.layer || (socket.role !== 'DM' && hiddenFromPlayers(token))) {
+    if (!token || token.layer !== cleric.layer || keptFrom(socket, token, map)) {
       return refuseRequest(socket, ack, 'That creature is not on the map');
     }
     if (chosen.some((other) => other.id === token.id)) return refuseRequest(socket, ack, `${token.name} is chosen twice`);
@@ -1620,7 +1630,7 @@ async function castBuff(
   const chosen: Token[] = [];
   for (const id of ids) {
     const token = tokens.find((t) => t.id === id);
-    if (!token || token.layer !== caster.layer || (socket.role !== 'DM' && hiddenFromPlayers(token))) return refuseRequest(socket, ack, 'That creature is not on the map');
+    if (!token || token.layer !== caster.layer || keptFrom(socket, token, map)) return refuseRequest(socket, ack, 'That creature is not on the map');
     if (token.id !== caster.id && distanceFeet(standing(caster), standing(token), board) > reach) {
       return refuseRequest(socket, ack, `${token.name} is beyond the ${reach <= 5 ? 'touch' : `${reach} ft range`} of ${action.name}`);
     }
@@ -2303,7 +2313,7 @@ function resistingThisTurn<T extends { defences?: Defences }>(campaignId: string
 async function superiorHuntersPrey(
   io: Server,
   campaignId: string,
-  map: Parameters<typeof creatureSees>[2] & { tileHeights: unknown; feetPerSquare: number; diagonalRule: string; lightingEnabled: boolean },
+  map: Parameters<typeof creatureSees>[2] & FoggedMap & { tileHeights: unknown; feetPerSquare: number; diagonalRule: string; lightingEnabled: boolean },
   tokens: readonly Token[],
   attacker: Token,
   attackerSheet: Record<string, unknown>,
@@ -2323,7 +2333,7 @@ async function superiorHuntersPrey(
         t.id !== marked.id &&
         t.layer === attacker.layer &&
         !(t.hp && t.hp.current <= 0) &&
-        (seesHidden || !hiddenFromPlayers(t)) &&
+        (seesHidden || !(hiddenFromPlayers(t) || keptFromPlayerOf(attacker, t, map))) &&
         (side === null || sideOf({ type: t.type ?? 'npc', disposition: t.disposition ?? null }) !== side) &&
         (!map.lightingEnabled || creatureSees(attacker, t, map))
     )
@@ -2464,7 +2474,7 @@ export async function offerOpportunityAttacks(
     height?: number;
     gridSize?: number;
     globalIllumination?: boolean;
-  },
+  } & FoggedMap,
   tokens: Token[],
   moverId: string,
   from: { x: number; y: number }
@@ -2499,7 +2509,9 @@ export async function offerOpportunityAttacks(
           gridSize: map.gridSize,
           globalIllumination: map.globalIllumination ?? false,
         });
-      const unseen = dark || state.has.has('blinded') || (side === 'party' && hiddenFromPlayers(mover));
+      // Nor does a player's creature see one that sets out from under the fog.
+      const fogged = keptFromPlayerOf(token, { ...mover, position: from }, map);
+      const unseen = dark || fogged || state.has.has('blinded') || (side === 'party' && hiddenFromPlayers(mover));
       return side !== null && side !== moverSide && canAct(state) && !unseen && !(token.hp && token.hp.current <= 0);
     });
   if (candidates.length === 0) return;
@@ -3023,7 +3035,7 @@ function sacredWeaponOf(token: Token): string | null {
   return held.weapon;
 }
 
-type BardMap = Parameters<typeof creatureSees>[2] & { tileHeights: unknown; feetPerSquare: number; diagonalRule: string; lightingEnabled: boolean };
+type BardMap = Parameters<typeof creatureSees>[2] & FoggedMap & { tileHeights: unknown; feetPerSquare: number; diagonalRule: string; lightingEnabled: boolean };
 
 /**
  * The Bards that could answer a creature with a Reaction: on its layer, above
@@ -3048,6 +3060,7 @@ async function bardsNear(campaignId: string, map: BardMap, tokens: readonly Toke
     const state = readConditions(token.conditions ?? []);
     if (!canAct(state) || (seeing && state.has.has('blinded'))) continue;
     if (distanceFeet(standing(token), standing(creature), board) > feet) continue;
+    if (seeing && keptFromPlayerOf(token, creature, map)) continue;
     if (seeing && map.lightingEnabled && !creatureSees(token, creature, map)) continue;
     const sheet = await sheetOf(token, campaignId);
     if (sheet && (seeing ? canCutWords(sheet) : hasCountercharm(sheet))) found.push({ token, sheet });
@@ -4562,7 +4575,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!attackerToken || !canControlToken(socket.role, attackerToken.controlledBy, socket.userId)) {
         return refuseRequest(socket, ack, 'You can only attack with your own token');
       }
-      if (!targetToken || targetToken.layer !== attackerToken.layer || (socket.role !== 'DM' && hiddenFromPlayers(targetToken))) {
+      // A creature that went under the fog as it left the attacker's reach may still be struck where it was.
+      const offered = opportunity && !!targetToken && !hiddenFromPlayers(targetToken) && getCombatState(campaignId).opportunities.some((o) => o.attackerId === attackerId && o.targetId === targetId);
+      if (!targetToken || targetToken.layer !== attackerToken.layer || (keptFrom(socket, targetToken, map) && !offered)) {
         return refuseRequest(socket, ack, 'That target is not on the map');
       }
 
@@ -4901,7 +4916,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
 
       let attackRequest: AttackRequest = {
         unseen: lit,
-        ...(crowding ? { crowdedBy: hiddenFromPlayers(crowding) ? 'an enemy' : crowding.name } : {}),
+        ...(crowding ? { crowdedBy: hiddenFromPlayers(crowding) || !clearOfFog(crowding, map) ? 'an enemy' : crowding.name } : {}),
         extraReasons,
         notes: [...(blessed.note ? [blessed.note] : []), ...target.spellNotes],
         ...(brutal ? { forgoAdvantage: 'Brutal Strike' } : {}),
@@ -4955,7 +4970,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         }
       }
       let result = resolveAttack(attackRequest);
-      if (!result.ok) return refuseRequest(socket, ack, result.reason);
+      // How far away a creature in the dark is, or what stands between, is not for its attacker's player to learn.
+      if (!result.ok) return refuseRequest(socket, ack, lit?.attacker && socket.role !== 'DM' ? 'The attacker cannot see that target, and cannot hit it from here' : result.reason);
       // The once-a-turn features this roll uses, noted when the roll stands: every question before that may still end it.
       const usedByRoll: Array<() => void> = [];
       // Shield, as the rules have it: asked of the target's player once the attack hits and before its damage is
@@ -6457,7 +6473,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (feature === 'Bardic Inspiration') {
         const picked = readTokens(map.tokens).find((t) => t.id === targetId);
         if (!targetId) return refuseRequest(socket, ack, 'Bardic Inspiration needs a creature to inspire');
-        if (!picked || picked.layer !== token.layer || (socket.role !== 'DM' && hiddenFromPlayers(picked))) {
+        if (!picked || picked.layer !== token.layer || keptFrom(socket, picked, map)) {
           return refuseRequest(socket, ack, 'That creature is not on the map');
         }
         if (picked.id === tokenId) return refuseRequest(socket, ack, 'Bardic Inspiration goes to another creature');
@@ -6681,7 +6697,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         return refuseRequest(socket, ack, 'You can only act for your own token');
       }
       const target = tokens.find((t) => t.id === targetId);
-      if (!target || target.id === helperId || target.layer !== helper.layer || (socket.role !== 'DM' && hiddenFromPlayers(target))) {
+      if (!target || target.id === helperId || target.layer !== helper.layer || keptFrom(socket, target, map)) {
         return refuseRequest(socket, ack, 'That creature is not on the map');
       }
       const combat = getCombatState(campaignId);
@@ -6740,7 +6756,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         return refuseRequest(socket, ack, 'You can only act for your own token');
       }
       const target = tokens.find((t) => t.id === targetId);
-      if (!target || target.id === tokenId || target.layer !== token.layer || (socket.role !== 'DM' && hiddenFromPlayers(target))) {
+      if (!target || target.id === tokenId || target.layer !== token.layer || keptFrom(socket, target, map)) {
         return refuseRequest(socket, ack, 'That creature is not on the map');
       }
       const combat = getCombatState(campaignId);
@@ -6817,7 +6833,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           return refuseRequest(socket, ack, marking ? `${chosen} marks a creature: name the target` : `${chosen} marks no creature`);
         }
         const marked = targetId ? tokens.find((t) => t.id === targetId) : undefined;
-        if (targetId && (!marked || marked.layer !== token.layer || (socket.role !== 'DM' && hiddenFromPlayers(marked)))) {
+        if (targetId && (!marked || marked.layer !== token.layer || keptFrom(socket, marked, map))) {
           return refuseRequest(socket, ack, 'That target is not on the map');
         }
         // Casting it is a Bonus Action on the Ranger's own turn.
@@ -6870,7 +6886,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       // A spell that helps the creatures it chooses: Bless, Shield of Faith, Haste, Mage Armor, Aid…
       if (targetIds) return void (await castBuff(io, socket, campaignId, map, caster, actionIndex, slotLevel, targetIds, parsed.data, ack));
       const target = tokens.find((t) => t.id === targetId);
-      if (!target || target.layer !== caster.layer || (socket.role !== 'DM' && hiddenFromPlayers(target))) {
+      if (!target || target.layer !== caster.layer || keptFrom(socket, target, map)) {
         return refuseRequest(socket, ack, 'That creature is not on the map');
       }
       const sheet = await sheetOf(caster, campaignId);
@@ -7053,7 +7069,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const targetTokens: Token[] = [];
       for (const id of targetIds) {
         const token = tokens.find((t) => t.id === id);
-        if (!token || token.layer !== sourceToken.layer || (socket.role !== 'DM' && hiddenFromPlayers(token))) {
+        if (!token || token.layer !== sourceToken.layer || keptFrom(socket, token, map)) {
           return refuseRequest(socket, ack, 'That target is not on the map');
         }
         targetTokens.push(token);
@@ -7145,7 +7161,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const healed = healId === undefined ? null : tokens.find((t) => t.id === healId);
       if (healId !== undefined) {
         if (!action.areaHeal) return refuseRequest(socket, ack, `${action.name} restores no Hit Points to a creature in its area`);
-        if (!healed || healed.layer !== sourceToken.layer || (socket.role !== 'DM' && hiddenFromPlayers(healed))) {
+        if (!healed || healed.layer !== sourceToken.layer || keptFrom(socket, healed, map)) {
           return refuseRequest(socket, ack, 'That creature is not on the map');
         }
         const board = {
@@ -7534,7 +7550,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const entered = caughtIn(moved, tokens, board).filter((t) => !before.has(t.id));
       if (row?.movesInto && entered.length > 0) await zoneStrike(io, socket, campaignId, moved, entered, `${zone.spell} moves into ${entered.map((t) => t.name).join(', ')}`);
       await resendInitiativeState(io, campaignId);
-      ack?.({ ok: true, summary: `${zone.spell} moves${entered.length > 0 ? ` onto ${entered.map((t) => t.name).join(', ')}` : ''}` });
+      const told = entered.filter((t) => !keptFrom(socket, t, map));
+      ack?.({ ok: true, summary: `${zone.spell} moves${told.length > 0 ? ` onto ${told.map((t) => t.name).join(', ')}` : ''}` });
       logger.debug('combat.zone', { campaignId, zoneId, op });
     } catch (error) {
       logger.error('combat.zone failed', { err: error });

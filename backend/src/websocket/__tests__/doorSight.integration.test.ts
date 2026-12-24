@@ -131,9 +131,10 @@ describe('under manual fog', () => {
   it('opens a door beside a revealed square', async () => {
     const mapId = await newMap(false, { revealed: [165] });
     const player = await server.connectAndAuth(playerCookie, campaignId);
-    const opened = waitForEvent<{ segment: Wall }>(player, 'wall:updated');
+    const opened = waitForEvent<{ segments: Wall[] }>(player, 'walls:replaced');
     player.emit('wall:update', { mapId, segment: { ...NEAR, type: 'door-open' } });
-    expect((await opened).segment.type).toBe('door-open');
+    // Under fog a player is sent the walls they know of, not each edit.
+    expect((await opened).segments.find((wall) => wall.id === NEAR.id)?.type).toBe('door-open');
     expect(await stored(mapId, NEAR.id)).toBe('door-open');
     player.disconnect();
   });
@@ -142,10 +143,13 @@ describe('under manual fog', () => {
     const mapId = await newMap(false, { revealed: [0, 1, 2] });
     const player = await server.connectAndAuth(playerCookie, campaignId);
     const refused = waitForEvent<{ message: string }>(player, 'error');
-    const back = waitForEvent<{ segment: Wall }>(player, 'wall:updated');
+    const back: unknown[] = [];
+    player.on('wall:updated', (data) => back.push(data));
     player.emit('wall:update', { mapId, segment: { ...NEAR, type: 'door-open' } });
     expect((await refused).message).toBe('You cannot see that door');
-    expect((await back).segment).toEqual(NEAR);
+    // The door is not theirs to know of, so the refusal does not say where it is.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(back).toEqual([]);
     expect(await stored(mapId, NEAR.id)).toBe('door-closed');
     player.disconnect();
   });

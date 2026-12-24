@@ -811,6 +811,24 @@ Assign a character to a campaign.
 
 ---
 
+### `POST /api/characters/:id/level-up/preview`
+
+What the next level of a D&D 5e character asks and changes, with the answers given so far. Stores nothing. For the owner and the DM of its campaign, as for saving the sheet. The body is `{ "answers": { "<question id>": ["<value>", …] } }`, empty to begin with.
+
+The answer has the new `level`; its `questions`, each with `id`, `title`, `min` and `max` answers, `options` (`value`, `label`, and maybe `hint`, `detail`, `disabled` with the reason) and those `picked`; `errors`; the titles still `open`; the `changes` to the sheet (`kind`, `label`, `from`, `to`, `text`, `removed`); and `notes` on what the player has to do by hand. `ready` says it can be saved, `updatedAt` is the version it was worked out from, `inFight` that the character is in a running fight, and `mayDuringFight` that the caller may give the level all the same. An answer an earlier one took away is dropped and asked again. A character that cannot gain a level answers `422` with `code: "CANNOT_LEVEL"` and the reason.
+
+---
+
+### `POST /api/characters/:id/level-up`
+
+Gain that level. Send the same `answers` and the preview's `updatedAt`. The server checks them again, rolls the Hit Die if that was chosen, merges what the level changes into the stored sheet and saves it. It answers `{ character, level, changes, notes, rolled? }` and broadcasts as a save of the sheet does.
+
+- `400` with `errors`: something is open or not allowed.
+- `409` with `code: "CHARACTER_CHANGED"`: the character changed since the preview. Nothing is saved.
+- `409` with `code: "IN_FIGHT"`: it is in a running fight. The DM may send `"duringFight": true`.
+
+---
+
 ## Map & Token Endpoints
 
 ### `GET /api/campaigns/:id/maps`

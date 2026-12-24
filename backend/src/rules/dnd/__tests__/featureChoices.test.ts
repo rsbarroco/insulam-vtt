@@ -21,6 +21,7 @@ import { defensiveTactic, huntersPrey } from '../ranger';
 import { elementalAffinity } from '../sorcery';
 import { speciesOf, speciesResistances } from '../species';
 import { speciesSpellsOf } from '../grantedSpells';
+import { findFeat } from '../origins';
 import { findSpell } from '../spells';
 import { fiendishResilience, isPactWeapon, warlockHas } from '../warlock';
 
@@ -98,6 +99,8 @@ const READERS: Record<string, (sheet: Sheet, option: ChoiceOption) => void> = {
     if (option.group === 'Pact of the Blade') {
       expect(isPactWeapon(sheet, attackWith(detail ?? 'Pact Longsword'))).toBe(true);
       if (detail) expect(findSrdWeapon(detail)?.kind).toBe('melee');
+    } else if (detail && option.grants?.feat) {
+      expect(findFeat(detail)?.category).toBe('Origin');
     } else if (detail) {
       expect(invocationCantrips(sheet, option.group!)).toEqual([detail.toLowerCase()]);
       const spell = findSpell(detail);
@@ -128,12 +131,15 @@ const fightingStyle = (sheet: Sheet, option: ChoiceOption) => {
 };
 for (const id of ['fightingStyleFighter', 'additionalFightingStyle', 'fightingStylePaladin', 'fightingStyleRanger']) READERS[id] = fightingStyle;
 
+const NAMED = FEATURE_CHOICES.filter((choice) => choice.writes !== 'grants' && !/Size$|^giantAncestry$/.test(choice.id));
+
 describe('every option is written under a name its reader takes', () => {
   it('has a reader for each choice of the table, and no other', () => {
-    expect(Object.keys(READERS).sort()).toEqual(FEATURE_CHOICES.map((choice) => choice.id).sort());
+    // A choice that writes no name (`grants`) has no reader, nor one only the table reads: a size, a Goliath's boon.
+    expect(Object.keys(READERS).sort()).toEqual(NAMED.map((choice) => choice.id).sort());
   });
 
-  for (const choice of FEATURE_CHOICES) {
+  for (const choice of NAMED) {
     it(`${choice.title} (${choice.class ?? choice.species ?? 'feat'})`, () => {
       expect(choice.options.length).toBeGreaterThan(1);
       expect(new Set(choice.options.map((option) => option.label.toLowerCase())).size).toBe(choice.options.length);

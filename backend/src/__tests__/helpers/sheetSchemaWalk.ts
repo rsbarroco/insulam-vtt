@@ -30,7 +30,7 @@ export function walkSheetSchema(
     walkSheetSchema(schema.element as z.ZodType, `${path}[]`, visit);
     return;
   }
-  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable || schema instanceof z.ZodDefault) {
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable || schema instanceof z.ZodDefault || schema instanceof z.ZodCatch) {
     walkSheetSchema(schema.unwrap() as z.ZodType, path, visit);
     return;
   }

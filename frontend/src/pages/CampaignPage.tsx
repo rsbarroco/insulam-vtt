@@ -36,6 +36,7 @@ import {
 // Campaign components
 import CampaignInfo from '@/components/campaign/CampaignInfo';
 import CampaignRoster from '@/components/campaign/CampaignRoster';
+import FirstCharacterOffer from '@/components/campaign/FirstCharacterOffer';
 // Lazy-loaded — MapCanvas is by far the largest component in the app; splitting
 // it into its own chunk keeps the CampaignPage shell fast to load and paints
 // the sidebars while the canvas code downloads.
@@ -508,6 +509,8 @@ function CampaignPageContent() {
           </p>
         </div>
       )}
+
+      {userRole === 'PLAYER' && <FirstCharacterOffer campaign={campaign} />}
 
       {/* Main Content - Three Resizable Panels. Relative, so it clips what is
           absolutely placed inside it too, such as the hidden names of the

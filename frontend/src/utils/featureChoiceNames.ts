@@ -47,7 +47,7 @@ export function optionsOfFeature(
   const written = plain(name);
   if (!written) return null;
   for (const choice of choices) {
-    if (choice.writes === 'race') continue;
+    if (choice.writes === 'race' || choice.writes === 'grants') continue;
     let options: DndFeatureOption[] = [];
     if (choice.writes === 'renames' && choice.feature) {
       const feature = plain(choice.feature);
@@ -56,13 +56,13 @@ export function optionsOfFeature(
       // Only an option written several ways has something to choose: Agonizing Blast for each cantrip.
       const group = choice.options.find(
         (option) =>
-          option.group && (plain(option.name) === written || plain(option.group) === stem(name))
+          option.group && (plain(option.name ?? '') === written || plain(option.group) === stem(name))
       )?.group;
       const variants = choice.options.filter((option) => option.group === group);
       if (group && variants.length > 1) options = variants;
     }
     if (options.length > 0) {
-      const current = options.find((option) => plain(option.name) === written) ?? null;
+      const current = options.find((option) => plain(option.name ?? '') === written) ?? null;
       return { choice, options, current };
     }
   }

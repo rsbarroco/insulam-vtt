@@ -35,6 +35,10 @@ vi.mock('@/services/api', () => {
   return { api: client, default: client };
 });
 
+vi.mock('@/components/character/dnd/LevelUpDialog', () => ({
+  default: ({ character }: { character: { id: string } }) => <p>Levelling {character.id}</p>,
+}));
+
 import CampaignRoster from '../CampaignRoster';
 
 const roster = (): RosterMember[] => [
@@ -119,4 +123,17 @@ it('marks a character at 0 hit points: dying, stable or dead', async () => {
   getCampaignCharacters.mockResolvedValue({ roster: members });
   render(<CampaignRoster />);
   expect(await screen.findByText('Stable')).toBeInTheDocument();
+});
+
+it('offers Level up to the DM and the owner of a D&D 5e character, and to no other player', async () => {
+  const { unmount } = render(<CampaignRoster />);
+  await userEvent.click(await screen.findByRole('button', { name: "Level up Ash's hero" }));
+  expect(await screen.findByText('Levelling ash-hero')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Level up Ash in another game' })).not.toBeInTheDocument();
+  unmount();
+  seat.role = 'PLAYER';
+  seat.userId = 'p2';
+  render(<CampaignRoster />);
+  await screen.findByText("Ash's hero");
+  expect(screen.queryByRole('button', { name: "Level up Ash's hero" })).not.toBeInTheDocument();
 });

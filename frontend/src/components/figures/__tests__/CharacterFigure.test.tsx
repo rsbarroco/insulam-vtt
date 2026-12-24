@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
   createCharacter: vi.fn(),
   getStarterSheet: vi.fn(),
   buildDndCharacter: vi.fn(),
+  getDndBuildQuestions: vi.fn(),
   getCampaignCharacters: vi.fn(),
   getCharacter: vi.fn(),
 }));
@@ -66,6 +67,8 @@ vi.mock('@/components/character/dnd/builderState', () => ({
   initialState: () => ({}),
   missing: () => [],
   toChoices: () => ({}),
+  toDraft: () => ({}),
+  lackingIn: () => null,
 }));
 
 import CampaignRoster from '@/components/campaign/CampaignRoster';
@@ -96,6 +99,7 @@ beforeEach(() => {
   }));
   api.getStarterSheet.mockResolvedValue({ data: sheet });
   api.buildDndCharacter.mockResolvedValue({ sheet });
+  api.getDndBuildQuestions.mockResolvedValue({ questions: [], errors: [], choices: {} });
 });
 
 describe('the character figure dialog', () => {

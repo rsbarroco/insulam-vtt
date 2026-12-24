@@ -752,6 +752,37 @@ class ApiClient {
   }
 
   /**
+   * What the builder's form still asks, with the options the character can
+   * take now, and the parts of the choices the answers make. Stores nothing.
+   */
+  async getDndBuildQuestions(
+    campaignId: string,
+    draft: import('@/types').DndBuildDraft
+  ): Promise<import('@/types').DndBuildQuestions> {
+    const response = await this.client.post(`/api/campaigns/${campaignId}/rules/dnd/build/questions`, draft);
+    return response.data;
+  }
+
+  /** What a D&D 5e character's next level asks and changes, with the answers given so far. Stores nothing. */
+  async previewLevelUp(characterId: string, answers: import('@/types').DndAnswers): Promise<import('@/types').DndLevelPreview> {
+    const response = await this.client.post(`/api/characters/${characterId}/level-up/preview`, { answers });
+    return response.data;
+  }
+
+  /**
+   * Gain the level the answers make, on the version of the character the
+   * preview was worked out from. The server rolls the Hit Die when that was
+   * chosen, and saves.
+   */
+  async levelUp(
+    characterId: string,
+    level: { answers: import('@/types').DndAnswers; updatedAt: string; duringFight?: boolean }
+  ): Promise<import('@/types').DndLevelGained> {
+    const response = await this.client.post(`/api/characters/${characterId}/level-up`, level);
+    return response.data;
+  }
+
+  /**
    * Your own saved dice macros for this campaign, oldest first, the order they
    * appear as buttons, which stays put when one is edited.
    */

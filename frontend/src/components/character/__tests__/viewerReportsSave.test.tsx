@@ -37,6 +37,13 @@ vi.mock('../CharacterSheetEditorModal', () => ({
   ),
 }));
 
+// The dialog has its own tests: here, that a level gained reaches the sheet and the page.
+vi.mock('../dnd/LevelUpDialog', () => ({
+  default: ({ onSaved }: { onSaved: (character: Character) => void }) => (
+    <button type="button" onClick={() => onSaved(stored)}>Level gained</button>
+  ),
+}));
+
 const membership = undefined as unknown as CampaignMembership;
 
 describe('CharacterSheetViewerModal after its editor closes', () => {
@@ -55,5 +62,13 @@ describe('CharacterSheetViewerModal after its editor closes', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Editor saves' }));
 
     await waitFor(() => expect(onCharacterChanged).toHaveBeenCalledWith(stored));
+  });
+
+  it('passes on the character with its new level', async () => {
+    const onCharacterChanged = vi.fn();
+    render(<CharacterSheetViewerModal character={character} membership={membership} onClose={() => {}} onCharacterChanged={onCharacterChanged} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Level up' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Level gained' }));
+    expect(onCharacterChanged).toHaveBeenCalledWith(stored);
   });
 });

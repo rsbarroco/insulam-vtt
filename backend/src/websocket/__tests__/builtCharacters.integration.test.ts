@@ -25,6 +25,8 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createTestUser, TEST_PASSWORD, prisma as testPrisma } from '../../__tests__/helpers/db';
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import * as d20 from '../../rules/dnd/d20';
+import type { CharacterChoices } from '../../rules/dnd/buildCharacter';
+import { completed } from '../../rules/dnd/__tests__/helpers/levelling';
 
 jest.setTimeout(30000);
 
@@ -247,13 +249,13 @@ beforeAll(async () => {
     ],
   });
 
-  // Built and saved as the builder does it, over REST.
+  // Built and saved as the builder does it, over REST; what is not named above is answered with the first options.
   const rest = request.agent(createTestApp());
   expect((await rest.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
   const tokens = [];
   let x = 0;
   for (const [hero, choices] of Object.entries(CHARACTERS) as Array<[Hero, (typeof CHARACTERS)[Hero]]>) {
-    const built = await rest.post(`/api/campaigns/${campaignId}/rules/dnd/build`).send(choices);
+    const built = await rest.post(`/api/campaigns/${campaignId}/rules/dnd/build`).send(completed(choices as unknown as CharacterChoices));
     expect([hero, built.status, built.body.errors]).toEqual([hero, 200, undefined]);
     const saved = await rest.post('/api/characters').send({ name: choices.name, gameSystem: 'DND_5E', campaignId, data: built.body.sheet });
     expect([hero, saved.status, saved.body.message]).toEqual([hero, 201, saved.body.message]);

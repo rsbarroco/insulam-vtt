@@ -4,7 +4,8 @@
 
 import { z } from 'zod';
 import { CLASS_NAMES } from '../rules/dnd/advancement';
-import { SKILLS } from '../rules/dnd/buildCharacter';
+import { SKILLS } from '../rules/dnd/skills';
+import { AnswersSchema } from './characterLevel';
 
 const ability = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']);
 const name = z.string().trim().min(1).max(200);
@@ -29,7 +30,7 @@ export const CharacterChoicesSchema = z
       .array(z.object({ level: z.number().int().min(1).max(20), feat: name, featPoints: points.optional(), abilityPoints: points.optional() }).strict())
       .max(40),
     // By choice id, the labels of the options taken (rules/dnd/featureChoices.ts).
-    featureChoices: z.record(z.string().trim().min(1).max(60), z.array(name).max(12)).optional(),
+    featureChoices: z.record(z.string().trim().min(1).max(60), z.array(name).max(40)).optional(),
     // The option letters of the starting equipment of the first class and of the background.
     equipment: z.object({ class: z.string().trim().min(1).max(2), background: z.string().trim().min(1).max(2) }).strict().optional(),
     // The kinds of weapons carried whose mastery property the character uses.
@@ -61,9 +62,25 @@ export const CharacterChoicesSchema = z
           })
           .strict()
       )
-      .max(3)
+      .max(6)
       .optional(),
     // The ability the species' spells are cast with.
     speciesSpellAbility: z.enum(['int', 'wis', 'cha']).optional(),
+  })
+  .strict();
+
+/** What the form holds so far, for the questions it still asks (rules/dnd/buildQuestions.ts). A name is '' until it is chosen. */
+const later = z.string().trim().max(200).default('');
+export const BuildDraftSchema = z
+  .object({
+    species: later,
+    background: later,
+    classes: z.array(z.enum(CLASS_NAMES)).max(2).default([]),
+    level: z.number().int().min(1).max(20),
+    originFeat: later,
+    skills: z.array(z.enum(Object.keys(SKILLS) as [keyof typeof SKILLS, ...Array<keyof typeof SKILLS>])).max(18).default([]),
+    feats: z.array(name).max(40).default([]),
+    equipment: z.object({ class: z.string().trim().max(2).default(''), background: z.string().trim().max(2).default('') }).strict().default({ class: '', background: '' }),
+    answers: AnswersSchema.default({}),
   })
   .strict();

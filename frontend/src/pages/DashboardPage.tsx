@@ -17,6 +17,8 @@ import CampaignCard from '@/components/CampaignCard';
 import CreateCampaignModal from '@/components/CreateCampaignModal';
 import CampaignImportDialog from '@/components/campaign/CampaignImportDialog';
 import InvitationModal from '@/components/campaign/InvitationModal';
+import NewCharacterModal from '@/components/character/NewCharacterModal';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import CampaignCardSkeleton from '@/components/skeletons/CampaignCardSkeleton';
 import LeftCampaignNotes from '@/components/LeftCampaignNotes';
 import type { Campaign, CampaignInvitation } from '@/types';
@@ -32,6 +34,9 @@ export default function DashboardPage() {
   const { mascotUrl, appearance } = useTheme();
 
   const [selectedInvitation, setSelectedInvitation] = useState<CampaignInvitation | null>(null);
+  // The campaign just joined with no character along: making one is offered.
+  const [joined, setJoined] = useState<NonNullable<CampaignInvitation['campaign']> | null>(null);
+  const [makingCharacter, setMakingCharacter] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
 
@@ -564,13 +569,42 @@ export default function DashboardPage() {
         <InvitationModal
           invitation={selectedInvitation}
           onClose={() => setSelectedInvitation(null)}
-          onAccept={() => {
+          onAccept={(charactersBrought) => {
             setSelectedInvitation(null);
+            if (charactersBrought === 0) setJoined(selectedInvitation.campaign ?? null);
             loadData(); // Refresh data to show new campaign membership
           }}
           onDecline={() => {
             setSelectedInvitation(null);
             loadData(); // Refresh data to remove invitation
+          }}
+        />
+      )}
+
+      {/* A player who joined with no character is offered the builder there and then. */}
+      <ConfirmDialog
+        isOpen={joined !== null && !makingCharacter}
+        title={`You joined ${joined?.name ?? 'the campaign'}`}
+        message="You have no character there yet. Make one now? You can also do it later, from the campaign's page."
+        confirmLabel="Make a character"
+        cancelLabel="Later"
+        variant="info"
+        onConfirm={() => setMakingCharacter(true)}
+        onCancel={() => setJoined(null)}
+      />
+      {joined && makingCharacter && (
+        <NewCharacterModal
+          isOpen
+          campaign={joined}
+          preselectedGameSystem={joined.gameSystem}
+          startGuided
+          onClose={() => {
+            setMakingCharacter(false);
+            setJoined(null);
+          }}
+          onSuccess={(character) => {
+            showToast(`${character.name} is in ${joined.name}`, 'success');
+            loadData();
           }}
         />
       )}

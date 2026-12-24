@@ -13,7 +13,7 @@ import logger from '../../utils/logger';
 import { emitToMapReaders, emitToMapReadersAs } from '../utils';
 import {
   filterTokensByRole, getSpiritVisibility, playerSightOnLitMap, viewerIdFor, wallChangeReachesPlayers, wallChangeSentTo,
-  wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type PlayerSight,
+  wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, type PlayerSight,
 } from '../../utils/spirit-layer';
 import { mapEditLimiter, limiterKey, stateRequestAllowed, resendSightAfterChange, loadFogState, FogTooLargeError } from '../shared';
 import { toJson } from '../../utils/prisma-json';
@@ -21,6 +21,7 @@ import { canReadMap, canToggleDoor } from '../../services/permissions';
 import { wallOutsideMap, WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { echoedOpId } from '../opId';
+import { noteTerrainSent, TERRAIN_COLUMNS, terrainForMember } from '../playerFog';
 
 /** What a wall edit reads of the map to check it: whose it is, and its extent. */
 const EXTENT = { campaignId: true, width: true, height: true, gridSize: true } as const;
@@ -227,7 +228,10 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         let updated: WallSegment;
         if (role !== 'DM') {
           const isDoor = ['door-open', 'door-closed', 'door-locked'].includes(existing[idx].type);
-          if (!isDoor) return { refused: 'Players may only toggle doors', current: existing[idx] };
+          // With lighting on they are sent every wall; under fog alone, only
+          // what they know, so a refusal carries no wall they may not have.
+          const sentWhole = map.lightingEnabled || !map.fogEnabled;
+          if (!isDoor) return { refused: 'Players may only toggle doors', ...(sentWhole && { current: existing[idx] }) };
           // On a lit map, only a door one of their tokens can see, by the rule
           // the map shows doors by; asked before whether it is locked, so a
           // door in the dark tells them nothing. The door is judged where it
@@ -242,7 +246,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
           // wholly under fog is covered on their screen. Same answer as a
           // door in the dark, and also asked before the lock.
           if (map.fogEnabled && !doorBesideRevealedFog(door, map)) {
-            return { refused: 'You cannot see that door', current: door };
+            return { refused: 'You cannot see that door', ...(sentWhole && { current: door }) };
           }
           const targetType = sent.type;
           const currentType = existing[idx].type;
@@ -350,15 +354,18 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
 
       const map = await prisma.map.findUnique({
         where: { id: mapId },
-        select: { campaignId: true, wallSegments: true, campaign: { select: { currentMapId: true } } },
+        select: { campaignId: true, ...TERRAIN_COLUMNS, campaign: { select: { currentMapId: true } } },
       });
       if (!map || map.campaignId !== socket.campaignId) return;
       // A prepared map is the DM's alone; a player is answered only about
       // the map the campaign is showing.
       if (!canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
 
-      // A locked door goes to anyone but the DM as a closed one.
-      socket.emit('walls:replaced', { mapId, segments: wallsSentTo(socket.role, map.wallSegments) });
+      // A locked door goes to anyone but the DM as a closed one, and under
+      // fog only the walls beside squares they know.
+      const { wallSegments } = await terrainForMember(socket, map);
+      if (map.fogEnabled && socket.role !== 'DM') noteTerrainSent(socket.id, mapId, { wallSegments });
+      socket.emit('walls:replaced', { mapId, segments: wallSegments });
     } catch (error) {
       logger.error('walls:request failed', { err: error });
     }

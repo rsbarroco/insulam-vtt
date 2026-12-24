@@ -18,7 +18,8 @@ import logger from '../../utils/logger';
 import { withSuperiorInspiration } from '../../rules/dnd/bard';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { filterTokensByRole, getSpiritVisibilityBatch } from '../../utils/spirit-layer';
+import { filterTokensByRole, getSpiritVisibilityBatch, viewerIdFor } from '../../utils/spirit-layer';
+import { knownSquares, zonesKnown } from '../../utils/fogMask';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
   getState as getCombatState,
@@ -97,7 +98,8 @@ async function regainOnInitiative(campaignId: string, characterId: string): Prom
  * so a name, picture or hit points the DM changes follow the token, and a
  * player's copy goes through the same role filter as the map itself: a hidden
  * token's entry, one on a map the campaign is not showing, and hit points
- * behind a bar the DM keeps off, never reach them. The stored state is the DM's view and is not changed.
+ * behind a bar the DM keeps off, never reach them. On a map with fog they are told of a spell's area only the
+ * squares they know. The stored state is the DM's view and is not changed.
  */
 
 export async function sendInitiativeState(io: Server, campaignId: string, only?: Recipient[]): Promise<void> {
@@ -138,6 +140,15 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
   const playerIds = recipients.filter((r) => r.role !== 'DM' && r.userId).map((r) => r.userId as string);
   const spiritVisibility = await getSpiritVisibilityBatch(campaignId, playerIds);
   if (overtaken()) return;
+  // The spell areas on that map, where fog keeps some of their squares from players.
+  const zones = state.zones ?? [];
+  const fogged = zones.length > 0 && campaign?.currentMapId
+    ? await prisma.map.findFirst({
+        where: { id: campaign.currentMapId, campaignId, fogEnabled: true },
+        select: { width: true, height: true, fogEnabled: true, fogData: true, feetPerSquare: true, diagonalRule: true },
+      })
+    : null;
+  if (overtaken()) return;
   const byId = (list: CombatantSource[]) => new Map(list.map((t) => [t.id, t]));
 
   const forDM = byId(tokens);
@@ -148,7 +159,14 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
     }
     if (!r.userId) continue;
     const forRole = filterTokensByRole(shown, r.role ?? 'PLAYER', spiritVisibility.get(r.userId) ?? false, r.userId);
-    r.emit('initiative.state', projectCombatState(state, byId(forRole), false));
+    const sent = projectCombatState(state, byId(forRole), false);
+    const viewer = viewerIdFor(r.role, r.userId);
+    const known = fogged && knownSquares(fogged, forRole, viewer);
+    if (known) {
+      const board = { feetPerSquare: fogged.feetPerSquare, diagonalRule: fogged.diagonalRule === 'alternating' ? ('alternating' as const) : ('flat' as const) };
+      sent.zones = zonesKnown(sent.zones, known, forRole, viewer, fogged, board);
+    }
+    r.emit('initiative.state', sent);
   }
 }
 
@@ -166,6 +184,14 @@ export async function resendInitiativeState(io: Server, campaignId: string): Pro
   } catch (error) {
     logger.warn('initiative.state fan-out failed; the change stands', { err: error, campaignId });
   }
+}
+
+/**
+ * Send the order again when a spell area lies on this map: on a map with fog
+ * a player is told only of the squares of it they know, and those changed.
+ */
+export async function resendZonesOn(io: Server, campaignId: string, mapId: string): Promise<void> {
+  if ((getCombatState(campaignId).zones ?? []).some((zone) => zone.mapId === mapId)) await resendInitiativeState(io, campaignId);
 }
 
 /**

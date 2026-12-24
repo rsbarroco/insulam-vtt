@@ -127,6 +127,38 @@ export function improvements(tracks: Tracks, level: number, rules: CharacterRule
   return out;
 }
 
+/** How many levels each class of a track has at each character level: Fighter 1, Fighter 2, Rogue 1. */
+const classLevelsAlong = (track: readonly ClassName[]) =>
+  track.map((name, index) => track.slice(0, index + 1).filter((other) => other === name).length);
+
+/**
+ * The levels of a path (the class each track took at each character level,
+ * classPath.ts) that give a feat or ability score points. A class gives them
+ * at its own levels. With the house rule every fourth character level does,
+ * and what is added for a class is only the levels it has beyond every fourth
+ * (a Fighter's 6 and 14, a Rogue's 10), so multiclassing gains none.
+ */
+export function improvementsOf(path: readonly (readonly ClassName[])[], rules: CharacterRules): Improvement[] {
+  const along = path.map(classLevelsAlong);
+  const out: Improvement[] = [];
+  for (let at = 1; at <= (path[0]?.length ?? 0); at++) {
+    const taken = path.map((track, index) => ({ name: track[at - 1], level: along[index][at - 1] }));
+    if (rules.featAndAbilityScores) {
+      if (at % 4 === 0 || taken.some(({ name, level }) => level % 4 !== 0 && CLASSES[name].improvements.includes(level))) {
+        out.push({ level: at, kind: 'both', abilityPoints: 2 });
+      }
+    } else if (taken.some(({ name, level }) => CLASSES[name].improvements.includes(level))) {
+      out.push({ level: at, kind: 'feat', abilityPoints: 0 });
+    }
+    if (taken.some(({ level }) => level === EPIC_BOON_LEVEL)) out.push({ level: at, kind: 'epicBoon', abilityPoints: 0 });
+  }
+  return out;
+}
+
+/** The Hit Die of each character level of a path: the larger of the classes taken at it. */
+export const hitDiceOf = (path: readonly (readonly ClassName[])[]): number[] =>
+  (path[0] ?? []).map((_, index) => Math.max(...path.map((track) => CLASSES[track[index]].hitDie)));
+
 /** Whether an ability score may be raised to `score` by a level's improvement. */
 export function scoreWithinCap(score: number, rules: CharacterRules): boolean {
   return Number.isInteger(score) && score >= 1 && score <= abilityScoreCap(rules);
@@ -157,6 +189,17 @@ export function casterLevel(tracks: Tracks, level: number): number {
 /** Spell slots by slot level (index 0 is level 1), nine entries. */
 export function spellSlots(tracks: Tracks, level: number): number[] {
   const caster = casterLevel(tracks, level);
+  const row = caster > 0 ? SLOT_TABLE[caster - 1] : [];
+  return Array.from({ length: 9 }, (_, index) => row[index] ?? 0);
+}
+
+/** Spell slots by slot level for the levels a character has in each class: each caster's added, never above the character's level. */
+export function spellSlotsFor(levels: Partial<Record<ClassName, number>>, characterLevel: number): number[] {
+  const sum = (Object.entries(levels) as Array<[ClassName, number]>).reduce((total, [name, at]) => {
+    const caster = CLASSES[name].caster;
+    return total + (caster === 'full' ? at : caster === 'half' ? Math.ceil(at / 2) : 0);
+  }, 0);
+  const caster = Math.min(characterLevel, sum);
   const row = caster > 0 ? SLOT_TABLE[caster - 1] : [];
   return Array.from({ length: 9 }, (_, index) => row[index] ?? 0);
 }

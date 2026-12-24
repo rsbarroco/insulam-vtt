@@ -13,7 +13,7 @@ import api from '@/services/api';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
 import DndCharacterBuilder from './dnd/DndCharacterBuilder';
-import { initialState, missing, toChoices, type BuilderState } from './dnd/builderState';
+import { initialState, lackingIn, missing, toChoices, toDraft, type BuilderState } from './dnd/builderState';
 import type { DndRulesCatalogue } from '@/types';
 import { firstFigure } from '@/figures/characterFigure';
 
@@ -39,7 +39,9 @@ interface NewCharacterModalProps {
    */
   onSuccess: (character: Character, templateFailure?: TemplatePublishFailure) => void;
   /** If provided, character will be assigned to this campaign */
-  campaign?: Campaign;
+  campaign?: Pick<Campaign, 'id' | 'gameSystem'>;
+  /** Start with the guided builder chosen, where the campaign has one. */
+  startGuided?: boolean;
   /** If provided, this game system will be pre-selected and locked */
   preselectedGameSystem?: GameSystem | null;
 }
@@ -107,6 +109,7 @@ export default function NewCharacterModal({
   onSuccess,
   campaign,
   preselectedGameSystem,
+  startGuided,
 }: NewCharacterModalProps) {
   const [name, setName] = useState('');
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(
@@ -115,7 +118,9 @@ export default function NewCharacterModal({
   const [gameSystem, setGameSystem] = useState<GameSystem | null>(
     preselectedGameSystem || campaign?.gameSystem || null
   );
-  const [selectedTemplate, setSelectedTemplate] = useState<string>('blank');
+  const firstTemplate =
+    startGuided && campaign && (preselectedGameSystem || campaign.gameSystem) === GameSystem.DND_5E ? GUIDED : 'blank';
+  const [selectedTemplate, setSelectedTemplate] = useState<string>(firstTemplate);
   const [availableCampaigns, setAvailableCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
@@ -254,13 +259,15 @@ export default function NewCharacterModal({
           setError('The campaign’s rules are still loading');
           return;
         }
-        const lacking = missing(name, builder, catalogue);
-        if (lacking.length > 0) {
-          setError(`Still to choose: ${lacking.join(', ')}`);
-          return;
-        }
         try {
-          const built = await api.buildDndCharacter(selectedCampaignId!, toChoices(name, builder, catalogue));
+          // What the server asks for these choices, and what it makes of the answers.
+          const { questions, choices } = await api.getDndBuildQuestions(selectedCampaignId!, toDraft(builder, catalogue));
+          const lacking = [...missing(name, builder, catalogue), ...questions.flatMap((question) => lackingIn(question) ?? [])];
+          if (lacking.length > 0) {
+            setError(`Still to choose:\n${lacking.map((item) => `• ${item}`).join('\n')}`);
+            return;
+          }
+          const built = await api.buildDndCharacter(selectedCampaignId!, toChoices(name, builder, catalogue, choices));
           templateData = built.sheet;
         } catch (buildErr) {
           // The server lists everything the rules refuse about the choices.
@@ -313,7 +320,7 @@ export default function NewCharacterModal({
       setName('');
       setSelectedCampaignId(campaign?.id || null);
       setGameSystem(preselectedGameSystem || campaign?.gameSystem || null);
-      setSelectedTemplate('blank');
+      setSelectedTemplate(firstTemplate);
       setBuilder(initialState());
 
       // Notify parent
@@ -348,7 +355,7 @@ export default function NewCharacterModal({
       setName('');
       setSelectedCampaignId(campaign?.id || null);
       setGameSystem(preselectedGameSystem || campaign?.gameSystem || null);
-      setSelectedTemplate('blank');
+      setSelectedTemplate(firstTemplate);
       setBuilder(initialState());
       setError('');
       onClose();

@@ -18,7 +18,7 @@
 // Pure: what a feature does to the turn, and whether a sheet has it.
 // ============================================
 
-import { classesOf } from './resources';
+import { classLevel } from './resources';
 
 export type TurnFeature =
   | 'Cunning Action'
@@ -28,13 +28,7 @@ export type TurnFeature =
 
 type Sheet = Record<string, unknown>;
 
-const hasLevel = (sheet: Sheet, name: string, level: number) => {
-  const found = classesOf(sheet);
-  return (
-    found.classes.some((entry) => entry.toLowerCase() === name.toLowerCase()) &&
-    found.level >= level
-  );
-};
+const hasLevel = (sheet: Sheet, name: string, level: number) => classLevel(sheet, name) >= level;
 
 /** Whether a sheet's classes give the feature at its level. */
 export function hasTurnFeature(sheet: Sheet, feature: TurnFeature): boolean {
