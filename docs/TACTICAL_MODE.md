@@ -231,7 +231,9 @@ matters, change per map.
   is centred on the creature aimed at. A Cone or Line starts at the middle of
   the caster and points at the creature aimed at; a Cone is as wide as it is
   long, a Line one square wide, and neither covers the caster's own squares.
-  A Cube is placed around the creature aimed at. An Emanation reaches its
+  A Cube is placed around the creature aimed at (one an even number of
+  squares wide reaches one square further left and up), or laid against the
+  caster when the spell's Cube starts there (Thunderwave). An Emanation reaches its
   size from the caster's edges. Heights are not counted.
 - **Sight and cover.** A creature stands two height steps tall for each
   square of its size. Lines run from the top of the attacker to four heights

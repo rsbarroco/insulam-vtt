@@ -19,12 +19,15 @@ import {
   Grid3x3,
   Hammer,
   Maximize,
+  ZoomIn,
+  ZoomOut,
   Mountain,
   RotateCcw,
   RotateCw,
   Shrub,
   Undo2,
 } from 'lucide-react';
+import { characterTokenRequest, readCharacterTokenDrag } from '@/utils/characterTokenDrag';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -77,6 +80,9 @@ import {
   isProne,
   movingSpeed,
 } from './map/iso/tacticalStats';
+import api from '@/services/api';
+import { apiErrorMessage } from '@/utils/errors';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { BrushMode } from './map/iso/heightBrush';
 import {
   isoBoardSize,
@@ -225,6 +231,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
   const { user } = useAuth();
   const { showToast } = useToast();
   const tokens = useTokenList();
+  const touch = useMediaQuery('(pointer: coarse)');
   const tokenImages = useTokenImages(tokens);
   const characterHpCache = useCharacterHp();
   const currentTurnTokenId = useCurrentTurnTokenId();
@@ -377,6 +384,8 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
   const wide = canvasSize.width >= SCENE_PANEL.width * 2;
   const panelLeft = building && wide ? SCENE_PANEL.width : 0;
   const panelBottom = building && !wide ? SCENE_PANEL.height : 0;
+  /** The camera the last fit gave: while it stands, nobody has moved the view. */
+  const fittedCameraRef = useRef<IsoCamera | null>(null);
   const fit = useCallback(() => {
     if (!view || canvasSize.width === 0 || canvasSize.height === 0) return;
     const room = {
@@ -384,7 +393,8 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       height: canvasSize.height - panelBottom,
     };
     const { zoom, pan } = fitCamera(view, room, tallest);
-    setCamera({ zoom, pan: { x: pan.x + panelLeft, y: pan.y } });
+    fittedCameraRef.current = { zoom, pan: { x: pan.x + panelLeft, y: pan.y } };
+    setCamera(fittedCameraRef.current);
   }, [view, canvasSize, tallest, panelLeft, panelBottom]);
   const panelRef = useRef({ left: 0, bottom: 0 });
   useEffect(() => {
@@ -406,6 +416,44 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
     fittedKeyRef.current = fitKey;
     fit();
   }, [fitKey, canvasSize.width, fit]);
+
+  // A side panel shown or hidden changes the room for the board. A view
+  // nobody has moved is fitted again; one they have keeps what was in its
+  // middle in the middle. Without this the board stayed where it was, half
+  // of it off a phone's screen.
+  const sizedForRef = useRef(canvasSize);
+  useEffect(() => {
+    const before = sizedForRef.current;
+    if (canvasSize.width === 0 || canvasSize.height === 0 || before === canvasSize) return;
+    sizedForRef.current = canvasSize;
+    if (before.width === 0) return;
+    if (camera === fittedCameraRef.current) fit();
+    else
+      setCamera((current) => ({
+        zoom: current.zoom,
+        pan: {
+          x: current.pan.x + (canvasSize.width - before.width) / 2,
+          y: current.pan.y + (canvasSize.height - before.height) / 2,
+        },
+      }));
+  }, [canvasSize, camera, fit]);
+
+  /** Zooms about a point of the canvas, which stays where it is. */
+  const zoomAbout = useCallback((at: { x: number; y: number }, factor: number) => {
+    setCamera((current) => {
+      const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, current.zoom * factor));
+      const scale = zoom / current.zoom;
+      return {
+        zoom,
+        pan: {
+          x: at.x - (at.x - current.pan.x) * scale,
+          y: at.y - (at.y - current.pan.y) * scale,
+        },
+      };
+    });
+  }, []);
+  const zoomBy = (factor: number) =>
+    zoomAbout({ x: canvasSize.width / 2, y: canvasSize.height / 2 }, factor);
 
   // ── Live map changes this view depends on ──────────────────────────────
   // MapCanvas applies these while it is on screen; this view must too, above
@@ -453,6 +501,25 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       socket.off('map.changed', onMapChanged);
     };
   }, [socket, setCurrentMap]);
+
+  // On a lit map, tokens coming into and leaving sight. Moves are taken
+  // below, where the token is also set walking.
+  const shownMapId = currentMap?.id;
+  useEffect(() => {
+    if (!socket || !shownMapId) return;
+    const onAppeared = (event: { token: Token; mapId: string }) => {
+      if (event.mapId === shownMapId) useGameStore.getState().revealToken(event.token);
+    };
+    const onDisappeared = (event: { tokenId: string; mapId: string }) => {
+      if (event.mapId === shownMapId) useGameStore.getState().removeToken(event.tokenId);
+    };
+    socket.on('token:appeared', onAppeared);
+    socket.on('token:disappeared', onDisappeared);
+    return () => {
+      socket.off('token:appeared', onAppeared);
+      socket.off('token:disappeared', onDisappeared);
+    };
+  }, [socket, shownMapId]);
 
   // ── Tokens ─────────────────────────────────────────────────────────────
   const canMoveToken = useCallback(
@@ -589,7 +656,12 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
   // from its stat block, or set on it by the DM. What is in the way is what
   // this viewer can see.
   const reachToken = held ?? (brushMode ? null : hoverToken);
-  const ownSpeed = reachToken ? movingSpeed(reachToken) : null;
+  const ownSpeed = reachToken
+    ? movingSpeed(
+        reachToken,
+        Boolean(reachToken.characterId) && isTokenDowned(reachToken, characterHpCache)
+      )
+    : null;
   // A Slow mastery on the creature takes 10 feet off; Haste doubles it, Slow halves it.
   const fullSpeed = ownSpeed === null || !reachToken ? ownSpeed : fightSpeed(ownSpeed, combat.marks, reachToken.id);
   // On its own turn in combat a token has what is left of its movement.
@@ -1133,6 +1205,27 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
     if (menuTokenGone) dismissMenu();
   }, [menuTokenGone, dismissMenu]);
 
+  // A character dragged in from the campaign roster goes on the square it is
+  // dropped on, as in the top-down view.
+  const placeCharacter = async (event: React.DragEvent) => {
+    event.preventDefault();
+    const dragged = readCharacterTokenDrag(event.dataTransfer.getData('text/plain'));
+    const iso = toIso(event);
+    if (!dragged || !iso || !view || !isDM || !campaign?.id || !currentMap) return;
+    const cell = pickCell(iso.x, iso.y, view, boardHeights);
+    if (!cell) return;
+    try {
+      const result = await api.addToken(
+        campaign.id,
+        currentMap.id,
+        characterTokenRequest(dragged, { x: cell.x, y: cell.y }, TokenLayer.TOKEN)
+      );
+      useGameStore.getState().addToken(result.token);
+    } catch (error) {
+      showToast(apiErrorMessage(error) ?? `Could not place ${dragged.name} on the map`, 'error');
+    }
+  };
+
   const paintAt = (event: { clientX: number; clientY: number }) => {
     const iso = toIso(event);
     if (!iso || !view) return;
@@ -1291,25 +1384,14 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       event.preventDefault();
       dismissMenu();
       const rect = canvas.getBoundingClientRect();
-      const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-      setCamera((current) => {
-        const zoom = Math.max(
-          MIN_ZOOM,
-          Math.min(MAX_ZOOM, current.zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1))
-        );
-        const scale = zoom / current.zoom;
-        return {
-          zoom,
-          pan: {
-            x: at.x - (at.x - current.pan.x) * scale,
-            y: at.y - (at.y - current.pan.y) * scale,
-          },
-        };
-      });
+      zoomAbout(
+        { x: event.clientX - rect.left, y: event.clientY - rect.top },
+        event.deltaY < 0 ? 1.1 : 1 / 1.1
+      );
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [dismissMenu]);
+  }, [dismissMenu, zoomAbout]);
 
   // ── Keyboard ───────────────────────────────────────────────────────────
   const brushActiveRef = useRef(false);
@@ -1375,6 +1457,11 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       ref={containerRef}
       className="absolute inset-0 overflow-hidden bg-surface"
       data-testid="tactical-map"
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={(event) => void placeCharacter(event)}
     >
       <canvas
         ref={canvasRef}
@@ -1438,6 +1525,25 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
             aria-label="Turn the view right"
             title="Turn the view right (E)"
             onClick={() => setRotation((current) => turnCamera(current, 1))}
+          />
+          {/* A touch screen has no wheel. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={ZoomOut}
+            iconOnly
+            aria-label="Zoom out"
+            title="Zoom out"
+            onClick={() => zoomBy(1 / 1.25)}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={ZoomIn}
+            iconOnly
+            aria-label="Zoom in"
+            title="Zoom in"
+            onClick={() => zoomBy(1.25)}
           />
           <Button
             variant="ghost"
@@ -1566,27 +1672,27 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           </div>
         )}
         {building && <SceneTools editor={editor} />}
+
+        {/* What a click does and what is under the pointer. Up here because
+            the turn bar takes the bottom of the view during a fight. */}
+        {held && (
+          <div className="bg-black/75 text-white text-xs px-3 py-1.5 rounded-xl">
+            {`${touch ? 'Tap' : 'Click'} a square to put ${tokenDisplayName(held)} down, or a creature to attack it. ${touch ? 'Press and hold' : 'Right-click'} an empty square for a spell with an area${touch ? '' : ', or press Esc to cancel'}`}
+            {sight && sightTarget
+              ? ` · ${formatFeet(sight.feet)} ft to ${tokenDisplayName(sightTarget)}, ${coverLabel(sight.cover)}`
+              : reachSpeed !== null && drop && ` · ${moveSummary}`}
+          </div>
+        )}
+        {hoverCell && !building && (
+          <div className="glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs text-sm text-ink">
+            {hoverToken && <span className="font-medium">{tokenDisplayName(hoverToken)} · </span>}
+            <span>
+              ({hoverCell.x}, {hoverCell.y})
+            </span>
+            <span> · height {heightAt(boardHeights, hoverCell.x, hoverCell.y)}</span>
+          </div>
+        )}
       </div>
-
-      {hoverCell && !building && (
-        <div className="absolute bottom-4 left-4 glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs text-sm text-ink">
-          {hoverToken && <span className="font-medium">{tokenDisplayName(hoverToken)} · </span>}
-          <span>
-            ({hoverCell.x}, {hoverCell.y})
-          </span>
-          <span> · height {heightAt(boardHeights, hoverCell.x, hoverCell.y)}</span>
-        </div>
-      )}
-
-      {held && (
-        <div className="absolute bottom-28 left-1/2 -translate-x-1/2 bg-black/60 text-white text-xs px-3 py-1.5 rounded-full pointer-events-none">
-          Click a square to put {tokenDisplayName(held)} down, click a creature to attack it, or press
-          Esc to cancel
-          {sight && sightTarget
-            ? ` · ${formatFeet(sight.feet)} ft to ${tokenDisplayName(sightTarget)}, ${coverLabel(sight.cover)}`
-            : reachSpeed !== null && drop && ` · ${moveSummary}`}
-        </div>
-      )}
 
       <TokenMenu
         menu={tokenMenu}
@@ -1616,7 +1722,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           target={
             attackTarget
               ? { id: attackTarget.id, name: tokenDisplayName(attackTarget) }
-              : { id: '', name: `the square ${aimedSquare!.x + 1}, ${aimedSquare!.y + 1}` }
+              : { id: '', name: `the square (${aimedSquare!.x}, ${aimedSquare!.y})` }
           }
           point={aimedSquare ?? undefined}
           situation={
@@ -1634,6 +1740,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           }}
           caughtBy={caughtBy}
           onAim={setAimedArea}
+          onHint={(text) => showToast(text, 'info')}
           onClose={() => {
             setAimedArea(null);
             setAttacking(null);

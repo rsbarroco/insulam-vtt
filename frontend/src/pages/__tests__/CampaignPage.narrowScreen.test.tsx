@@ -13,13 +13,17 @@ import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
 // The page subscribes to many socket events; each method is a harmless stub.
+const groupLayouts = vi.hoisted(() => [] as Array<{ defaultLayout: unknown; saved: boolean }>);
 const anySocket = vi.hoisted(() => new Proxy({}, { get: () => () => undefined }));
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('react-resizable-panels', () => {
   const Box = ({ children }: { children?: unknown }) => <div>{children as never}</div>;
   return {
-    Group: Box,
+    Group: ({ children, defaultLayout, onLayoutChanged }: { children?: unknown; defaultLayout?: unknown; onLayoutChanged?: unknown }) => {
+      groupLayouts.push({ defaultLayout, saved: onLayoutChanged !== undefined });
+      return <Box>{children as never}</Box>;
+    },
     Panel: Box,
     Separator: () => null,
     useDefaultLayout: () => ({ defaultLayout: undefined, onLayoutChanged: () => undefined }),
@@ -157,6 +161,27 @@ it('takes the keyboard while the window is narrow', async () => {
 
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// The party panel's least width left a phone a strip of map a few millimetres
+// wide, and the layout saved for a wide window came back on the phone.
+it('opens on the map alone when the window is narrow, and leaves the saved layout alone', () => {
+  const at = (isNarrow: boolean) => (query: string): MediaQueryList => ({
+    matches: isNarrow && query.includes('max-width'), media: query, onchange: null,
+    addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
+  });
+  try {
+    vi.stubGlobal('matchMedia', at(true));
+    const { unmount } = render(<CampaignPage />);
+    expect(groupLayouts[groupLayouts.length - 1]).toEqual({ defaultLayout: { party: 0, map: 100, rail: 0 }, saved: false });
+    unmount();
+
+    vi.stubGlobal('matchMedia', at(false));
+    render(<CampaignPage />);
+    expect(groupLayouts[groupLayouts.length - 1]).toEqual({ defaultLayout: undefined, saved: true });
   } finally {
     vi.unstubAllGlobals();
   }

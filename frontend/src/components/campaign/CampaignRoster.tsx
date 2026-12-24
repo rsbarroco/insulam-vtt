@@ -8,6 +8,7 @@ import { HP_HUES, TEMP_HP_FILL, hpTier, hueColour } from '@/utils/tokenColours';
 import { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
+import { freeSpotNearMiddle } from '@/utils/placement';
 import { useGameStore, useCharacterHp } from '@/stores/gameStore';
 import { characterTokenDrag, characterTokenRequest } from '@/utils/characterTokenDrag';
 import { useAuth } from '@/contexts/AuthContext';
@@ -229,10 +230,8 @@ export default function CampaignRoster() {
     handleCloseContextMenu();
     if (!character) return;
 
-    const position = {
-      x: Math.floor(currentMap.width / 2),
-      y: Math.floor(currentMap.height / 2),
-    };
+    const onMap = Object.values(useGameStore.getState().tokens);
+    const position = freeSpotNearMiddle(currentMap, { width: 1, height: 1 }, onMap);
 
     try {
       const result = await api.addToken(

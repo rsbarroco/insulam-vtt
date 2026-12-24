@@ -109,8 +109,8 @@ describe('Elemental Fury', () => {
     expect(fireBolt.attack!.damage[0].roll.bonus).toBe(3);
     expect(fireBolt.rangeFeet).toBe(420);
     expect(fireBolt.attack!.rangeFeet).toEqual({ normal: 420, long: null });
-    // Produce Flame's range is the caster's own space: not 10 feet or more.
-    expect(changed.find((action) => action.name === 'Produce Flame')!.rangeFeet).toBe(0);
+    // Produce Flame's range is the caster's own space, not 10 feet or more: it is hurled 60 feet as before.
+    expect(changed.find((action) => action.name === 'Produce Flame')!.rangeFeet).toBe(60);
     const polar = druid(15, ['Potent Spellcasting', 'Circle of the Land Spells (Polar)']);
     expect(withPotentSpellcasting(polar, spellActionsFromSheet(polar)).find((action) => action.name === 'Fire Bolt')!.attack!.damage[0].roll.bonus).toBeUndefined();
   });

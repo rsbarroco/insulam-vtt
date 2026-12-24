@@ -1,5 +1,5 @@
 import { Router, Response, NextFunction } from 'express';
-import { darkvisionFeet } from '../rules/dnd/species';
+import { darkvisionFeet, sheetSpeed } from '../rules/dnd/species';
 import { devilsSightFeet } from '../rules/dnd/warlock';
 import { randomUUID } from 'crypto';
 import fs from 'fs/promises';
@@ -1594,6 +1594,10 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
     // A character's token sees in the dark as far as its species' Darkvision,
     // unless the request sets a sight radius of its own.
     let speciesSight = 0;
+    // And it moves at the Speed on its sheet, unless the request carries one:
+    // without it the tactical view showed a player no reach at all until the
+    // DM typed the Speed into the token. The DM can still change it there.
+    let ownSpeed: number | null = null;
     if (characterId) {
       const character = await prisma.character.findUnique({
         where: { id: characterId },
@@ -1608,6 +1612,7 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
       if (!controllerGiven && (await canHoldTokens(campaignId, character.userId))) {
         controlledBy = character.userId;
       }
+      ownSpeed = sheetSpeed((character.data ?? {}) as Record<string, unknown>);
       // A Warlock's Devil's Sight sees in Darkness within 120 feet, farther than any species' Darkvision.
       const feet = Math.max(
         darkvisionFeet((character.data ?? {}) as Record<string, unknown>),
@@ -1629,7 +1634,7 @@ router.post('/:id/tokens', campaignDM, async (req: AuthenticatedRequest, res: Re
       controlledBy,
       rotation: shapes.value.rotation ?? 0,
       conditions: shapes.value.conditions ?? [],
-      metadata: shapes.value.metadata ?? {},
+      metadata: { ...(ownSpeed !== null ? { tactical: { speed: ownSpeed } } : {}), ...(shapes.value.metadata ?? {}) },
       type: tokenType,
       disposition: disposition,
       hp: shapes.value.hp ?? null,

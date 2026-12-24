@@ -24,6 +24,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
+import { freeSpotNearMiddle, numberedName } from '@/utils/placement';
 import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
@@ -266,10 +267,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     if (!campaign || !currentMap) return;
     setPlacingId(creature.id);
 
-    const position = {
-      x: Math.floor(currentMap.width / 2),
-      y: Math.floor(currentMap.height / 2),
-    };
+    const onMap = Object.values(useGameStore.getState().tokens);
+    const position = freeSpotNearMiddle(currentMap, creature.size || { width: 1, height: 1 }, onMap);
 
     // HP from the creature's stat block; creatures saved before HP was tracked
     // fall back to 10, which the DM can adjust via NpcQuickEditor
@@ -277,7 +276,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
     try {
       const tokenPayload = {
-        name: creature.name,
+        name: numberedName(creature.name, onMap),
         imageUrl: creature.imageUrl || '',
         position,
         size: creature.size || { width: 1, height: 1 },

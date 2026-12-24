@@ -271,6 +271,19 @@ describe('Spirit Guardians', () => {
     expect(getState(campaignId).zones).toEqual([]);
   });
 
+  it('rolls nothing for a monster already at 0 Hit Points in it', async () => {
+    const { tokens } = await prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+    await prisma.map.update({
+      where: { id: mapId },
+      data: { tokens: (tokens as Array<Record<string, unknown>>).map((t) => (t.id === BANDIT ? { ...t, hp: { current: 0, max: 60, temp: 0 } } : t)) as never },
+    });
+    fight();
+    expect((await cast('Spirit Guardians', [], { zone: { spared: [ALLY] } })).ok).toBe(true);
+    await next();
+    await next(); // the bandit's turn ends
+    expect(await lastLog()).not.toContain('Bandit');
+  });
+
   it('is undone: the zone and the concentration go, and no save falls at the end of a turn', async () => {
     fight();
     expect((await cast('Spirit Guardians', [], { zone: { spared: [ALLY] } })).ok).toBe(true);

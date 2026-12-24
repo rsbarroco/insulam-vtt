@@ -359,8 +359,8 @@ describe('AttackMenu extra attacks', () => {
         target={{ id: 'ally', name: 'Ally' }}
         situation={null}
         style={{}}
+        // As the board answers: an Emanation leaves its caster out.
         caughtBy={() => [
-          { id: 'cleric', name: 'Cleric' },
           { id: 'ally', name: 'Ally' },
           { id: 'ogre', name: 'Ogre' },
         ]}
@@ -704,6 +704,7 @@ describe('AttackMenu walls', () => {
       ready: vi.fn(),
     };
     const onResolved = vi.fn();
+    const onClose = vi.fn();
     const view = render(
       <AttackMenu
         socket={socket as unknown as typeof socketService}
@@ -715,19 +716,21 @@ describe('AttackMenu walls', () => {
         caughtBy={() => []}
         onAim={() => {}}
         onResolved={onResolved}
-        onClose={() => {}}
+        onClose={onClose}
       />
     );
-    return { socket, onResolved, view };
+    return { socket, onResolved, onClose, view };
   };
 
   it('starts a line on one square and casts it from the square where it ends, with its burning side', async () => {
     const first = renderWall({ x: 10, y: 3 });
     fireEvent.click(await screen.findByRole('button', { name: 'Start here' }));
+    // The menu lies over the board, so it gets out of the way of the far end.
+    expect(first.onClose).toHaveBeenCalled();
     first.view.unmount();
 
     const { socket } = renderWall({ x: 10, y: 8 });
-    expect(await screen.findByText('From square 11, 4 to here (30 ft)')).toBeInTheDocument();
+    expect(await screen.findByText('From square (10, 3) to here (30 ft)')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Wall of Fire: burning side' }), { target: { value: 'west' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cast Wall of Fire with a level 4 slot' }));
     await waitFor(() =>

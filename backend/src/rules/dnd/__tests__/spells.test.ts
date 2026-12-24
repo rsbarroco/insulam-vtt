@@ -15,6 +15,19 @@ const spell = (name: string) => {
 };
 const caster = { spellAttackBonus: 7, spellSaveDC: 15, level: 5 };
 
+it('lays a Cube originating from the caster against the caster, and any other where it is aimed', () => {
+  expect(spellMechanics(spell('Thunderwave')).area).toEqual({ shape: 'cube', sizeFeet: 15, fromCaster: true });
+  expect(spellMechanics(spell('Slow')).area).toEqual({ shape: 'cube', sizeFeet: 40 });
+});
+
+it('reads how far a spell cast on oneself is then aimed', () => {
+  // With a range of 0 the server refused every target.
+  expect(spellMechanics(spell('Produce Flame')).rangeFeet).toBe(60);
+  expect(spellMechanics(spell('Eyebite')).rangeFeet).toBe(60);
+  expect(spellMechanics(spell('Burning Hands')).rangeFeet).toBe(0);
+  expect(spellMechanics(spell('Spirit Guardians')).rangeFeet).toBe(0);
+});
+
 describe('the catalogue', () => {
   it('holds every spell of the document, each one whole', () => {
     const spells = allSpells();

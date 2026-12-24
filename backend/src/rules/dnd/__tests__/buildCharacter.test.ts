@@ -253,6 +253,31 @@ describe('the spellcasting numbers of a caster', () => {
   });
 });
 
+describe('the Speed on the sheet', () => {
+  const speed = (choices: Partial<CharacterChoices>) => built({ ...fighter, ...choices }).sheet.speed;
+  const level5 = { level: 5, improvements: [{ level: 4, feat: 'Ability Score Improvement', featPoints: { str: 2 } }] } as Partial<CharacterChoices>;
+
+  // A Wood Elf's sheet said 30, the Elf's own.
+  it('is the 35 feet a Wood Elf has, and the species’ own for the other lineages', () => {
+    const elf = { species: 'Elf', speciesSpellAbility: 'wis' } as Partial<CharacterChoices>;
+    expect(speed({ ...elf, featureChoices: { elvenLineage: ['Wood Elf'] } })).toBe(35);
+    expect(speed({ ...elf, featureChoices: { elvenLineage: ['Drow'] } })).toBe(30);
+    expect(speed({ species: 'Goliath' })).toBe(35);
+  });
+
+  it('counts Fast Movement and Unarmored Movement', () => {
+    expect(speed({ ...level5, classes: ['Barbarian'], skills: ['nature', 'survival'] })).toBe(40);
+    expect(speed({ ...level5, classes: ['Monk'], skills: ['acrobatics', 'stealth'] })).toBe(40);
+    expect(speed({ classes: ['Monk'], skills: ['acrobatics', 'stealth'] })).toBe(30);
+  });
+
+  it('is 10 feet less in Heavy armor the character is not strong enough for', () => {
+    const kit = { equipment: { class: 'A', background: 'A' } };
+    expect(speed(kit)).toBe(30);
+    expect(speed({ ...kit, abilityScores: { ...fighter.abilityScores, str: 10 } })).toBe(20);
+  });
+});
+
 describe('the starting equipment', () => {
   const equipped = (sheet: Record<string, unknown>) =>
     (sheet.inventory as Array<{ name: string; equipped?: boolean }>).filter((item) => item.equipped).map((item) => item.name);

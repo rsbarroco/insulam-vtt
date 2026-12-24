@@ -1653,6 +1653,8 @@ export interface TurnState {
   disengaged?: boolean;
   /** A Rogue's Steady Aim, taken this turn: Speed 0 until the turn ends, Advantage on its next attack roll (`ready`, then `used`). */
   steadyAim?: 'ready' | 'used';
+  /** The death save of this turn is rolled. */
+  deathSaved?: true;
 }
 
 export interface CombatState {
@@ -1763,7 +1765,7 @@ export interface CombatActionSummary {
     halfOnSuccess: boolean;
     damage: string;
     rangeFeet?: number;
-    area?: { shape: 'sphere' | 'cone' | 'cube' | 'line' | 'cylinder' | 'emanation'; sizeFeet: number };
+    area?: { shape: 'sphere' | 'cone' | 'cube' | 'line' | 'cylinder' | 'emanation'; sizeFeet: number; fromCaster?: true };
     /** The most creatures it can choose, when it chooses them: Abjure Foes, Hold Person. */
     maxTargets?: number;
     /** The conditions a failed save gives, for a spell the server applies them for (Hold Person: Paralyzed). */

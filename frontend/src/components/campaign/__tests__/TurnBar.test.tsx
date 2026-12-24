@@ -99,6 +99,7 @@ const as = (role: string, userId: string) => {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   h.emitTurnUpdate.mockReset();
   h.emitTurnEnd.mockReset();
   as('DM', 'dm-1');
@@ -211,7 +212,7 @@ describe('TurnBar', () => {
 });
 
 describe('a character at 0 Hit Points', () => {
-  const downedHero = token('hero', 'Hero', { controlledBy: 'player-1', characterId: 'char-1' } as Partial<Token>);
+  const downedHero = token('hero', 'Hero', { controlledBy: 'player-1', characterId: 'char-1', metadata: { tactical: { speed: 30 } } } as Partial<Token>);
   const down = (current: number) => {
     fight();
     useGameStore.getState().setTokens([downedHero, OGRE]);
@@ -226,6 +227,31 @@ describe('a character at 0 Hit Points', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Death save' }));
     expect(h.rollDeathSave).toHaveBeenCalledWith('hero');
     await waitFor(() => expect(h.showToast).toHaveBeenCalledWith('Hero death save: success (1 successes, 0 failures)', 'info'));
+  });
+
+  it('is shown Unconscious with no movement, and makes one death save each turn', () => {
+    as('PLAYER', 'player-1');
+    down(0);
+    render(<TurnBar />);
+    expect(screen.getByText('Unconscious')).toBeInTheDocument();
+    expect(screen.getByTitle('Movement this turn')).toHaveTextContent('0 of 0');
+    act(() => {
+      const { combat } = useGameStore.getState();
+      useGameStore.getState().setCombatState({ ...combat, turn: { ...combat.turn!, deathSaved: true } });
+    });
+    expect(screen.queryByRole('button', { name: 'Death save' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide turn bar' }));
+    expect(screen.getByText('Unconscious')).toBeInTheDocument();
+  });
+
+  it('can make its death save from the collapsed bar', () => {
+    as('PLAYER', 'player-1');
+    down(0);
+    h.rollDeathSave.mockResolvedValue({ ok: true, summary: 'saved' });
+    render(<TurnBar />);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide turn bar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Death save' }));
+    expect(h.rollDeathSave).toHaveBeenCalledWith('hero');
   });
 
   it('is not offered one on its feet, nor to someone who cannot act for it', () => {
@@ -804,6 +830,23 @@ describe('collapsing the bar', () => {
       useGameStore.getState().setCombatState({ ...useGameStore.getState().combat, round: 2, currentTokenId: 'hero' })
     );
     expect(screen.getByRole('button', { name: 'End turn' })).toBeInTheDocument();
+  });
+
+  it("stays folded on a phone when a player's turn starts, with the movement left and End turn on the strip", () => {
+    as('PLAYER', 'player-1');
+    narrow(true);
+    fight({ currentTokenId: 'ogre' });
+    render(<TurnBar />);
+    // Opened to answer something on another's turn, it folds as their own turn starts.
+    fireEvent.click(screen.getByRole('button', { name: 'Show turn bar' }));
+    act(() => useGameStore.getState().setCombatState({ ...useGameStore.getState().combat, currentTokenId: 'hero' }));
+
+    // Open, it covers the token that is to act.
+    expect(screen.getByRole('button', { name: 'Show turn bar' })).toBeInTheDocument();
+    expect(screen.getByText('Your turn')).toBeInTheDocument();
+    expect(screen.getByTitle('Movement this turn')).toHaveTextContent('30');
+    fireEvent.click(screen.getByRole('button', { name: 'End turn' }));
+    expect(h.emitTurnEnd).toHaveBeenCalledWith('hero');
   });
 
   it('closes the popups the bar owns when collapsed', async () => {

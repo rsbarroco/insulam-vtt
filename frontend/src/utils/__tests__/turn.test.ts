@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { CombatState } from '@/types';
 import { actionChange, fightSpeed, formatFeet, markLabels, movementBudget, movementLeft, slowedSpeed, spelledSpeed, STANDARD_ACTIONS, steadiedSpeed } from '../turn';
 
 describe('movement on a turn', () => {
@@ -88,6 +89,17 @@ describe('weapon marks', () => {
     // The Shield spell is on its caster until its next turn starts.
     const shielded = [{ kind: 'shield' as const, attackerId: 'mage', targetId: 'mage', turnEndsLeft: 1 }];
     expect(markLabels(shielded, 'mage')).toEqual(['Shield (+5 AC)']);
+  });
+
+  it('names the spells on a creature that change its numbers', () => {
+    const blessed = [
+      { kind: 'concentration', attackerId: 'cleric', targetId: 'cleric', action: 'Bless', turnEndsLeft: 1 },
+      { kind: 'spell', attackerId: 'cleric', targetId: 'cleric', action: 'Bless', turnEndsLeft: 1 },
+      { kind: 'spell', attackerId: 'cleric', targetId: 'hero', action: 'Bless', turnEndsLeft: 1 },
+    ] as CombatState['marks'];
+    expect(markLabels(blessed, 'hero')).toEqual(['Bless']);
+    expect(markLabels(blessed, 'cleric')).toEqual(['Bless', 'Concentrating (Bless)']);
+    expect(markLabels(blessed, 'ogre')).toEqual([]);
   });
 
   it('names what a creature carries', () => {

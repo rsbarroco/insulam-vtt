@@ -60,6 +60,8 @@ interface AttackMenuProps {
     answer: { ok: true; summary: string; landed: boolean } | { ok: false; error: string }
   ) => void;
   onClose: () => void;
+  /** Says what to do next when the menu closes with a spell half placed. */
+  onHint?: (text: string) => void;
   /** An empty square the area is aimed at, rather than a creature: only area effects are offered. */
   point?: { x: number; y: number };
   /** Open the target's own menu instead. Left out when it has none for this viewer. */
@@ -84,10 +86,11 @@ const CUNNING_OPTIONS: Record<CunningEffect, string> = {
 const signed = (bonus: number) => (bonus >= 0 ? `+${bonus}` : String(bonus));
 
 function rangeText(attack: NonNullable<CombatActionSummary['attack']>): string {
-  if (attack.kind === 'melee') return `reach ${attack.reachFeet ?? 5} ft`;
   const range = attack.rangeFeet;
-  if (!range) return 'ranged';
-  return range.long ? `range ${range.normal}/${range.long} ft` : `range ${range.normal} ft`;
+  const far = range && (range.long ? `range ${range.normal}/${range.long} ft` : `range ${range.normal} ft`);
+  // A Thrown weapon has both.
+  if (attack.kind === 'melee') return `reach ${attack.reachFeet ?? 5} ft${far ? `, thrown ${far}` : ''}`;
+  return far ?? 'ranged';
 }
 
 function attackText(attack: NonNullable<CombatActionSummary['attack']>): string {
@@ -122,7 +125,7 @@ function areaOf(action: CombatActionSummary): Area | null {
 function saveText(save: NonNullable<CombatActionSummary['save']>): string {
   const parts = [`DC ${save.dc} ${ABILITY_LABELS[save.ability]} save`];
   if (save.damage) parts.push(save.halfOnSuccess ? `${save.damage}, half on a save` : save.damage);
-  if (save.area) parts.push(`${save.area.sizeFeet} ft ${save.area.shape}`);
+  if (save.area) parts.push(`${save.area.sizeFeet} ft ${save.area.shape}${save.area.fromCaster ? ' from you' : ''}`);
   return parts.join(' · ');
 }
 
@@ -321,6 +324,7 @@ export default function AttackMenu({
   onAim,
   onResolved,
   onClose,
+  onHint,
   point,
   onOther,
   onPutDown,
@@ -482,9 +486,13 @@ export default function AttackMenu({
   /** The other creatures a spell cast on chosen creatures can also take: those within its range, the caster too. */
   const buffOthers = (action: CombatActionSummary) =>
     action.buff && !action.buff.self && buffCap(action) > 1
-      ? caughtBy({ shape: 'emanation', sizeFeet: Math.max(5, action.buff.rangeFeet) }).filter(
-          (creature) => creature.id !== target.id
-        )
+      ? [
+          // An Emanation leaves its caster out, and the spell does not.
+          attacker,
+          ...caughtBy({ shape: 'emanation', sizeFeet: Math.max(5, action.buff.rangeFeet) }).filter(
+            (creature) => creature.id !== attacker.id
+          ),
+        ].filter((creature) => creature.id !== target.id)
       : [];
   /** Whether this attack is, or is being made, a Sacred Weapon: a Melee weapon attack of the sheet's. */
   const sacredFor = (action: CombatActionSummary) =>
@@ -863,6 +871,10 @@ export default function AttackMenu({
                       action={action}
                       point={point}
                       onChange={(plan) => setWallPlans((all) => ({ ...all, [action.index]: plan }))}
+                      onStarted={(next) => {
+                        onHint?.(next);
+                        onClose();
+                      }}
                     />
                   )}
                   {othersInRange(action).length > 0 && (

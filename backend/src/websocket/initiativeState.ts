@@ -46,6 +46,8 @@ export interface TurnState {
    * `used` once that roll is made).
    */
   steadyAim?: 'ready' | 'used';
+  /** The death save of this turn is rolled: a character makes one, at the start of its turn. */
+  deathSaved?: true;
 }
 
 export interface CombatState {

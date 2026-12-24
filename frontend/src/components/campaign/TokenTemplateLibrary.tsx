@@ -21,6 +21,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
+import { freeSpotNearMiddle } from '@/utils/placement';
 import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
@@ -144,10 +145,8 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     if (!campaign || !currentMap) return;
     setPlacingId(template.id);
 
-    const position = {
-      x: Math.floor(currentMap.width / 2),
-      y: Math.floor(currentMap.height / 2),
-    };
+    const onMap = Object.values(useGameStore.getState().tokens);
+    const position = freeSpotNearMiddle(currentMap, template.size || { width: 1, height: 1 }, onMap);
 
     try {
       const tokenPayload = {

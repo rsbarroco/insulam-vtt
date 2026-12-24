@@ -73,6 +73,11 @@ describe('defencesFromStatBlock', () => {
 });
 
 describe('actionFromSheetAttack', () => {
+  it('gives a Thrown weapon its range as well as its reach', () => {
+    const thrown = actionFromSheetAttack({ name: 'Javelin', attackBonus: 7, damageRoll: '1d6+4', damageType: 'piercing', range: 5, properties: ['Thrown (Range 30/120)'] });
+    expect(thrown.attack).toMatchObject({ kind: 'melee', reachFeet: 5, rangeFeet: { normal: 30, long: 120 } });
+  });
+
   it('gives an SRD weapon named with no properties its own', () => {
     expect(actionFromSheetAttack({ name: 'Glaive', attackBonus: 5, damageRoll: '1d10+3', damageType: 'slashing' }).attack).toMatchObject({
       kind: 'melee',
@@ -155,6 +160,14 @@ describe('actionFromSheetAttack', () => {
 });
 
 describe('actionFromStatBlockEntry', () => {
+  it('gives a "Melee or Ranged" attack its range as well as its reach', () => {
+    const javelin = actionFromStatBlockEntry(
+      { name: 'Javelin', description: 'Melee or Ranged Attack Roll: +6, reach 5 ft. or range 30/120 ft. Hit: 11 (2d6 + 4) Piercing damage.' },
+      'action'
+    );
+    expect(javelin.attack).toMatchObject({ kind: 'melee', reachFeet: 5, rangeFeet: { normal: 30, long: 120 } });
+  });
+
   it('reads a melee attack in the 2014 wording', () => {
     const action = actionFromStatBlockEntry(
       { name: 'Scimitar', description: 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage.' },

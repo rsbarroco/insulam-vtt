@@ -5,6 +5,7 @@
 //
 //   • Darkvision: the range its trait gives (60 feet, 120 for Dwarves and
 //     Orcs), which a token placed for the character sees by.
+//   • Speed: the species' own, and the Wood Elf lineage's 35 feet.
 //   • Damage resistances: Dwarven Resilience (Poison); a Dragonborn's Damage
 //     Resistance, of its Draconic Ancestry's type; a Tiefling's Fiendish
 //     Legacy (Abyssal Poison, Chthonic Necrotic, Infernal Fire).
@@ -47,6 +48,24 @@ export function darkvisionFeet(sheet: Sheet | null): number {
   const trait = found ? named(found.species, 'Darkvision') : null;
   const range = trait ? /range of (\d+) feet/i.exec(trait.text) : null;
   return range ? Number(range[1]) : 0;
+}
+
+/**
+ * The walking Speed a sheet's species gives, in feet: its own, or what a
+ * lineage raises it to (a Wood Elf's 35).
+ */
+export function speciesSpeed(sheet: Sheet | null): number {
+  const found = speciesOf(sheet);
+  if (!found) return 30;
+  const lineage = found.species.tables?.['Elven Lineages']?.find((row) => row.name?.toLowerCase() === found.choice?.toLowerCase());
+  const raised = /Speed increases to (\d+) feet/i.exec(lineage?.level1 ?? '');
+  return raised ? Number(raised[1]) : found.species.speedFeet;
+}
+
+/** The Speed written on a sheet, which a token placed for the character moves by; null when it says none. */
+export function sheetSpeed(sheet: Sheet | null): number | null {
+  const speed = sheet?.speed;
+  return typeof speed === 'number' && Number.isInteger(speed) && speed >= 0 && speed <= 600 ? speed : null;
 }
 
 const FIENDISH: Readonly<Record<string, DamageType>> = {

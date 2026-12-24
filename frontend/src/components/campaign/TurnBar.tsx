@@ -86,8 +86,11 @@ function initiallyCollapsed(): boolean {
   } catch {
     // No storage (private window, blocked site data): fall back to the screen width.
   }
-  return typeof window !== 'undefined' && window.matchMedia?.(NARROW_SCREEN).matches === true;
+  return onNarrowScreen();
 }
+
+const onNarrowScreen = () =>
+  typeof window !== 'undefined' && window.matchMedia?.(NARROW_SCREEN).matches === true;
 
 function saveCollapsed(collapsed: boolean) {
   try {
@@ -149,7 +152,9 @@ export default function TurnBar() {
     saveCollapsed(next);
   };
   // A player's own creature starts its turn: the bar opens once so the turn
-  // is not missed. Collapsing it again holds until the turn changes.
+  // is not missed. Collapsing it again holds until the turn changes. Not on a
+  // phone, where the open bar covers the token that is to act: there it folds,
+  // and the strip says whose turn it is, how far it can still go, and ends it.
   const watchedToken = watching ? (tokens.find((token) => token.id === watching) ?? null) : null;
   const ownTurn =
     userRole !== 'DM' && watchedToken !== null && controlsToken(watchedToken, user?.id, userRole);
@@ -158,7 +163,7 @@ export default function TurnBar() {
   useEffect(() => {
     if (!ownTurn || !turnKey || openedFor.current === turnKey) return;
     openedFor.current = turnKey;
-    setCollapsed(false);
+    setCollapsed(onNarrowScreen());
   }, [ownTurn, turnKey]);
 
   useEffect(() => {
@@ -232,7 +237,9 @@ export default function TurnBar() {
 
   // A character at 0 Hit Points spends its turn on a death saving throw.
   const actingHp = acting?.characterId ? characterHp[acting.characterId] : undefined;
-  const dying = canAct && actingHp !== undefined && actingHp.current <= 0;
+  const down = actingHp !== undefined && actingHp.current <= 0;
+  // One each turn; the DM may roll another.
+  const dying = canAct && down && (isDM || !turn.deathSaved);
   const rollDeathSave = async () => {
     const answer = await socket.rollDeathSave(actingId);
     if (answer.ok) showToast(answer.summary, answer.result === 'dead' ? 'error' : 'info');
@@ -327,7 +334,7 @@ export default function TurnBar() {
     setWeapons({ attackerId, targetId, actions: melee });
   };
 
-  const baseSpeed = acting ? movingSpeed(acting) : null;
+  const baseSpeed = acting ? movingSpeed(acting, down) : null;
   const speed = baseSpeed === null ? null : steadiedSpeed(fightSpeed(baseSpeed, combat.marks, actingId), turn);
   // Prone: it crawls, or gets up for half its Speed.
   const prone = acting !== null && isProne(acting);
@@ -362,12 +369,18 @@ export default function TurnBar() {
     const waiting = offers.length + readied.length;
     return (
       <div
-        className="absolute bottom-4 inset-x-4 mx-auto w-fit z-20 glass-panel px-2 py-1 flex items-center gap-2 bg-parchment/95 backdrop-blur-xs text-sm text-ink max-w-[calc(100%-2rem)]"
+        className="absolute bottom-4 inset-x-4 mx-auto w-fit z-20 glass-panel px-2 py-1 flex flex-wrap items-center justify-center gap-2 bg-parchment/95 backdrop-blur-xs text-sm text-ink max-w-[calc(100%-2rem)]"
         role="group"
         aria-label={`Turn of ${actingName}`}
       >
         <span className="font-medium truncate min-w-0 max-w-40">{actingName}</span>
         {ownTurn && <span className="font-semibold text-brand-ink whitespace-nowrap">Your turn</span>}
+        {ownTurn && (
+          <span className="flex items-center gap-1 whitespace-nowrap" title="Movement this turn">
+            <Footprints className="w-4 h-4" aria-hidden="true" />
+            {movement}
+          </span>
+        )}
         {waiting > 0 && (
           <button
             type="button"
@@ -376,6 +389,22 @@ export default function TurnBar() {
           >
             {waiting === 1 ? 'Reaction offered' : `${waiting} reactions offered`}
           </button>
+        )}
+        {down && <span className="text-danger-ink whitespace-nowrap">Unconscious</span>}
+        {ownTurn && dying && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={HeartPulse}
+            onClick={() => void rollDeathSave()}
+          >
+            Death save
+          </Button>
+        )}
+        {ownTurn && canAct && (
+          <Button variant="primary" size="sm" onClick={() => socket.emitTurnEnd(actingId)}>
+            End turn
+          </Button>
         )}
         {toggle}
       </div>
@@ -390,6 +419,7 @@ export default function TurnBar() {
     >
       {toggle}
       <span className="font-medium truncate max-w-40">{actingName}</span>
+      {down && <span className="text-danger-ink">Unconscious</span>}
 
       <span className="flex items-center gap-1" title="Movement this turn">
         <Footprints className="w-4 h-4" aria-hidden="true" />

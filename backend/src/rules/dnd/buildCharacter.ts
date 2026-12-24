@@ -26,7 +26,7 @@
 // ============================================
 
 import { abilityScoreCap, type CharacterRules } from '../../utils/characterRules';
-import { armorClassOf } from '../../utils/srdArmor';
+import { armorClassOf, findSrdArmor } from '../../utils/srdArmor';
 import { dnd5eSpellAttackBonus, dnd5eSpellSaveDC } from '../../utils/rules/dnd5e';
 import { draconicResilienceHitPoints } from './sorcery';
 import type { Ability } from './conditions';
@@ -34,7 +34,8 @@ import {
   casterLevel, CLASSES, fixedHitPoints, hitDie, improvements, MAX_LEVEL, pactMagic, proficiencyBonus, savingThrowProficiencies,
   spellSlots, tracksRefusal, type ClassName, type Improvement, type Tracks,
 } from './advancement';
-import { buildFeatures, findClass } from './classes';
+import { buildFeatures, columnAt, featuresUpTo, findClass } from './classes';
+import { speciesSpeed } from './species';
 import { applyChoices, FEATURE_CHOICES, renameKey } from './featureChoices';
 import { backgroundIncreaseRefusal, findBackground, findFeat, findSpecies, originFeatChoices, type Feat } from './origins';
 import {
@@ -153,6 +154,24 @@ export function featPointsRule(feat: Feat, rules: CharacterRules): { total: numb
   if (!benefit) return null;
   const named = ABILITIES.filter((ability) => new RegExp(`\\b${label(ability)}\\b`).test(benefit.text));
   return { total: 1, among: named.length > 0 ? named : [...ABILITIES], cap };
+}
+
+/**
+ * The Speed on a new sheet: the species', a Barbarian's Fast Movement and a
+ * Ranger's Roving (10 feet each, not in Heavy armor), a Monk's Unarmored
+ * Movement (its table's column, in no armor and with no Shield), and 10 feet
+ * less in Heavy armor the character is not strong enough for.
+ */
+function speedOf(race: string, tracks: Tracks, level: number, inventory: InventoryItem[], strength: number): number {
+  const worn = inventory.filter((item) => item.equipped).map((item) => findSrdArmor(item.name)).filter((armor) => armor !== null);
+  const heavy = worn.find((armor) => armor.category === 'heavy');
+  let speed = speciesSpeed({ race });
+  for (const name of tracks) {
+    const has = (feature: string) => featuresUpTo(name, level).some((entry) => entry.name === feature);
+    if (!heavy && (has('Fast Movement') || has('Roving'))) speed += 10;
+    if (worn.length === 0) speed += Number(/\d+/.exec(columnAt(name, 'Unarmored Movement', level) ?? '')?.[0] ?? 0);
+  }
+  return speed - (heavy?.strength && strength < heavy.strength ? 10 : 0);
 }
 
 /** Why a character cannot take a feat now, or null when it can. */
@@ -419,7 +438,7 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
     armorClass: 10,
     initiative: mods.dex + alert,
     initiativeBonus: alert,
-    speed: species.speedFeet,
+    speed: speedOf(options.race ?? species.name, tracks, level, inventory, scores.str),
     hp: { maximum: hitPoints, current: hitPoints, temporary: 0 },
     conditions: [],
     exhaustionLevel: 0,

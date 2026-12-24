@@ -173,6 +173,12 @@ describe('a speed with the token’s conditions', () => {
     expect(speedWithConditions(30, having(name))).toBe(0);
   });
 
+  it('is 0 for a character that is down, which is Unconscious without the condition', () => {
+    const hero = { metadata: { tactical: { speed: 30 } }, statBlock: undefined, conditions: [] };
+    expect(movingSpeed(hero)).toBe(30);
+    expect(movingSpeed(hero, true)).toBe(0);
+  });
+
   it('is 5 feet less for Exhaustion, under either name', () => {
     expect(speedWithConditions(30, having('Exhausted'))).toBe(25);
     expect(speedWithConditions(30, having('exhaustion'))).toBe(25);

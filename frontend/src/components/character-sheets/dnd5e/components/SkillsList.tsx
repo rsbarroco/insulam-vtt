@@ -128,9 +128,13 @@ export const SkillsList: React.FC<SkillsListProps> = ({ skills, passivePerceptio
     <div className="space-y-2">
       {/* Skills Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
-        {Object.entries(skills).map(([key, skill]) => (
-          <SkillRow key={key} name={SKILL_NAMES[key]} skill={skill} onRoll={onRoll} onRollContext={onRollContext} />
-        ))}
+        {/* In the order of the names above: the database gives a sheet's keys
+            back shortest first, which put the skills in no order at all. */}
+        {(Object.entries(SKILL_NAMES) as [keyof typeof skills, string][])
+          .filter(([key]) => skills[key])
+          .map(([key, name]) => (
+            <SkillRow key={key} name={name} skill={skills[key]} onRoll={onRoll} onRollContext={onRollContext} />
+          ))}
       </div>
 
       {/* The player's own — separated so it is obvious which are the standard

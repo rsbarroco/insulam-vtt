@@ -58,7 +58,7 @@ export interface CombatAction {
   source: 'sheet' | 'statBlock' | 'spell' | 'unarmed';
   /** Which use of the Unarmed Strike it is, when it is one. */
   unarmed?: 'damage' | 'grapple' | 'prone' | 'push';
-  /** An attack roll against Armor Class. A thrown weapon can be both melee and ranged; this is the first it names. */
+  /** An attack roll against Armor Class. A thrown weapon is a melee attack that has a range as well as a reach. */
   attack?: AttackProfile;
   /** A saving throw the targets make. */
   save?: SaveProfile;
@@ -142,6 +142,8 @@ export function perDayOf(name: string): number | null {
 export interface AreaOfEffect {
   shape: 'sphere' | 'cone' | 'cube' | 'line' | 'cylinder' | 'emanation';
   sizeFeet: number;
+  /** A Cube that starts at the caster (Thunderwave): it is laid against the caster, whose own space is not in it. */
+  fromCaster?: true;
 }
 
 export const ABILITY_NAMES: Readonly<Record<string, Ability>> = {
@@ -260,6 +262,8 @@ export function actionFromSheetAttack(written: SheetAttack): CombatAction {
   const profile: AttackProfile = ranged
     ? { kind: 'ranged', bonus: attack.attackBonus, rangeFeet: propertyRange(attack) ?? { normal: range || 5, long: null }, damage }
     : { kind: 'melee', bonus: attack.attackBonus, reachFeet: hasProperty(attack, 'reach') ? 10 : range > 5 && range <= 10 ? range : 5, damage };
+  const throwing = !ranged && hasProperty(attack, 'thrown') ? propertyRange(attack) : null;
+  if (throwing) profile.rangeFeet = throwing;
   if (hasProperty(attack, 'heavy')) profile.heavy = true;
   if (hasProperty(attack, 'finesse')) profile.finesse = true;
   if (hasProperty(attack, 'light')) profile.light = true;
@@ -307,7 +311,8 @@ function attackIn(text: string): AttackProfile | null {
   const onHit = hit ? (/^(.*?[.!])(?:\s|$)/s.exec(hit[1])?.[1] ?? hit[1]) : '';
   const profile: AttackProfile = { kind, bonus: Number(header[2]), damage: damageIn(onHit) };
   if (kind === 'melee') profile.reachFeet = reach ? Number(reach[1]) : 5;
-  else if (range) profile.rangeFeet = { normal: Number(range[1]), long: range[2] ? Number(range[2]) : null };
+  // "Melee or Ranged Attack Roll: +6, reach 5 ft. or range 30/120 ft." is both.
+  if (range) profile.rangeFeet = { normal: Number(range[1]), long: range[2] ? Number(range[2]) : null };
   return profile;
 }
 

@@ -39,3 +39,26 @@ describe('the read-only sheet', () => {
     expect(screen.getByText('Player: Robin')).toBeInTheDocument();
   });
 });
+
+// The database keeps a sheet as JSON and gives its keys back shortest first,
+// so saves read Wisdom, Charisma, Strength... and the skills had no order.
+it('lists saving throws and skills in the printed order, whatever order the sheet is stored in', () => {
+  const shortestFirst = <T,>(entries: Record<string, T>) =>
+    Object.fromEntries(Object.entries(entries).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)));
+  render(
+    <DnD5eCharacterView
+      character={dnd5eCharacter({
+        savingThrows: shortestFirst(DND5E_SHEET.savingThrows as Record<string, unknown>),
+        skills: shortestFirst(DND5E_SHEET.skills as Record<string, unknown>),
+      })}
+    />
+  );
+  const text = document.body.textContent ?? '';
+  const inOrder = (names: string[], from: string) => {
+    const at = names.map((name) => text.indexOf(name, text.indexOf(from)));
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(at).not.toContain(-1);
+  };
+  inOrder(['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'], 'Saving Throws');
+  inOrder(['Acrobatics', 'Animal Handling', 'Arcana', 'Athletics', 'Deception', 'Perception', 'Stealth', 'Survival'], 'Skills');
+});

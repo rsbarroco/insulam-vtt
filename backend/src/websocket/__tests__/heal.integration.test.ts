@@ -326,4 +326,16 @@ describe('combat.heal', () => {
       'Far Ogre is beyond the 5 ft range of Cure Wounds'
     );
   });
+
+  it('is refused to a caster at 0 Hit Points, who is Unconscious', async () => {
+    const { data } = await cleric();
+    await prisma.character.update({
+      where: { id: heroCharacterId },
+      data: { data: toJson({ ...(data as object), hp: { current: 0, maximum: 30, temporary: 0 } }) },
+    });
+    fight();
+    const word = await actionNamed('Healing Word');
+    expect((await heal(HERO, word.index)).error).toBe('Hero is Incapacitated and cannot act');
+    expect(await heroNow()).toMatchObject({ hp: { current: 0 } });
+  });
 });

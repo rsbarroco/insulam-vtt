@@ -12,7 +12,9 @@
 //     middle of the aimed creature. A Cone is as wide as it is long at every
 //     distance; a Line is one square wide. Neither covers the caster's own
 //     squares.
-//   • A Cube is placed with the aimed creature at its centre.
+//   • A Cube is placed with the aimed creature at its centre. One that starts
+//     at the caster (Thunderwave) lies against the caster's side nearest the
+//     aimed creature, slid along it to cover that creature.
 //   • An Emanation reaches its size from the caster's edges, and does not
 //     cover the caster's own squares.
 //   • Heights are not counted: an area covers the column over each square.
@@ -26,6 +28,8 @@ export interface AreaOfEffect {
   shape: 'sphere' | 'cone' | 'cube' | 'line' | 'cylinder' | 'emanation';
   /** Radius of a sphere, cylinder or emanation; length of a cone, cube or line. In feet. */
   sizeFeet: number;
+  /** A Cube that starts at the caster, whose own space is not in it. */
+  fromCaster?: true;
 }
 
 export interface AreaBoard {
@@ -48,6 +52,31 @@ const inside = (creature: Standing, x: number, y: number) =>
 /** A hair, so a centre exactly on the edge counts as in. */
 const EPSILON = 1e-6;
 
+/** Where a Cube that starts at the caster begins on each axis, in squares. */
+function cubeFromCaster(caster: Standing, aimedAt: Standing, side: number): { x: number; y: number } {
+  const from = centreOf(caster);
+  const to = centreOf(aimedAt);
+  const alongX = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y);
+  const beside = (start: number, length: number, away: number) =>
+    away >= 0 ? start + length : start - side;
+  // Centred on the caster, then slid towards the aimed creature while the
+  // caster's side still touches it.
+  const slide = (start: number, length: number, aim: number) => {
+    const centred = start + Math.floor((length - side) / 2);
+    const wanted = aim < centred ? Math.floor(aim) : aim > centred + side ? Math.ceil(aim) - side : centred;
+    return Math.max(start - side + 1, Math.min(start + length - 1, wanted));
+  };
+  return alongX
+    ? {
+        x: beside(caster.cell.x, caster.size.width, to.x - from.x),
+        y: slide(caster.cell.y, caster.size.height, to.y),
+      }
+    : {
+        x: slide(caster.cell.x, caster.size.width, to.x),
+        y: beside(caster.cell.y, caster.size.height, to.y - from.y),
+      };
+}
+
 /** The squares an area covers, as `x,y` keys, for an effect `caster` aims at `aimedAt`. */
 export function areaCells(
   area: AreaOfEffect,
@@ -65,6 +94,9 @@ export function areaCells(
       ? { x: (to.x - from.x) / length, y: (to.y - from.y) / length }
       : { x: 0, y: 1 };
 
+  const wide = Math.max(1, Math.round(size));
+  const laid = area.fromCaster ? cubeFromCaster(caster, aimedAt, wide) : null;
+
   const covered = (x: number, y: number): boolean => {
     const cx = x + 0.5;
     const cy = y + 0.5;
@@ -72,10 +104,16 @@ export function areaCells(
       case 'sphere':
       case 'cylinder':
         return Math.hypot(cx - to.x, cy - to.y) <= size + EPSILON;
-      case 'cube':
-        return (
-          Math.abs(cx - to.x) <= size / 2 + EPSILON && Math.abs(cy - to.y) <= size / 2 + EPSILON
-        );
+      case 'cube': {
+        if (laid) return x >= laid.x && x < laid.x + wide && y >= laid.y && y < laid.y + wide;
+        // One edge is out and the opposite one in: with both in, a Cube an
+        // even number of squares wide covered one row and one column too many.
+        // The same squares as the zone the server lays (rules/dnd/spellZones.ts).
+        const half = size / 2 + EPSILON;
+        const dx = cx - to.x;
+        const dy = cy - to.y;
+        return dx > EPSILON - size / 2 && dx <= half && dy > EPSILON - size / 2 && dy <= half;
+      }
       case 'emanation': {
         if (inside(caster, x, y)) return false;
         const dx = Math.max(caster.cell.x - cx, 0, cx - (caster.cell.x + caster.size.width));

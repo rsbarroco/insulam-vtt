@@ -117,6 +117,11 @@ export default function NewCharacterModal({
   const [loading, setLoading] = useState(false);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
   const [error, setError] = useState('');
+  const errorBox = useRef<HTMLDivElement>(null);
+  // Enter in the name field submits too, with the buttons off the screen.
+  useEffect(() => {
+    if (error) errorBox.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error]);
   // The guided D&D builder: what is chosen so far, and the campaign's rules once loaded.
   const [builder, setBuilder] = useState<BuilderState>(initialState);
   const [catalogue, setCatalogue] = useState<DndRulesCatalogue | null>(null);
@@ -344,15 +349,6 @@ export default function NewCharacterModal({
 
   return (
     <Modal open={isOpen} onClose={handleClose} title="Create New Character" icon={User} size="lg" closeDisabled={loading}>
-      {/* Error Alert */}
-      {error && (
-                <div className="mb-4 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 max-h-60 overflow-y-auto">
-                  <p className="text-sm text-danger-ink font-medium whitespace-pre-wrap font-mono">
-                    {error}
-                  </p>
-                </div>
-              )}
-
               {/* Form */}
               <form onSubmit={handleSubmit} className="space-y-5">
                 {/* Character Name */}
@@ -516,6 +512,19 @@ export default function NewCharacterModal({
                     its sheet.
                   </p>
                 </div>
+
+                {/* What stopped the last try, beside the button that was pressed:
+                    the guided form is several screens long, and a message at
+                    its top was out of sight. */}
+                {error && (
+                  <div
+                    ref={errorBox}
+                    role="alert"
+                    className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 max-h-60 overflow-y-auto"
+                  >
+                    <p className="text-sm text-danger-ink font-medium whitespace-pre-wrap">{error}</p>
+                  </div>
+                )}
 
                 {/* Actions */}
                 <div className="flex gap-3 pt-2">

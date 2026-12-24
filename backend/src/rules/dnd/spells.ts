@@ -110,7 +110,10 @@ function costOf(castingTime: string): ActionCost | null {
   return /^Action/.test(castingTime) ? 'action' : null;
 }
 
-function rangeOf(range: string): number | null {
+function rangeOf(range: string, text = ''): number | null {
+  // Produce Flame and Eyebite are cast on oneself and then aimed: "a creature … within 60 feet of you".
+  const aimed = range === 'Self' && /spell attack|saving throw/.test(text) && !areaOf(text) ? /creature\b[^.]* within (\d+) feet of you\b/.exec(text) : null;
+  if (aimed) return Number(aimed[1]);
   if (range === 'Self') return 0;
   if (range === 'Touch') return 5;
   const feet = /^([\d,]+) feet$/.exec(range);
@@ -125,7 +128,10 @@ function areaOf(text: string): AreaOfEffect | null {
   const found =
     new RegExp(`(\\d+)-foot(?:-radius)?(?:, \\d+-foot-high)? (${SHAPES})`).exec(text) ??
     new RegExp(`(\\d+)-foot-long(?:, \\d+-foot-wide)? (${SHAPES})`).exec(text);
-  return found ? { shape: found[2].toLowerCase() as AreaOfEffect['shape'], sizeFeet: Number(found[1]) } : null;
+  if (!found) return null;
+  const shape = found[2].toLowerCase() as AreaOfEffect['shape'];
+  const fromCaster = shape === 'cube' && text.includes('Cube originating from you');
+  return { shape, sizeFeet: Number(found[1]), ...(fromCaster ? { fromCaster: true as const } : {}) };
 }
 
 /** "8d6 Fire damage", "1d8 + 4 Necrotic damage" and "2d8 Radiant damage" as components. */
@@ -145,7 +151,7 @@ export function spellMechanics(spell: Spell): SpellMechanics {
 
   return {
     cost: costOf(spell.castingTime),
-    rangeFeet: rangeOf(spell.range),
+    rangeFeet: rangeOf(spell.range, text),
     attack: attack ? (attack[1].toLowerCase() as 'melee' | 'ranged') : null,
     save: save ? ABILITY_NAMES[save[1].toLowerCase()] : null,
     damage: damageOf(text),
