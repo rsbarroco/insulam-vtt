@@ -22,7 +22,7 @@
 // the ring drawn around a token encodes it. No hit points. No controller,
 // because the campaign roster maps a user id to a name. The plain creature
 // kind, because a player-type token is somebody's character. No facing, no
-// initiative, the plain display mode.
+// figure, no initiative, the plain display mode.
 // ============================================
 
 /** The fields the rule and the mask read; any token shape with them will do. */
@@ -45,6 +45,8 @@ export interface MaskableToken {
   showHpBar?: boolean;
   initiative?: number | null;
   displayMode?: string;
+  figure?: unknown;
+  facing?: unknown;
   creatureTemplateId?: string | null;
   obscured?: boolean;
   notes?: unknown;
@@ -135,6 +137,8 @@ export const PLAYER_TOKEN_FIELDS = [
   'initiative',
   'sightRadius',
   'displayMode',
+  'figure',
+  'facing',
   'creatureTemplateId',
   'obscured',
 ] as const satisfies readonly (keyof MaskableToken)[];

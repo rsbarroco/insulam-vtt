@@ -31,7 +31,8 @@ import { WallSegmentSchema, LightSourceSchema, MAX_WALL_SEGMENTS, MAX_LIGHT_SOUR
 import { clampTokenPosition } from '../utils/mapTokens';
 import { cutText } from '../utils/cutText';
 import { readTileHeights } from '../utils/tileHeights';
-import { toJson } from '../utils/prisma-json';
+import { jsonOrNull, toJson } from '../utils/prisma-json';
+import { remapFigure } from './figures';
 
 // ── The report ──────────────────────────────────────────────────────────────
 
@@ -320,6 +321,7 @@ function prepareTokens(
       ...token,
       id: randomUUID(),
       imageUrl: ctx.remapAsset(token.imageUrl) || '',
+      figure: remapFigure(token.figure, ctx.remapAsset),
       position,
       characterId: null,
       controlledBy: null,
@@ -458,6 +460,7 @@ export function prepareCreature(raw: unknown, ctx: LibraryContext): CreatureRow 
     size: (c.size || { width: 1, height: 1 }) as Prisma.InputJsonValue,
     disposition: c.disposition || 'hostile',
     displayMode: c.displayMode || 'pog',
+    figure: jsonOrNull(remapFigure(c.figure, ctx.remapAsset)),
   };
 }
 
@@ -491,6 +494,7 @@ export function prepareTokenTemplate(raw: unknown, ctx: LibraryContext): TokenTe
     type: t.type || 'object',
     disposition: t.disposition || null,
     displayMode: t.displayMode || 'pog',
+    figure: jsonOrNull(remapFigure(t.figure, ctx.remapAsset)),
     size: (t.size || { width: 1, height: 1 }) as Prisma.InputJsonValue,
     notes: t.notes || null,
     hp: t.hp ? (t.hp as Prisma.InputJsonValue) : Prisma.JsonNull,

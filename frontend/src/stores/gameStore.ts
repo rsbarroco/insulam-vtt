@@ -28,6 +28,7 @@
 import { create } from 'zustand';
 import { useStoreWithEqualityFn } from 'zustand/traditional';
 import type { CombatState, Position, Token } from '@/types';
+import type { Facing } from '@/figures/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 
 /** Combat is inactive until the DM starts it; matches the server's default. */
@@ -90,10 +91,10 @@ interface GameState {
   // ---- Actions (named after the events that drive them) ----
   /** Wholesale replace — map load, map change, reconnect resync. */
   setTokens: (tokens: Token[]) => void;
-  /** `token.moved` stream + local drag commit: position-only update. */
-  applyTokenMove: (tokenId: string, position: Position) => void;
+  /** `token.moved` stream + local drag commit: position, and which way it then faces when that is known. */
+  applyTokenMove: (tokenId: string, position: Position, facing?: Facing) => void;
   /** `token.moved` — a drag frame (`dragging`) or where the token was put down. */
-  receiveTokenMove: (tokenId: string, position: Position, dragging: boolean) => void;
+  receiveTokenMove: (tokenId: string, position: Position, dragging: boolean, facing?: Facing) => void;
   /** New token placed (REST response or DM action). */
   addToken: (token: Token) => void;
   /** `token:appeared` — update position if known, otherwise add. */
@@ -139,17 +140,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       heldAt: {},
     }),
 
-  applyTokenMove: (tokenId, position) => {
+  applyTokenMove: (tokenId, position, facing) => {
     const token = get().tokens[tokenId];
     if (!token) return;
-    set({ tokens: { ...get().tokens, [tokenId]: { ...token, position } }, heldAt: withoutKey(get().heldAt, tokenId) });
+    set({ tokens: { ...get().tokens, [tokenId]: { ...token, position, ...(facing !== undefined && { facing }) } }, heldAt: withoutKey(get().heldAt, tokenId) });
   },
 
-  receiveTokenMove: (tokenId, position, dragging) => {
+  receiveTokenMove: (tokenId, position, dragging, facing) => {
     const token = get().tokens[tokenId];
     if (!token) return;
     if (!dragging) {
-      get().applyTokenMove(tokenId, position);
+      get().applyTokenMove(tokenId, position, facing);
       return;
     }
     // A cancelled drag sends one last frame back to where the token stands.

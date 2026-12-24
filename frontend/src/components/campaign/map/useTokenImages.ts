@@ -1,5 +1,6 @@
 // ============================================
-// Token pictures for the map, by token id, as they finish loading.
+// Token pictures for the map, by token id or by address, as they finish
+// loading.
 //
 // Loaded once per picture address and side by side: a token moving, or two
 // tokens sharing a picture, asks for nothing more. A picture that fails is
@@ -14,14 +15,15 @@ import type { Token } from '@/types';
 
 type Loaded = { state: 'loading' } | { state: 'loaded'; image: HTMLImageElement } | { state: 'failed' };
 
-export function useTokenImages(tokens: readonly Token[]): ReadonlyMap<string, HTMLImageElement> {
+/** Pictures by address. Pass a list that changes only when the addresses may have. */
+export function usePictures(addresses: readonly (string | null | undefined)[]): ReadonlyMap<string, HTMLImageElement> {
   const byAddress = useRef(new Map<string, Loaded>());
   // Bumped when a picture finishes, so the map below is worked out again.
   const [finished, setFinished] = useState(0);
 
   useEffect(() => {
     const cache = byAddress.current;
-    const wanted = new Set(tokens.map((t) => t.imageUrl).filter((url): url is string => !!url));
+    const wanted = new Set(addresses.filter((url): url is string => !!url));
     for (const url of wanted) {
       if (cache.has(url)) continue;
       cache.set(url, { state: 'loading' });
@@ -44,15 +46,28 @@ export function useTokenImages(tokens: readonly Token[]): ReadonlyMap<string, HT
     for (const [url, entry] of cache) {
       if (!wanted.has(url) && entry.state !== 'loading') cache.delete(url);
     }
-  }, [tokens]);
+  }, [addresses]);
 
   return useMemo(() => {
     const images = new Map<string, HTMLImageElement>();
-    for (const t of tokens) {
-      const entry = t.imageUrl ? byAddress.current.get(t.imageUrl) : undefined;
-      if (entry?.state === 'loaded') images.set(t.id, entry.image);
+    for (const url of addresses) {
+      const entry = url ? byAddress.current.get(url) : undefined;
+      if (url && entry?.state === 'loaded') images.set(url, entry.image);
     }
     return images;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- finished is bumped when a picture arrives; the pictures are in a ref
-  }, [tokens, finished]);
+  }, [addresses, finished]);
+}
+
+export function useTokenImages(tokens: readonly Token[]): ReadonlyMap<string, HTMLImageElement> {
+  const addresses = useMemo(() => tokens.map((t) => t.imageUrl), [tokens]);
+  const pictures = usePictures(addresses);
+  return useMemo(() => {
+    const images = new Map<string, HTMLImageElement>();
+    for (const t of tokens) {
+      const image = t.imageUrl ? pictures.get(t.imageUrl) : undefined;
+      if (image) images.set(t.id, image);
+    }
+    return images;
+  }, [tokens, pictures]);
 }

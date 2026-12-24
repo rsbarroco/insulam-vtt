@@ -122,6 +122,14 @@ describe('gameStore actions', () => {
 // only the drop moves where it stands, which is what sight, lighting and
 // explored memory read. Without that, a DM carrying a player's token about
 // showed that player everything along the way and saved it to their memory.
+it('applyTokenMove takes the way it then faces, and keeps it when that is not said', () => {
+  useGameStore.getState().setTokens([makeToken('a')]);
+  useGameStore.getState().applyTokenMove('a', { x: 7, y: 3 }, 1);
+  expect(useGameStore.getState().tokens.a.facing).toBe(1);
+  useGameStore.getState().applyTokenMove('a', { x: 8, y: 3 });
+  expect(useGameStore.getState().tokens.a.facing).toBe(1);
+});
+
 describe('receiveTokenMove', () => {
   beforeEach(() => {
     useGameStore.getState().setTokens([makeToken('a', { position: { x: 2, y: 3 } })]);

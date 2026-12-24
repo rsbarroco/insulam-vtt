@@ -729,7 +729,7 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
       // macro-task (e.g. token:appeared for NPCs) see the correct state. A
       // drag frame only moves where the token is drawn; sight, lighting and
       // explored memory follow it when it is put down.
-      store.receiveTokenMove(event.tokenId, { x: event.x, y: event.y }, event.dragging === true);
+      store.receiveTokenMove(event.tokenId, { x: event.x, y: event.y }, event.dragging === true, event.facing);
     };
 
     // Listen for token moved events.
@@ -3297,6 +3297,7 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
                       type: token.type,
                       disposition: token.disposition,
                       displayMode: token.displayMode || 'pog',
+                      figure: token.figure ?? null,
                       size: token.size,
                       notes: token.notes || null,
                       hp: token.hp || null,

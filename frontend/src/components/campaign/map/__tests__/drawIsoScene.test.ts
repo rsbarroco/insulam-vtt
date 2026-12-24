@@ -12,12 +12,10 @@ import {
   drawIsoScene,
   footprintHeight,
   nearestFootprintCell,
-  pickTokenDisc,
-  tokenDiscCentre,
-  tokenRadius,
   type IsoScene,
   type IsoToken,
 } from '../iso/drawIsoScene';
+import { pickToken, tokenDiscCentre, tokenRadius } from '../iso/drawFigures';
 import { createHeightGrid, withHeight } from '../iso/heightGrid';
 import { cellDepth, type IsoView, type QuarterTurn } from '../iso/projection';
 
@@ -206,16 +204,16 @@ describe('drawIsoScene', () => {
   });
 });
 
-describe('pickTokenDisc', () => {
+describe('pickToken', () => {
   it('finds the token whose disc is under the point', () => {
     const tokens = [token('a', 1, 1), token('b', 4, 2)];
     const centre = tokenDiscCentre({ x: 4, y: 2 }, { width: 1, height: 1 }, null, view());
 
-    expect(pickTokenDisc(centre.x, centre.y, tokens, null, view())?.id).toBe('b');
+    expect(pickToken(centre.x, centre.y, tokens, null, view())?.id).toBe('b');
   });
 
   it('finds nothing away from every disc', () => {
-    expect(pickTokenDisc(-100, -100, [token('a', 1, 1)], null, view())).toBeNull();
+    expect(pickToken(-100, -100, [token('a', 1, 1)], null, view())).toBeNull();
   });
 
   it('prefers the token nearer the viewer where two discs overlap', () => {
@@ -227,7 +225,7 @@ describe('pickTokenDisc', () => {
     const a = tokenDiscCentre(behind.cell, behind.size, null, v);
     const b = tokenDiscCentre(front.cell, front.size, null, v);
 
-    const picked = pickTokenDisc((a.x + b.x) / 2, (a.y + b.y) / 2, [front, behind], null, v);
+    const picked = pickToken((a.x + b.x) / 2, (a.y + b.y) / 2, [front, behind], null, v);
 
     expect(picked?.id).toBe('front');
   });
@@ -236,6 +234,6 @@ describe('pickTokenDisc', () => {
     const heights = withHeight(createHeightGrid(6, 4), 2, 2, 6);
     const centre = tokenDiscCentre({ x: 2, y: 2 }, { width: 1, height: 1 }, heights, view());
 
-    expect(pickTokenDisc(centre.x, centre.y, [token('up', 2, 2)], heights, view())?.id).toBe('up');
+    expect(pickToken(centre.x, centre.y, [token('up', 2, 2)], heights, view())?.id).toBe('up');
   });
 });

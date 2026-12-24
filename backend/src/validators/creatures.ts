@@ -17,6 +17,7 @@ import { TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from './tokens';
 import { GameSystem } from '@prisma/client';
 import { NpcStatBlockSchema } from './statBlock';
 import { STAT_BLOCK_LIMITS } from './statBlockLimits';
+import { FigureSchema } from './figures';
 
 const SizeSchema = z.object({
   width: z.number().int().min(1).max(10),
@@ -39,6 +40,7 @@ const creatureFields = {
   size: SizeSchema.optional(),
   disposition: DispositionSchema.optional(),
   displayMode: DisplayModeSchema.optional(),
+  figure: FigureSchema.nullable().optional(),
 };
 
 export const CreateCreatureSchema = z.object({

@@ -24,6 +24,9 @@ import { readTokens, readJsonObject } from '../utils/prisma-json';
 import { extractAssetId } from '../utils/asset-urls';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { canReadAsset } from './permissions';
+import { readFigure, remapFigure } from './figures';
+import { figureAddresses } from '../figures/addresses';
+import type { Figure } from '../figures/types';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
 
 // ── Exported types ──────────────────────────────────────────────────────────
@@ -145,6 +148,14 @@ export async function prepareCampaignExport(
     return assetIds.has(id) ? id : null;
   }
 
+  /** A figure with its pictures in the archive, named by asset id as a token's picture is. */
+  async function exportFigure(stored: unknown): Promise<Figure | null> {
+    const figure = readFigure(stored);
+    const refs = new Map<string, string | null>();
+    for (const address of figureAddresses(figure)) refs.set(address, await registerAsset(address));
+    return remapFigure(figure, (address) => refs.get(address) ?? null);
+  }
+
   // 2b. Sound is used only by the atmosphere: each period's track and the
   // ambient one. Their ids stay in the campaign settings as they are, and
   // the importer points them at its copies of the files.
@@ -168,6 +179,7 @@ export async function prepareCampaignExport(
         const tokenAssetRef = await registerAsset(token.imageUrl);
         if (tokenAssetRef) token.imageUrl = tokenAssetRef;
       }
+      if (token.figure) token.figure = await exportFigure(token.figure);
       // Strip server-specific fields
       delete token.characterId;
       delete token.controlledBy;
@@ -211,6 +223,7 @@ export async function prepareCampaignExport(
       size: creature.size,
       disposition: creature.disposition,
       displayMode: creature.displayMode,
+      figure: await exportFigure(creature.figure),
     });
   }
 
@@ -224,6 +237,7 @@ export async function prepareCampaignExport(
       type: template.type,
       disposition: template.disposition,
       displayMode: template.displayMode,
+      figure: await exportFigure(template.figure),
       size: template.size,
       notes: template.notes,
       hp: template.hp,

@@ -1,5 +1,6 @@
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import type { CharacterRules } from '@/utils/characterRules';
+import type { Facing, Figure } from '@/figures/types';
 // ============================================
 // CozyVTT Frontend Type Definitions
 // Mirrors backend API models (Prisma schema)
@@ -208,6 +209,8 @@ export interface CreatureTemplate {
   size: { width: number; height: number };
   disposition: TokenDisposition;
   displayMode: TokenDisplayMode;
+  /** How it stands in the tactical view; none is a round marker. */
+  figure?: Figure | null;
   createdById: string | null;
   campaignId: string | null;
   createdAt: string;
@@ -228,6 +231,8 @@ export interface TokenTemplate {
   type: TokenType;
   disposition: TokenDisposition | null;
   displayMode: TokenDisplayMode;
+  /** How it stands in the tactical view; none is a round marker. */
+  figure?: Figure | null;
   size: { width: number; height: number };
   notes: string | null;
   hp: TokenHp | null;
@@ -891,6 +896,10 @@ export interface Token {
   sightRadius?: number;
   /** Display mode: pog (circular + border), top-down (circular, no border), full-art (rectangular, alpha). Default: pog */
   displayMode?: TokenDisplayMode;
+  /** How it stands in the tactical view; none is a round marker. Never sent of an obscured token. */
+  figure?: Figure | null;
+  /** Which way it faces there: 0 north, 1 east, 2 south, 3 west. Only for looks; a move sets it. */
+  facing?: Facing;
   /** NPC stat block — populated when placing from creature library or entered manually. */
   statBlock?: NpcStatBlock | null;
   /** ID of the creature template this token was created from (if any). */
@@ -1271,6 +1280,8 @@ export interface CreateTokenRequest {
   sightRadius?: number | null;
   /** Display mode: pog, top-down or full-art. Default: pog */
   displayMode?: TokenDisplayMode;
+  figure?: Figure | null;
+  facing?: Facing;
   /** NPC stat block, when placing from the creature library or moving a token that has one. */
   statBlock?: NpcStatBlock | null;
   /** The creature template this token came from, if any. */
@@ -1300,6 +1311,10 @@ export interface UpdateTokenRequest {
   /** Darkvision in grid squares; 0 = none. DM only on update. */
   sightRadius?: number | null;
   displayMode?: TokenDisplayMode;
+  /** The DM on any token; a player on one bound to their own character. */
+  figure?: Figure | null;
+  /** The DM, or the token's controller. */
+  facing?: Facing;
   statBlock?: NpcStatBlock | null;
   creatureTemplateId?: string | null;
   /** DM only: hide what the token is from players who do not control it. */
@@ -1334,6 +1349,8 @@ export interface TokenMoveEndEvent {
   mapId: string; // Required - server validates map belongs to authenticated campaign
   x: number;
   y: number;
+  /** The squares walked there, each next to the one before, when the mover's screen worked them out. Only for looks. */
+  path?: Position[];
 }
 
 export interface TokenMovedEvent {
@@ -1347,6 +1364,10 @@ export interface TokenMovedEvent {
    * where the token is being carried, not where it stands.
    */
   dragging?: true;
+  /** On a drop: the squares walked there, when the mover's screen sent them; otherwise it went straight. */
+  path?: Position[];
+  /** On a drop: which way the token faces now. Absent for a token sent only as a shape. */
+  facing?: Facing;
 }
 
 // Dice Roll Events

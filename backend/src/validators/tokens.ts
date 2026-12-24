@@ -15,6 +15,8 @@
 import { z } from 'zod';
 import { NpcStatBlockSchema } from './statBlock';
 import { TOKEN_LIMITS } from './tokenLimits';
+import { FacingSchema, FigureSchema } from './figures';
+import type { Facing, Figure } from '../figures/types';
 
 /** How many squares a token occupies. */
 /**
@@ -97,8 +99,8 @@ const IdSchema = z.uuid();
  *
  * Each field is optional, so a partial update is checked only on what it
  * actually carries. `null` is accepted where a token records having none:
- * `hp`, `statBlock`, `sightRadius`, `notes`, `imageUrl`, `initiative`, and
- * the three ids.
+ * `hp`, `statBlock`, `sightRadius`, `notes`, `imageUrl`, `figure`,
+ * `initiative`, and the three ids.
  *
  * Returns the parsed values rather than the raw ones, so callers store what the
  * schema produced — a trimmed condition list, a position that is only its
@@ -127,6 +129,8 @@ export type TokenShapes = {
   name?: string;
   notes?: string | null;
   imageUrl?: string | null;
+  figure?: Figure | null;
+  facing?: Facing;
 };
 
 export function validateTokenShapes(
@@ -218,6 +222,14 @@ export function validateTokenShapes(
   const imageUrl = check('imageUrl', TokenImageUrlSchema, true);
   if ('failed' in imageUrl) return { ok: false, message: imageUrl.failed };
   if (imageUrl.parsed !== undefined) value.imageUrl = imageUrl.parsed;
+
+  const figure = check('figure', FigureSchema, true);
+  if ('failed' in figure) return { ok: false, message: figure.failed };
+  if (figure.parsed !== undefined) value.figure = figure.parsed;
+
+  const facing = check('facing', FacingSchema);
+  if ('failed' in facing) return { ok: false, message: facing.failed };
+  if (facing.parsed !== undefined) value.facing = facing.parsed ?? undefined;
 
   return { ok: true, value };
 }

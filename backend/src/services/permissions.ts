@@ -5,6 +5,7 @@ import { readTokens } from '../utils/prisma-json';
 import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns } from '../utils/spirit-layer';
 import { extractAssetId, isExactAssetAddress, isSameOriginPath } from '../utils/asset-urls';
 import { escapeLikePattern } from '../utils/likePattern';
+import { figureAddresses } from '../figures/addresses';
 
 /**
  * Permission Verification Helpers
@@ -54,6 +55,18 @@ export async function canHoldTokens(campaignId: string, userId: string): Promise
     select: { role: true },
   });
   return membership?.role === 'PLAYER';
+}
+
+/**
+ * Whether a token is this user's own character's. What it looks like follows
+ * the character, so its owner decides that, and no one else but the DM: a
+ * player lent a creature moves it and does not redraw it. Asked after
+ * `canControlToken`, which refuses a spectator.
+ */
+export async function ownsTokenCharacter(token: { characterId?: string | null }, userId: string): Promise<boolean> {
+  if (!token.characterId) return false;
+  const character = await prisma.character.findUnique({ where: { id: token.characterId }, select: { userId: true } });
+  return character?.userId === userId;
 }
 
 /**
@@ -398,18 +411,18 @@ async function assetUsedInUserCampaign(
       select: { tokenImageUrl: true },
     }),
     prisma.creatureTemplate.findMany({
-      where: { campaignId: { in: campaignIds }, imageUrl: { contains: assetId } },
-      select: { imageUrl: true },
+      where: { campaignId: { in: campaignIds }, OR: [{ imageUrl: { contains: assetId } }, ...figureNaming(assetId)] },
+      select: { imageUrl: true, figure: true },
     }),
     prisma.tokenTemplate.findMany({
-      where: { campaignId: { in: campaignIds }, imageUrl: { contains: assetId } },
-      select: { imageUrl: true },
+      where: { campaignId: { in: campaignIds }, OR: [{ imageUrl: { contains: assetId } }, ...figureNaming(assetId)] },
+      select: { imageUrl: true, figure: true },
     }),
   ]);
   if (
     characters.some((c) => names(c.tokenImageUrl)) ||
-    creatures.some((c) => names(c.imageUrl)) ||
-    tokenTemplates.some((t) => names(t.imageUrl))
+    creatures.some((c) => names(c.imageUrl) || figureAddresses(c.figure).some(names)) ||
+    tokenTemplates.some((t) => names(t.imageUrl) || figureAddresses(t.figure).some(names))
   ) {
     return true;
   }
@@ -437,8 +450,20 @@ async function assetUsedInUserCampaign(
     WHERE ("campaignId" = ANY(${dmCampaignIds}::text[]) OR id = ANY(${currentMapIds}::text[]))
       AND tokens::text LIKE ${`%${escapeLikePattern(assetId)}%`}`;
   return mentioning.some((map) =>
-    readTokens(map.tokens as Prisma.JsonValue).some((token) => names(token?.imageUrl))
+    readTokens(map.tokens as Prisma.JsonValue).some((token) => names(token?.imageUrl) || figureAddresses(token?.figure).some(names))
   );
+}
+
+/**
+ * The search for a template or a creature whose stored figure names an asset,
+ * by its id or by its whole address: the `figure` column's front or back.
+ * It only narrows the rows; figureAddresses says what a figure names.
+ */
+export function figureNaming(
+  named: string,
+  how: 'string_contains' | 'equals' = 'string_contains'
+): Array<{ figure: { path: string[]; string_contains?: string; equals?: string } }> {
+  return ['front', 'back'].map((side) => ({ figure: { path: [side], [how]: named } }));
 }
 
 /** The asset fields the read decision depends on. */
@@ -669,8 +694,8 @@ export async function isMapPicture(address: string | null | undefined, stored?: 
 /** Whether a record of the campaign already stores exactly this picture address. */
 async function addressUsedInCampaign(address: string, campaignId: string): Promise<boolean> {
   const [templates, creatures, characters] = await Promise.all([
-    prisma.tokenTemplate.count({ where: { campaignId, imageUrl: address } }),
-    prisma.creatureTemplate.count({ where: { campaignId, imageUrl: address } }),
+    prisma.tokenTemplate.count({ where: { campaignId, OR: [{ imageUrl: address }, ...figureNaming(address, 'equals')] } }),
+    prisma.creatureTemplate.count({ where: { campaignId, OR: [{ imageUrl: address }, ...figureNaming(address, 'equals')] } }),
     prisma.character.count({ where: { campaignId, tokenImageUrl: address } }),
   ]);
   if (templates + creatures + characters > 0) return true;
@@ -680,6 +705,6 @@ async function addressUsedInCampaign(address: string, campaignId: string): Promi
   });
   return maps.some((m) =>
     m.imageUrl === address || m.baseLayerUrl === address || m.spiritLayerUrl === address
-    || readTokens(m.tokens).some((t) => t.imageUrl === address)
+    || readTokens(m.tokens).some((t) => t.imageUrl === address || figureAddresses(t.figure).includes(address))
   );
 }

@@ -10,6 +10,7 @@ import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
+import type { Facing, Figure } from '../figures/types';
 import { getSpiritVisibilityBatch, filterMapData, type MapData } from '../utils/spirit-layer';
 import { campaignSockets, stillInCampaign } from './utils';
 import { prisma } from '../config/database';
@@ -50,6 +51,10 @@ export interface Token {
   initiative?: number | null;
   sightRadius?: number;
   displayMode?: 'pog' | 'top-down' | 'full-art';
+  /** How it stands in the tactical view; none is a round marker. */
+  figure?: Figure | null;
+  /** Which way it faces there: 0 north, 1 east, 2 south, 3 west. Only for looks. */
+  facing?: Facing;
   statBlock?: Record<string, unknown> | null;
   creatureTemplateId?: string | null;
   /** Identity hidden from players who do not control it; see utils/tokenMask.ts. DM-only on write. */

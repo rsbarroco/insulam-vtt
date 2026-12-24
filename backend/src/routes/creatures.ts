@@ -12,11 +12,12 @@ import { requireAuth } from '../middleware/auth';
 import { prisma } from '../config/database';
 import type { Prisma } from '@prisma/client';
 import { seedSrdCreatures, getSrdSeedStatus } from '../services/creatureSeed';
+import { storableFigure, readFigure, FIGURE_PICTURE_REFUSAL } from '../services/figures';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset } from '../services/permissions';
 import { CreateCreatureSchema, UpdateCreatureSchema } from '../validators/creatures';
 import { issueMessages } from '../validators/issueMessages';
-import { toJson } from '../utils/prisma-json';
+import { jsonOrNull, toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { GameSystem } from '../game-systems';
 import logger from '../utils/logger';
@@ -243,6 +244,11 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
 
+    const figure = data.figure ? await storableFigure(data.figure, userId, undefined, campaignId) : null;
+    if (data.figure && !figure) {
+      return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+    }
+
     const template = await prisma.creatureTemplate.create({
       data: {
         id: randomUUID(),
@@ -259,6 +265,7 @@ router.post('/', campaignDM, async (req: AuthenticatedRequest, res: Response) =>
         size: data.size || { width: 1, height: 1 },
         disposition: data.disposition || 'hostile',
         displayMode: data.displayMode || 'pog',
+        figure: jsonOrNull(figure),
         createdById: userId,
         campaignId,
       },
@@ -318,6 +325,13 @@ router.put('/:creatureId', campaignDM, async (req: AuthenticatedRequest, res: Re
       return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
     }
 
+    const figure = data.figure
+      ? await storableFigure(data.figure, req.session.userId!, readFigure(existing.figure), campaignId)
+      : null;
+    if (data.figure && !figure) {
+      return res.status(403).json({ error: 'Forbidden', message: FIGURE_PICTURE_REFUSAL });
+    }
+
     const updated = await prisma.creatureTemplate.update({
       where: { id: creatureId },
       data: {
@@ -332,6 +346,7 @@ router.put('/:creatureId', campaignDM, async (req: AuthenticatedRequest, res: Re
         ...(data.size !== undefined && { size: data.size }),
         ...(data.disposition !== undefined && { disposition: data.disposition }),
         ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
+        ...(data.figure !== undefined && { figure: jsonOrNull(figure) }),
       },
     });
 
@@ -409,6 +424,7 @@ router.post('/:creatureId/duplicate', campaignDM, async (req: AuthenticatedReque
         size: source.size as object,
         disposition: source.disposition,
         displayMode: source.displayMode,
+        figure: jsonOrNull(source.figure),
         createdById: userId,
         campaignId,
       },

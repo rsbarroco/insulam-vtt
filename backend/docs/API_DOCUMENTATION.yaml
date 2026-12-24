@@ -7753,7 +7753,9 @@ paths:
         see it, a player's own change included, up to 100 ms later and at most
         once in that time for each map (as for adding a token). The DM may update any token and any field. A player may
         update only a token that names them in `controlledBy`, and only its
-        `position`, `rotation` and `conditions`; every other field of the body
+        `position`, `rotation`, `facing` and `conditions`, and its `figure`
+        when the token is bound to a character of their own (the picture of a
+        creature lent to them stays the DM's); every other field of the body
         below, `size` and `sightRadius` included, answers 403 for a player
         (`Only DM can update token field: <field>`, or `Only DM can change
         token layer`). A spectator may not
@@ -7927,6 +7929,15 @@ paths:
                   type: string
                   enum: [pog, top-down, full-art]
                   description: DM only.
+                figure:
+                  allOf:
+                    - $ref: '#/components/schemas/Figure'
+                  nullable: true
+                  description: The DM, or the player who controls the token when it is bound to a character of theirs. A player may name only pictures they can read themselves.
+                facing:
+                  type: integer
+                  enum: [0, 1, 2, 3]
+                  description: Which way it faces in the tactical view. The DM, or the token's player.
                 statBlock:
                   type: object
                   nullable: true
@@ -9013,6 +9024,11 @@ paths:
                   type: string
                   enum: [pog, top-down, full-art]
                   default: pog
+                figure:
+                  allOf:
+                    - $ref: '#/components/schemas/Figure'
+                  nullable: true
+                  description: How its tokens stand in the tactical view.
       responses:
         '201':
           description: Creature template created
@@ -9154,6 +9170,11 @@ paths:
                 displayMode:
                   type: string
                   enum: [pog, top-down, full-art]
+                figure:
+                  allOf:
+                    - $ref: '#/components/schemas/Figure'
+                  nullable: true
+                  description: How its tokens stand in the tactical view.
       responses:
         '200':
           description: Creature template updated
@@ -13287,6 +13308,62 @@ components:
           minimum: 0
           maximum: 99999
 
+    Figure:
+      type: object
+      description: |
+        How a token stands in the tactical view. Either pictures of it, or the
+        choices of a figure made in the VTT, told apart by `kind`. The
+        addresses in `front` and `back` follow the rules of a token's
+        `imageUrl`: an asset id or an asset's exact address, one the caller can
+        read, or the request answers 403.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [picture, made]
+        front:
+          type: string
+          maxLength: 500
+          description: Pictures only, required. Seen when the token faces the viewer.
+        back:
+          type: string
+          maxLength: 500
+          description: Pictures only. Seen from behind; without it the front is shown from every side.
+        scale:
+          type: number
+          minimum: 0.25
+          maximum: 4
+          description: Pictures only, required. 1 is the usual height for the token's size.
+        footX:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Pictures only, required. Where in the picture the feet are, from its left edge.
+        footY:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Pictures only, required. Where in the picture the feet are, from its top edge.
+        recipe:
+          type: object
+          description: Made figures only, required.
+          required: [v, parts, colours]
+          properties:
+            v:
+              type: integer
+              enum: [1]
+            parts:
+              type: object
+              description: Up to 40 choices. Names and choices are up to 40 letters, digits, hyphens and underscores.
+              additionalProperties:
+                type: string
+            colours:
+              type: object
+              description: Up to 40 colours, each `#rrggbb`.
+              additionalProperties:
+                type: string
+                pattern: '^#[0-9a-fA-F]{6}$'
+
     Token:
       type: object
       description: |
@@ -13302,8 +13379,8 @@ components:
         and every other field is neutral (`name` and `imageUrl` empty,
         `conditions` and `metadata` empty, `characterId`, `controlledBy`,
         `creatureTemplateId`, `disposition`, `hp` and `initiative` null, `type`
-        `npc`, `rotation` 0, `showHpBar` false, `displayMode` `pog`). The DM
-        receives it whole. The subset is decided on the server before sending.
+        `npc`, `rotation` 0, `showHpBar` false, `displayMode` `pog`; `figure`
+        and `facing` are left out). The DM receives it whole. The subset is decided on the server before sending.
       properties:
         id:
           type: string
@@ -13396,6 +13473,15 @@ components:
           type: string
           enum: [pog, top-down, full-art]
           description: How the token's art is drawn on the map
+        figure:
+          allOf:
+            - $ref: '#/components/schemas/Figure'
+          nullable: true
+          description: How the token stands in the tactical view; none is a round marker.
+        facing:
+          type: integer
+          enum: [0, 1, 2, 3]
+          description: Which way the token faces in the tactical view (0 north, 1 east, 2 south, 3 west). A move sets it.
         statBlock:
           type: object
           nullable: true
@@ -13514,6 +13600,14 @@ components:
           type: string
           enum: [pog, top-down, full-art]
           default: pog
+        figure:
+          allOf:
+            - $ref: '#/components/schemas/Figure'
+          nullable: true
+        facing:
+          type: integer
+          enum: [0, 1, 2, 3]
+          description: 0 north, 1 east, 2 south, 3 west
         hp:
           allOf:
             - $ref: '#/components/schemas/TokenHp'
@@ -13652,6 +13746,11 @@ components:
           type: string
           enum: [pog, top-down, full-art]
           default: pog
+        figure:
+          allOf:
+            - $ref: '#/components/schemas/Figure'
+          nullable: true
+          description: How its tokens stand in the tactical view.
         campaignId:
           type: string
           format: uuid
@@ -13725,6 +13824,11 @@ components:
         displayMode:
           type: string
           enum: [pog, top-down, full-art]
+        figure:
+          allOf:
+            - $ref: '#/components/schemas/Figure'
+          nullable: true
+          description: How its tokens stand in the tactical view.
         size:
           type: object
           properties:
@@ -13785,6 +13889,11 @@ components:
           type: string
           enum: [pog, top-down, full-art]
           default: pog
+        figure:
+          allOf:
+            - $ref: '#/components/schemas/Figure'
+          nullable: true
+          description: How its tokens stand in the tactical view.
         size:
           type: object
           required: [width, height]
