@@ -1,0 +1,211 @@
+/**
+ * Building a scene from the tactical view: a drag is one change, saved when it
+ * ends, undone and redone as one; saves never overtake each other; and what a
+ * drag did is dropped when a second finger lands.
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+
+const h = vi.hoisted(() => ({ setMapScene: vi.fn() }));
+vi.mock('@/services/api', () => ({ default: { setMapScene: h.setMapScene } }));
+
+import { blankScene, type MapScene, type SceneProp } from '@/utils/mapScene';
+import { useSceneEditor } from '../iso/useSceneEditor';
+
+const COLS = 6;
+const ROWS = 4;
+const IRRELEVANT = { x: -999, y: -999 };
+const crate: SceneProp = { id: 'a', kind: 'crate', x: 1, y: 1, turn: 0 };
+
+function setup(stored: MapScene | null = blankScene(COLS, ROWS, 'grass')) {
+  const onError = vi.fn();
+  const onSaved = vi.fn();
+  const view = renderHook(
+    (props: { stored: MapScene | null; mapId: string }) =>
+      useSceneEditor({
+        campaignId: 'camp',
+        mapId: props.mapId,
+        cols: COLS,
+        rows: ROWS,
+        stored: props.stored,
+        heights: null,
+        view: null,
+        onError,
+        onSaved,
+      }),
+    { initialProps: { stored, mapId: 'map' } }
+  );
+  onSaved.mockImplementation((_map: string, scene: MapScene | null) =>
+    view.rerender({ stored: scene, mapId: 'map' })
+  );
+  act(() => view.result.current.setOpen(true));
+  const press = (x: number, y: number) =>
+    act(() => void view.result.current.pointerDown({ x, y }, IRRELEVANT));
+  const move = (x: number, y: number) => act(() => view.result.current.pointerMove({ x, y }));
+  const lift = (gone = false) => act(async () => view.result.current.pointerUp(gone));
+  const now = () => view.result.current.built!.scene;
+  return { ...view, onError, onSaved, press, move, lift, now };
+}
+
+const grounds = (scene: MapScene) => scene.ground.filter((ground) => ground !== 1).length;
+
+beforeEach(() => {
+  h.setMapScene.mockReset();
+  h.setMapScene.mockImplementation(
+    async (_c: string, _m: string, ground: number[], props: SceneProp[]) => ({
+      scene: { cols: COLS, rows: ROWS, ground, props },
+      tileHeights: null,
+    })
+  );
+});
+
+describe('painting ground', () => {
+  it('shows at once, saves once when the drag ends, and is undone and redone whole', async () => {
+    const t = setup();
+    act(() => t.result.current.setGround('water'));
+    t.press(0, 0);
+    t.move(4, 0);
+    expect(grounds(t.now())).toBe(5);
+    expect(h.setMapScene).not.toHaveBeenCalled();
+    await t.lift();
+    expect(h.setMapScene).toHaveBeenCalledTimes(1);
+    expect(t.onSaved).toHaveBeenCalledWith('map', expect.objectContaining({ cols: COLS }), null);
+
+    await act(async () => t.result.current.undo());
+    expect(grounds(t.now())).toBe(0);
+    expect(t.result.current.canUndo).toBe(false);
+    await act(async () => t.result.current.redo());
+    expect(grounds(t.now())).toBe(5);
+    expect(h.setMapScene).toHaveBeenCalledTimes(3);
+  });
+
+  it('forgets what could be redone after a new change', async () => {
+    const t = setup();
+    act(() => t.result.current.setGround('water'));
+    t.press(0, 0);
+    await t.lift();
+    await act(async () => t.result.current.undo());
+    expect(t.result.current.canRedo).toBe(true);
+    t.press(3, 3);
+    await t.lift();
+    expect(t.result.current.canRedo).toBe(false);
+  });
+
+  it('drops the drag when a second finger lands', async () => {
+    const t = setup();
+    act(() => t.result.current.setGround('water'));
+    t.press(0, 0);
+    t.move(3, 0);
+    await t.lift(true);
+    expect(grounds(t.now())).toBe(0);
+    expect(h.setMapScene).not.toHaveBeenCalled();
+    expect(t.result.current.canUndo).toBe(false);
+  });
+
+  it('starts a scene on a map that has none', async () => {
+    const t = setup(null);
+    t.press(2, 2);
+    await t.lift();
+    expect(h.setMapScene.mock.calls[0][2]).toHaveLength(COLS * ROWS);
+    expect(t.now().ground.filter((ground) => ground === 1)).toHaveLength(1);
+  });
+
+  it('sends one save at a time and only the newest after it', async () => {
+    const t = setup();
+    let finish!: () => void;
+    h.setMapScene.mockImplementationOnce(
+      (_c: string, _m: string, ground: number[], props: SceneProp[]) =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ scene: { cols: COLS, rows: ROWS, ground, props }, tileHeights: null });
+        })
+    );
+    act(() => t.result.current.setGround('water'));
+    for (const x of [0, 1, 2]) {
+      t.press(x, 0);
+      await t.lift();
+    }
+    expect(h.setMapScene).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(h.setMapScene).toHaveBeenCalledTimes(2);
+    expect(h.setMapScene.mock.calls[1][2].filter((ground: number) => ground !== 1)).toHaveLength(3);
+    expect(t.onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows what is stored again when a save fails', async () => {
+    const t = setup();
+    h.setMapScene.mockRejectedValueOnce(new Error('no'));
+    act(() => t.result.current.setGround('lava'));
+    t.press(0, 0);
+    await t.lift();
+    expect(t.onError).toHaveBeenCalled();
+    expect(grounds(t.now())).toBe(0);
+  });
+});
+
+describe('scenery', () => {
+  it('is aimed while pressed and placed when let go', async () => {
+    const t = setup();
+    act(() => t.result.current.pickKind('oak'));
+    t.press(0, 0);
+    t.move(3, 2);
+    expect(t.result.current.built?.ghost).toMatchObject({ kind: 'oak', x: 3, y: 2 });
+    expect(t.now().props).toHaveLength(0);
+    await t.lift();
+    expect(t.now().props).toMatchObject([{ kind: 'oak', x: 3, y: 2, blocks: true }]);
+  });
+
+  it('lays a wall along the drag, as one change', async () => {
+    const t = setup();
+    act(() => t.result.current.pickKind('wall'));
+    t.press(0, 1);
+    t.move(3, 1);
+    await t.lift();
+    expect(t.now().props.map((prop) => prop.x)).toEqual([0, 1, 2, 3]);
+    await act(async () => t.result.current.undo());
+    expect(t.now().props).toHaveLength(0);
+  });
+
+  it('is chosen, moved, turned and removed, each undone by itself', async () => {
+    const t = setup({ ...blankScene(COLS, ROWS, 'grass'), props: [crate] });
+    act(() => t.result.current.setTool('pick'));
+    t.press(1, 1);
+    expect(t.result.current.chosen?.id).toBe('a');
+    t.move(4, 2);
+    // While it is moved, only the piece in hand shows.
+    expect(t.now().props).toHaveLength(0);
+    expect(t.result.current.built?.ghost).toMatchObject({ x: 4, y: 2 });
+    await t.lift();
+    expect(t.now().props).toMatchObject([{ id: 'a', x: 4, y: 2 }]);
+    await act(async () => t.result.current.turn());
+    expect(t.now().props[0].turn).toBe(1);
+    await act(async () => t.result.current.deleteChosen());
+    expect(t.now().props).toHaveLength(0);
+
+    await act(async () => t.result.current.undo());
+    await act(async () => t.result.current.undo());
+    await act(async () => t.result.current.undo());
+    expect(t.now().props).toEqual([crate]);
+  });
+
+  it('leaves the map to be moved when nothing is under the hand', () => {
+    const t = setup();
+    act(() => t.result.current.setTool('pick'));
+    let used = true;
+    act(() => {
+      used = t.result.current.pointerDown({ x: 5, y: 3 }, IRRELEVANT);
+    });
+    expect(used).toBe(false);
+  });
+
+  it('clears everything for another map', async () => {
+    const t = setup();
+    t.press(0, 0);
+    act(() => t.result.current.setGround('water'));
+    t.move(3, 0);
+    await t.lift();
+    t.rerender({ stored: null, mapId: 'other' });
+    expect(t.result.current.canUndo).toBe(false);
+  });
+});

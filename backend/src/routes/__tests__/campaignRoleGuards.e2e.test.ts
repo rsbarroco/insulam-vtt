@@ -69,6 +69,7 @@ const DM_ONLY = [
   'DELETE /api/campaigns/:campaignId/maps/:id/walls/:sid',
   'PATCH /api/campaigns/:campaignId/maps/:id/walls/:sid',
   'PUT /api/campaigns/:campaignId/maps/:id/heights',
+  'PUT /api/campaigns/:campaignId/maps/:id/scene',
   'PUT /api/campaigns/:campaignId/maps/:id/lights',
   'POST /api/campaigns/:campaignId/maps/:id/lights',
   'PATCH /api/campaigns/:campaignId/maps/:id/lights/:lightId',
@@ -105,6 +106,7 @@ const ANY_MEMBER = [
   'PUT /api/campaigns/:campaignId/maps/:id/tokens/:tokenId',
   'GET /api/campaigns/:campaignId/maps/:id/walls',
   'GET /api/campaigns/:campaignId/maps/:id/heights',
+  'GET /api/campaigns/:campaignId/maps/:id/scene',
   'GET /api/campaigns/:campaignId/maps/:id/lights',
 ];
 

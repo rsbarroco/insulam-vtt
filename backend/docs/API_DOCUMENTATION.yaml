@@ -7305,7 +7305,8 @@ paths:
         missing or out-of-range value is replaced with its default (50, 5,
         `flat`). `gridSize` is in range as a whole number from 10 to 500,
         `feetPerSquare` as a whole number from 1 to 100. Only `name`,
-        `imageUrl`, `spiritLayerUrl`, `width` and `height` can make this route answer 400;
+        `imageUrl`, `baseGround`, `readyScene`, `spiritLayerUrl`, `width` and
+        `height` can make this route answer 400;
         `width` and `height` must be whole numbers from 1 to 500, and `name`
         at most 200 characters once trimmed (`A map name can be at most 200
         characters.`).
@@ -7322,9 +7323,6 @@ paths:
               type: object
               required:
                 - name
-                - imageUrl
-                - width
-                - height
               properties:
                 name:
                   type: string
@@ -7332,7 +7330,22 @@ paths:
                   description: Trimmed; must not be blank, and at most 200 characters.
                 imageUrl:
                   type: string
-                  description: Asset id or exact asset address.
+                  description: >-
+                    Asset id or exact asset address. Exactly one of `imageUrl`,
+                    `baseGround` and `readyScene` is needed.
+                baseGround:
+                  type: string
+                  enum: [grass, dirt, stone, cobble, sand, water, snow, wood, lava]
+                  description: >-
+                    Create the map without a picture (`imageUrl` is then an
+                    empty string), with a scene covered in this ground.
+                readyScene:
+                  type: string
+                  enum: [forestClearing, villageSquare, dungeonHall]
+                  description: >-
+                    Create the map without a picture from a ready scene, with
+                    its ground, scenery, tile heights and size. `width` and
+                    `height` are not read.
                 width:
                   type: integer
                   minimum: 1
@@ -8480,6 +8493,107 @@ paths:
               example:
                 error: Limit Exceeded
                 message: Maximum 200 light sources per map
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/campaigns/{campaignId}/maps/{id}/scene:
+    parameters:
+      - $ref: '#/components/parameters/CampaignId'
+      - $ref: '#/components/parameters/MapId'
+    get:
+      tags:
+        - Walls & Lighting
+      summary: Get the built scene
+      description: |
+        Returns the ground and scenery the DM built on the map, or `null` when
+        there is none. Available to the DM for any map, and to other members
+        for the campaign's current map only (404 otherwise). The same value is
+        the `scene` field of the map itself. It is the same for every role:
+        like the map's picture, it is not cut to what fog has revealed.
+      operationId: getMapScene
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: The map's scene.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scene:
+                    $ref: '#/components/schemas/MapScene'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      tags:
+        - Walls & Lighting
+      summary: Replace the built scene
+      description: |
+        Replaces the ground and scenery of the map at once. DM only. The size
+        is the map's own; a `ground` of another length, more than 1000 pieces,
+        a piece of an unknown kind, off the board or with an id used twice
+        answers 400 and changes nothing. A scene with no ground and no scenery
+        is stored as none on a map that has a picture.
+
+        A piece with `blocks` makes the open squares it covers impassable: they
+        are marked in the tile heights' `blocked`, and listed in the piece's
+        `holds`, which the server writes and does not read from the request.
+        When the piece moves, turns, stops blocking or is gone, those squares
+        are opened again; squares the DM marked by hand stay marked.
+
+        Connected clients are told with `scene:replaced`, carrying the map's id
+        and the new `scene`, and with `heights:replaced` when impassable
+        squares changed: every member for the map the campaign is showing, and
+        the DM's connections for any other. Resizing a map keeps the ground
+        that remains and the scenery that still fits, and sends the same.
+      operationId: replaceMapScene
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ground:
+                  type: array
+                  description: >-
+                    One number for each square, row by row from the bottom-left
+                    one: its place in the list of grounds (see MapScene).
+                  items:
+                    type: integer
+                    minimum: 0
+                    maximum: 9
+                props:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    $ref: '#/components/schemas/SceneProp'
+              required: [ground, props]
+      responses:
+        '200':
+          description: The scene and the tile heights now stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scene:
+                    $ref: '#/components/schemas/MapScene'
+                  tileHeights:
+                    $ref: '#/components/schemas/TileHeights'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -13284,6 +13398,8 @@ components:
             - $ref: '#/components/schemas/FogState'
           nullable: true
           description: Always null for anyone but the DM.
+        scene:
+          $ref: '#/components/schemas/MapScene'
         createdAt:
           type: string
           format: date-time
@@ -14064,6 +14180,70 @@ components:
           enum: [wall, door-closed, door-open, door-locked, window]
       required: [x1, y1, x2, y2, type]
 
+    SceneProp:
+      type: object
+      description: A piece of scenery.
+      properties:
+        id:
+          type: string
+          maxLength: 64
+          description: Unlike any other piece's on the map.
+        kind:
+          type: string
+          enum: [oak, pine, birch, deadTree, bush, rocks, boulder, stump, log, flowers, tallGrass, houseSmall, houseLarge, tower, ruin, wall, gate, stairs, bridge, fence, well, cart, lamp, campfire, banner, statue, barrel, crate, table, bench, bed, bookshelf]
+        x:
+          type: integer
+          description: Bottom-left square of what it covers; the whole piece must be on the map.
+        y:
+          type: integer
+        turn:
+          type: integer
+          enum: [0, 1, 2, 3]
+          description: Quarter turns clockwise.
+        scale:
+          type: number
+          minimum: 0.5
+          maximum: 1.5
+          description: Drawn size, 1 when absent. The squares it covers stay the same.
+        tint:
+          type: string
+          description: Main colour, `#rrggbb`, for the kinds that have one.
+        blocks:
+          type: boolean
+          description: Makes the squares it covers impassable.
+        holds:
+          type: array
+          description: The squares it made impassable itself. Written by the server.
+          items:
+            type: integer
+      required: [id, kind, x, y, turn]
+    MapScene:
+      type: object
+      nullable: true
+      description: Ground and scenery built by the DM. Null on a map with none.
+      properties:
+        cols:
+          type: integer
+          description: Map width in squares.
+        rows:
+          type: integer
+          description: Map height in squares.
+        ground:
+          type: array
+          description: >
+            One number for each square, row by row from the bottom-left one
+            (`ground[y * cols + x]`): 0 none (the picture shows), 1 grass,
+            2 dirt, 3 stone, 4 cobble, 5 sand, 6 water, 7 snow, 8 wood, 9 lava.
+          items:
+            type: integer
+            minimum: 0
+            maximum: 9
+        props:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/SceneProp'
+      required: [cols, rows, ground, props]
     TileHeights:
       type: object
       nullable: true

@@ -205,6 +205,7 @@ export async function prepareCampaignExport(
       explorationEnabled: map.explorationEnabled,
       lights: map.lights || [],
       tileHeights: map.tileHeights || null,
+      scene: map.scene || null,
     });
   }
 

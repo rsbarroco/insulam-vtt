@@ -155,6 +155,8 @@ Once your map is in the asset library:
 3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings
 4. The map is now available to switch to at any time
 
+**A map without a picture.** Under **Start from** in **Create Map**, choose **Blank ground** (a name, a size and one ground all over: grass, dirt, stone and so on) or **A ready scene** (a forest clearing, a village square or a dungeon hall, each with its own size, to change as you like). Both work in the top-down view too. Build on them as described under [Building a scene](#building-a-scene). You can give such a map a picture later in **Edit Map**; the ground you painted then lies over it. **Export UVTT** needs a picture, so it does not work on a map without one; a campaign export carries the whole scene.
+
 **Where an Upload New picture goes.** The upload window offers two places for the map picture, and for the spirit layer picture, with a line under each saying what it means. **Personal** is selected at first.
 
 | Choice | Who can see the picture | When you leave the campaign or delete your account |
@@ -1041,6 +1043,19 @@ In the tactical view you have a second row of buttons for the height of each squ
 - While a brush is on, the left button paints, so drag with the **right button** to move the map. Click the brush again to put it away and go back to moving tokens.
 
 Each stroke is saved when you release the button and reaches everyone at once. Heights stay with the map: they follow its squares when you resize it, and travel with a campaign export.
+
+### Building a scene
+
+**Build** in the tactical view's toolbar opens a panel to paint ground and place scenery, on a map with a picture or without one. Only the DM can build. Every change is saved at once and everyone on the map sees it, in both views.
+
+- **Ground**: pick one of nine grounds and drag over squares, with a brush of 1, 2, 3 or 5 squares, or use the paint bucket to change every joined square of one ground. Neighbouring grounds blend into each other, and raised squares get sides of earth, rock or wood to match. **None** shows your map's picture again.
+- **Scenery**: pick a piece from **Nature**, **Buildings**, **Street** or **Indoors** and click a square. A pale copy shows where it will stand; press **R** to turn it. Set its **Size**, and its **Colour** where it has one. **Stone wall** and **Wooden fence** are laid along a drag and join at the corners. A map holds up to 1000 pieces.
+- **The arrow button** chooses a piece already on the map. Drag the piece to another square, or use **Turn** (**R**), **Remove** (**Delete**) and the settings.
+- **Nobody can walk through it** makes the squares under a piece impassable, just like the squares you mark yourself. It is ticked at first for pieces that would block the way. Moving or removing the piece opens only the squares it closed; those you marked by hand stay marked.
+- **Undo** and **Redo** (**Ctrl+Z**, **Ctrl+Shift+Z**) go back up to 50 changes.
+- The left button builds, so drag with the **right button** to move the map. On a touch screen, one finger builds and **two fingers** move and zoom the map. **Esc** closes the panel.
+
+A piece turns pale while a token stands behind it. **Scenery does not block sight or give cover**: only raised ground and creatures do in the tactical view, and only walls you draw do in the top-down view, where impassable squares do not stop a token either. A token on a bridge or on stairs stands at the height of its square. Players on a map with fog see the scene only where the fog is lifted, like a map's picture; like the picture, it is sent to their browser whole.
 
 ### How far a token can move
 

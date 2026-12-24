@@ -348,6 +348,7 @@ When your DM is using a map without fog of war or dynamic lighting, a **Tactical
 - Over each token are its name, its conditions, and its hit points when you may see them, as in the top-down view. On a small screen, names appear for the token whose turn it is and the one you point at.
 - The bottom-left corner shows the square under your pointer and its height.
 - A **character maker** for a standing figure of your character is being built (parts, colours, and a start from your sheet), but no button opens it yet.
+- Your DM can build the map from ground and scenery: trees, houses, walls, furniture. A piece turns pale while a token stands behind it, and your DM may have made its squares impassable. With two fingers on a touch screen you move and zoom the map.
 - If a token has a speed, pointing at it or picking it up tints the squares it can reach this turn in blue, and the hint counts the feet to the square you are pointing at and warns of a fall. Stepping off a drop of 10 feet or more is a fall: the VTT rolls the damage (1d6 for every 10 feet), takes it from your hit points and leaves you **Prone**. You can still put your token down outside them, on a square tinted amber; your DM decides whether that stands.
 
 - Carry your token over another one, without putting it down, to measure: a line joins the two and the hint gives the distance from where your token stands and the cover the other has, such as "30 ft to Ogre, half cover (+2 AC)". **Esc** puts your token back.

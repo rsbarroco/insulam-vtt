@@ -203,6 +203,7 @@ export const ImportMapSchema = z.object({
   explorationEnabled: z.boolean().optional().catch(undefined),
   lights: z.unknown().optional(),
   tileHeights: z.unknown().optional(),
+  scene: z.unknown().optional(),
 }).strip();
 
 /**

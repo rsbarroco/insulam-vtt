@@ -80,7 +80,7 @@ function boardSize(view: IsoView): { w: number; h: number } {
 }
 
 /** Cell space to board space. */
-function toBoard(x: number, y: number, view: IsoView): { u: number; v: number } {
+export function toBoard(x: number, y: number, view: IsoView): { u: number; v: number } {
   const top = view.rows - y;
   switch (view.rotation) {
     case 0:

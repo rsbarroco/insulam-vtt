@@ -19,6 +19,7 @@ import { useWebSocket } from '@/contexts/WebSocketContext';
 import Button from '@/components/ui/Button';
 import type { CampaignMap, Token } from '@/types';
 import { isHeightGrid, type HeightGrid } from './map/iso/heightGrid';
+import { readScene } from '@/utils/mapScene';
 import TurnBar from './TurnBar';
 import ReactionPrompt from '@/components/campaign/ReactionPrompt';
 
@@ -50,7 +51,7 @@ export default function MapView({ onEditToken }: MapViewProps) {
   const allowed = tacticalViewAllowed(currentMap, userRole);
   const tactical = wantsTactical && allowed;
 
-  // Heights change under either view, so they are taken in here, where the
+  // Heights and the built scene change under either view, so they are taken in here, where the
   // listener outlives a switch between the two.
   useEffect(() => {
     const io = socket?.getSocket();
@@ -61,9 +62,17 @@ export default function MapView({ onEditToken }: MapViewProps) {
         latest && latest.id === data.mapId ? { ...latest, tileHeights } : latest
       );
     };
+    const onScene = (data: { mapId: string; scene: unknown }) => {
+      const scene = readScene(data.scene);
+      setCurrentMap((latest) =>
+        latest && latest.id === data.mapId ? { ...latest, scene } : latest
+      );
+    };
     io.on('heights:replaced', onHeights);
+    io.on('scene:replaced', onScene);
     return () => {
       io.off('heights:replaced', onHeights);
+      io.off('scene:replaced', onScene);
     };
   }, [socket, setCurrentMap]);
 

@@ -3,8 +3,11 @@
 // Modal for DMs to create a new campaign map
 // ============================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MapPin, Loader2, ZoomIn, ZoomOut, Sparkles } from 'lucide-react';
+import { sceneFromAbove } from './map/iso/sceneFromAbove';
+import { blankScene, GROUNDS, type Ground, type MapScene } from '@/utils/mapScene';
+import { buildReadyScene, READY_SCENES, readySceneInfo, type ReadySceneId } from '@/utils/readyScenes';
 import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, CreateMapRequest } from '@/types';
@@ -180,6 +183,86 @@ function DimensionField({
 }
 
 // ============================================
+// Starting without a picture: one ground all over, or a ready scene
+// ============================================
+
+type StartFrom = 'picture' | 'ground' | 'ready';
+
+const STARTS: ReadonlyArray<{ id: StartFrom; label: string }> = [
+  { id: 'picture', label: 'A picture' },
+  { id: 'ground', label: 'Blank ground' },
+  { id: 'ready', label: 'A ready scene' },
+];
+
+const BASE_GROUNDS = GROUNDS.filter((ground) => ground !== 'none');
+
+/** A scene drawn from above, as the top-down view will show it. */
+function ScenePreview({ scene, className }: { scene: MapScene; className: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const picture = sceneFromAbove(scene, null, 700_000);
+    canvas.width = picture.width;
+    canvas.height = picture.height;
+    ctx.drawImage(picture, 0, 0);
+  }, [scene]);
+  return <canvas ref={ref} width={96} height={72} className={className} aria-hidden="true" />;
+}
+
+const choiceClass = (on: boolean) =>
+  `rounded-lg border p-2 text-left text-sm text-ink transition-colors ${
+    on ? 'border-brand ring-2 ring-brand bg-surface' : 'border-moss-green/30 bg-surface/60 hover:border-moss-green/60'
+  }`;
+
+function GroundChoice({ value, onChange }: { value: Ground; onChange: (ground: Ground) => void }) {
+  const samples = useMemo(() => BASE_GROUNDS.map((ground) => ({ ground, scene: blankScene(3, 2, ground) })), []);
+  return (
+    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="group" aria-label="Ground to start with">
+      {samples.map(({ ground, scene }) => (
+        <button
+          key={ground}
+          type="button"
+          aria-pressed={value === ground}
+          onClick={() => onChange(ground)}
+          className={`${choiceClass(value === ground)} capitalize`}
+        >
+          <ScenePreview scene={scene} className="mb-1 block w-full rounded-sm" />
+          {ground}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ReadyChoice({ value, onChange }: { value: ReadySceneId; onChange: (id: ReadySceneId) => void }) {
+  const samples = useMemo(
+    () => READY_SCENES.map((id) => ({ id, ...readySceneInfo(id), scene: buildReadyScene(id).scene })),
+    []
+  );
+  return (
+    <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Ready scene to start from">
+      {samples.map(({ id, name, about, cols, rows, scene }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className={choiceClass(value === id)}
+        >
+          <ScenePreview scene={scene} className="mb-2 block w-full rounded-sm" />
+          <span className="block font-medium">{name}</span>
+          <span className="block text-xs text-ink-muted">
+            {about} {cols}×{rows} squares.
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ============================================
 // CreateMapModal
 // ============================================
 
@@ -189,6 +272,11 @@ export default function CreateMapModal({
   onClose,
   onCreated,
 }: CreateMapModalProps) {
+  // What the map starts from
+  const [startFrom, setStartFrom] = useState<StartFrom>('picture');
+  const [baseGround, setBaseGround] = useState<Ground>('grass');
+  const [readyScene, setReadyScene] = useState<ReadySceneId>(READY_SCENES[0]);
+
   // Asset selection
   const [mapAssetId, setMapAssetId] = useState<string | null>(null);
   const [spiritAssetId, setSpiritAssetId] = useState<string | null>(null);
@@ -218,6 +306,9 @@ export default function CreateMapModal({
   // Reset all state when the modal closes
   useEffect(() => {
     if (!isOpen) {
+      setStartFrom('picture');
+      setBaseGround('grass');
+      setReadyScene(READY_SCENES[0]);
       setMapAssetId(null);
       setSpiritAssetId(null);
       setName('');
@@ -270,25 +361,27 @@ export default function CreateMapModal({
     setSpiritAssetId(asset?.id ?? null);
   };
 
-  const canSubmit = !!mapAssetId && name.trim().length > 0 && !isSubmitting;
+  const canSubmit = (startFrom !== 'picture' || !!mapAssetId) && name.trim().length > 0 && !isSubmitting;
 
   const handleClose = useCallback(() => onClose(), [onClose]);
 
   const handleSubmit = async () => {
-    if (!canSubmit || !mapAssetId) return;
+    if (!canSubmit) return;
     setIsSubmitting(true);
     setError(null);
 
     try {
       const data: CreateMapRequest = {
         name: name.trim(),
-        imageUrl: mapAssetId,
-        width,
-        height,
+        ...(startFrom === 'ready'
+          ? { readyScene } // It has its own size.
+          : startFrom === 'ground'
+            ? { baseGround, width, height }
+            : { imageUrl: mapAssetId!, width, height }),
         gridSize,
         feetPerSquare,
         diagonalRule,
-        ...(spiritAssetId ? { spiritLayerUrl: spiritAssetId } : {}),
+        ...(startFrom === 'picture' && spiritAssetId ? { spiritLayerUrl: spiritAssetId } : {}),
       };
       const map = await mapService.createMap(campaignId, data);
       onCreated(map);
@@ -302,6 +395,10 @@ export default function CreateMapModal({
       setIsSubmitting(false);
     }
   };
+
+  const ready = readySceneInfo(readyScene);
+  const size = startFrom === 'ready' ? { width: ready.cols, height: ready.rows } : { width, height };
+  const blankPreview = useMemo(() => blankScene(width, height, baseGround), [width, height, baseGround]);
 
   // URL for the preview canvas — derived from the selected asset ID
   const previewImageUrl = mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null;
@@ -319,6 +416,31 @@ export default function CreateMapModal({
                 </div>
               )}
 
+              <div>
+                <span className="block text-sm font-medium text-stone-gray mb-2">Start from</span>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Start from">
+                  {STARTS.map(({ id, label }) => (
+                    <Button
+                      key={id}
+                      size="sm"
+                      variant={startFrom === id ? 'primary' : 'ghost'}
+                      aria-pressed={startFrom === id}
+                      onClick={() => setStartFrom(id)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+                {startFrom !== 'picture' && (
+                  <p className="mt-2 text-xs text-ink-muted">
+                    Add ground and scenery in the tactical view, with the Build tools. A picture can be added later in Edit Map.
+                  </p>
+                )}
+              </div>
+
+              {startFrom === 'ground' && <GroundChoice value={baseGround} onChange={setBaseGround} />}
+              {startFrom === 'ready' && <ReadyChoice value={readyScene} onChange={setReadyScene} />}
+
               {/* Map Image. Upload New offers the DM's personal library,
                   selected at first, or the campaign's. Every member can
                   browse the campaign's library, and a prepared map's picture
@@ -326,6 +448,8 @@ export default function CreateMapModal({
                   picture is (players read it only through the map on
                   screen); a campaign picture stays with the table if the DM
                   leaves. */}
+              {startFrom === 'picture' && (
+                <>
               <AssetPicker
                 label="Map Image"
                 required
@@ -347,6 +471,8 @@ export default function CreateMapModal({
                 onSelect={handleSpiritAssetSelect}
                 campaignOption={campaignId}
               />
+                </>
+              )}
 
               {/* Map Name */}
               <div>
@@ -375,6 +501,7 @@ export default function CreateMapModal({
                       Map Dimensions
                     </label>
                     <div className="space-y-3">
+                      {startFrom !== 'ready' && (<>
                       <DimensionField
                         label="Width (grid squares)"
                         value={width}
@@ -389,6 +516,7 @@ export default function CreateMapModal({
                         min={MAP_LIMITS.minSide}
                         max={MAP_LIMITS.maxSide}
                       />
+                      </>)}
                       <DimensionField
                         label="Grid Size (px/square)"
                         value={gridSize}
@@ -398,7 +526,7 @@ export default function CreateMapModal({
                       />
                     </div>
                     <p className="text-xs text-stone-gray/50 mt-2">
-                      Canvas will be {width * gridSize}×{height * gridSize}px
+                      Canvas will be {size.width * gridSize}×{size.height * gridSize}px
                     </p>
                   </div>
 
@@ -495,6 +623,13 @@ export default function CreateMapModal({
                 </div>
 
                 {/* ── Right: Grid Preview + Zoom ── */}
+                {startFrom === 'ground' && (
+                  <div className="space-y-3">
+                    <span className="block text-sm font-medium text-stone-gray">Preview</span>
+                    <ScenePreview scene={blankPreview} className="block max-h-80 max-w-full rounded-sm border border-moss-green/30" />
+                  </div>
+                )}
+                {startFrom === 'picture' && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="block text-sm font-medium text-stone-gray">Grid Preview</label>
@@ -578,6 +713,7 @@ export default function CreateMapModal({
                     </p>
                   )}
                 </div>
+                )}
               </div>
             </div>
 

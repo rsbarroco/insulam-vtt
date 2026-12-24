@@ -3,6 +3,7 @@ import { handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { signInPath } from '@/utils/returnTo';
+import type { SceneProp } from '@/utils/mapScene';
 import type {
   User,
   AdminListedUser,
@@ -1136,6 +1137,23 @@ class ApiClient {
     const response = await this.client.put(`/api/campaigns/${campaignId}/maps/${mapId}/heights`, {
       heights,
       ...terrain,
+    });
+    return response.data;
+  }
+
+  /**
+   * Replace a map's built scene (DM only). The answer carries the tile
+   * heights too: scenery that blocks changes their impassable squares.
+   */
+  async setMapScene(
+    campaignId: string,
+    mapId: string,
+    ground: number[],
+    props: SceneProp[]
+  ): Promise<{ scene: CampaignMap['scene']; tileHeights: CampaignMap['tileHeights'] }> {
+    const response = await this.client.put(`/api/campaigns/${campaignId}/maps/${mapId}/scene`, {
+      ground,
+      props,
     });
     return response.data;
   }

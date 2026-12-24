@@ -112,6 +112,8 @@ import Toast, { useToast } from '@/components/Toast';
 import Button from '@/components/ui/Button';
 import '@/styles/spirit-effects.css';
 import { mapImageState } from './map/mapImageState';
+import { useMapPicture } from './map/iso/sceneFromAbove';
+import { readScene } from '@/utils/mapScene';
 import { useTokenImages } from './map/useTokenImages';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
@@ -188,9 +190,14 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
   const [gridColor, setGridColor] = useState<'black' | 'white'>('black');
   const [hoverCoords, setHoverCoords] = useState<{ x: number; y: number } | null>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
-  const [mapImage, setMapImage] = useState<HTMLImageElement | null>(null);
-  const [imageLoaded, setImageLoaded] = useState(false);
+  const [picture, setMapImage] = useState<HTMLImageElement | null>(null);
+  const [pictureLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
+  // The picture drawn as the map: its own, with the built scene on it. A map
+  // built without a picture is ready at once.
+  const builtScene = useMemo(() => readScene(currentMap?.scene), [currentMap?.scene]);
+  const mapImage = useMapPicture(picture, builtScene, Boolean(currentMap?.imageUrl));
+  const imageLoaded = pictureLoaded || (Boolean(builtScene) && !currentMap?.imageUrl);
   const imageState = mapImageState(currentMap, imageLoaded, imageError);
 
   // Spirit layer image
@@ -487,7 +494,7 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
   } = useWallTool({
     isDM, currentMap, wallMode, setWallMode, wallSegments,
     pushWallHistory, replaceWallHistory, undoWalls, redoWalls, canUndoWalls, canRedoWalls,
-    socket, ownEdits, mapControls, rightPanActiveRef, mapImage, markDirty,
+    socket, ownEdits, mapControls, rightPanActiveRef, mapImage: picture, markDirty,
   });
 
   // Player's own token on the current map — used as ruler origin for non-DM users
