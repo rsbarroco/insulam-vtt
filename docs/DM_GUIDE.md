@@ -1026,6 +1026,7 @@ The **Tactical view** button at the top of the map draws the current map on a di
 - Click a token anywhere on its body, not only its square. While you carry a token, a left click puts it down on the ground behind any body in the way, and a right click means the body.
 - The grid button hides or shows the grid lines.
 - The button that switches to the other view is the last one in the map's toolbar, in both views; on a narrow screen it shows only its icon.
+- **Character maker (not reachable yet).** The VTT has a maker for standing figures: build, species features, face and hair, clothes, armour and what each hand holds, in any colours, starting from what the character sheet says. Nothing opens it yet; it waits for standing figures on tokens (phases 15 and 17 of [TACTICAL_MODE.md](TACTICAL_MODE.md)).
 
 **What it does not do yet.** The tactical view draws no fog of war and no dynamic lighting, so players are offered it only on a map where both are off; on any other map they stay in the top-down view, and are returned to it if you switch either on. You may use it on any map. Walls, lights, fog, the ruler and the token menu are in the top-down view only. The plan is in [TACTICAL_MODE.md](TACTICAL_MODE.md).
 
