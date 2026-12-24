@@ -40,6 +40,7 @@ import AssetGrid from '@/components/assets/AssetGrid';
 import TokenVisionField from './TokenVisionField';
 import TokenRotationField from './TokenRotationField';
 import FigureField from '@/components/figures/FigureField';
+import { standInFor } from '@/figures/standIn';
 import type { Figure } from '@/figures/types';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import { assetNameFrom } from '@/utils/assetName';
@@ -764,6 +765,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           </h3>
           <FigureField
             value={current.figure}
+            standIn={standInFor({ ...current, figure: null }, true)}
             name={current.name}
             campaignId={campaignId}
             note={

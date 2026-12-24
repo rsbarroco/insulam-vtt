@@ -1,6 +1,7 @@
 /** The DM's forms: a figure given in the token editor is saved on that token, in a template with the form. */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { ROUND_MARKER } from '@/figures/standIn';
 import type { Figure } from '@/figures/types';
 import { useGameStore } from '@/stores/gameStore';
 import { TokenLayer, TokenType, type Token, type TokenTemplate } from '@/types';
@@ -153,4 +154,23 @@ it('keeps a figure with a new template, and sends it on an edit only when change
   fireEvent.click(screen.getByRole('button', { name: /Save/ }));
   await waitFor(() => expect(api.updateTokenTemplate).toHaveBeenCalled());
   expect(api.updateTokenTemplate.mock.calls[0][2]).toEqual({ name: 'Old chest' });
+});
+
+it('lets the DM keep a round marker for a monster drawn by its name', async () => {
+  edit(goblin);
+  fireEvent.click(screen.getByRole('button', { name: 'Use a round marker' }));
+  await waitFor(() =>
+    expect(api.updateToken).toHaveBeenCalledWith('c1', 'm1', 'goblin', { figure: ROUND_MARKER })
+  );
+});
+
+it('goes back to the drawing by name, and says so when that is refused', async () => {
+  edit({ ...goblin, figure: ROUND_MARKER });
+  const back = screen.getByRole('button', { name: 'Draw it as what it is called' });
+  api.updateToken.mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(back);
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  fireEvent.click(back);
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(api.updateToken).toHaveBeenLastCalledWith('c1', 'm1', 'goblin', { figure: null });
 });

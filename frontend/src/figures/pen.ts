@@ -15,7 +15,7 @@
 // towards the light, and what it leaves uncovered is the shadow side.
 // ============================================
 
-import { INK, lightOf, lineOf, shadeOf } from './colour';
+import { INK, lightOf, lineOf, mix, shadeOf } from './colour';
 
 /** A point of a curve; a third member makes it a sharp corner. */
 export type Pt = readonly [x: number, y: number, corner?: 1];
@@ -39,7 +39,7 @@ export interface SolidOptions {
 
 interface Entry {
   layer: string;
-  contour?: Path;
+  contours: readonly Path[];
   paint: (brush: Brush) => void;
 }
 
@@ -275,7 +275,72 @@ export class Brush {
     if (line > 0) this.outline(path, options.lineColour ?? lineOf(colour), line);
     ctx.restore();
   }
+
+  clippedAny(paths: readonly Path[], paint: () => void): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.beginPath();
+    for (const path of paths) this.trace(clockwise(path));
+    ctx.clip();
+    paint();
+    ctx.restore();
+  }
+
+  /** Several shapes painted as one: each tone is laid over all of them before the next. */
+  mass(paths: readonly Path[], colour: string, options: SolidOptions = {}): void {
+    const { ctx, lit } = this;
+    const shapes = paths.map(clockwise);
+    const depths = shapes.map((path) => options.shade ?? depthOf(path));
+    const dark = options.shadeColour ?? shadeOf(colour);
+    const lay = (tone: string, by: number, down: number): void => {
+      ctx.beginPath();
+      shapes.forEach((path, i) => {
+        this.trace(moved(path, depths[i] * by * lit, depths[i] * down));
+      });
+      ctx.fillStyle = tone;
+      ctx.fill();
+    };
+    ctx.save();
+    ctx.globalAlpha *= options.alpha ?? 1;
+    const line = options.line ?? 1.5;
+    if (line > 0)
+      for (const path of shapes) this.outline(path, options.lineColour ?? lineOf(colour), line * 2);
+    this.clippedAny(shapes, () => {
+      lay(mix(colour, lightOf(colour, 0.5), options.light ?? 0.4), 0, 0);
+      ctx.save();
+      ctx.beginPath();
+      shapes.forEach((path, i) => {
+        const rim = Math.max(1, depths[i] * 0.5);
+        this.trace(moved(path, rim * lit, rim * 1.1));
+      });
+      ctx.clip();
+      lay(mix(colour, dark, 0.75), 0, 0);
+      lay(mix(colour, dark, 0.44), -0.95, -0.65);
+      lay(mix(colour, dark, 0.2), -1.25, -0.85);
+      lay(colour, -1.9, -1.2);
+      ctx.restore();
+      options.inside?.(this);
+    });
+    ctx.restore();
+  }
 }
+
+/** The path run clockwise, so that shapes laid over each other in one path add up. */
+function clockwise(path: Path): Path {
+  let area = 0;
+  path.forEach(([x, y], i) => {
+    const [nx, ny] = path[(i + 1) % path.length];
+    area += x * ny - nx * y;
+  });
+  return area >= 0 ? path : [...path].reverse();
+}
+
+const depthOf = (path: Path): number => {
+  const xs = path.map((p) => p[0]);
+  const ys = path.map((p) => p[1]);
+  const least = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  return Math.min(9, Math.max(1.2, least * 0.17));
+};
 
 // ── The pen: collecting shapes by layer ─────────────────────────────────────
 
@@ -291,7 +356,7 @@ export class Pen {
   solid(path: Path, colour: string, options: SolidOptions = {}): this {
     return this.add(
       (b) => b.solid(path, colour, options),
-      options.contour === false ? undefined : path
+      ...(options.contour === false ? [] : [path])
     );
   }
 
@@ -314,8 +379,26 @@ export class Pen {
     return this.add((b) => b.clipped(path, () => paint(b)));
   }
 
-  private add(paint: Entry['paint'], contour?: Path): this {
-    this.entries.push({ layer: this.current, paint, contour });
+  /** Several shapes that are one body: one shadow and one light over them all, and no line where they meet. */
+  mass(paths: readonly Path[], colour: string, options: SolidOptions = {}): this {
+    return this.add(
+      (b) => b.mass(paths, colour, options),
+      ...(options.contour === false ? [] : paths)
+    );
+  }
+
+  /** Paint kept inside any of several shapes. */
+  withinAny(paths: readonly Path[], paint: (brush: Brush) => void): this {
+    return this.add((b) => b.clippedAny(paths, () => paint(b)));
+  }
+
+  /** Paint of any kind: a figure of its own, put among this one's shapes. */
+  custom(paint: (brush: Brush) => void): this {
+    return this.add(paint);
+  }
+
+  private add(paint: Entry['paint'], ...contours: Path[]): this {
+    this.entries.push({ layer: this.current, paint, contours });
     return this;
   }
 
@@ -324,7 +407,8 @@ export class Pen {
     const sorted = order
       .map((layer) => this.entries.filter((entry) => entry.layer === layer))
       .flat();
-    for (const { contour } of sorted) if (contour) brush.outline(contour, INK, CONTOUR * 2);
+    for (const { contours } of sorted)
+      for (const contour of contours) brush.outline(contour, INK, CONTOUR * 2);
     for (const { paint } of sorted) paint(brush);
   }
 }

@@ -900,7 +900,7 @@ export interface Token {
   sightRadius?: number;
   /** Display mode: pog (circular + border), top-down (circular, no border), full-art (rectangular, alpha). Default: pog */
   displayMode?: TokenDisplayMode;
-  /** How it stands in the tactical view; none is a round marker. Never sent of an obscured token. */
+  /** How it stands in the tactical view; none is a creature's stand-in (figures/standIn.ts) or a round marker. Never sent of an obscured token. */
   figure?: Figure | null;
   /** Which way it faces there: 0 north, 1 east, 2 south, 3 west. Only for looks; a move sets it. */
   facing?: Facing;

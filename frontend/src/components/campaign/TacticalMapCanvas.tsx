@@ -103,6 +103,7 @@ import {
 import { pickToken, tokenBodyCentre, type IsoFigure, type LabelMemory } from './map/iso/drawFigures';
 import { beginWalk, onTheirWalks, type Walk } from './map/iso/figureWalk';
 import { facingAfterWalk, straightWalk, walkedPath } from '@/figures/tokenWalk';
+import { isRoundMarker, standInFor } from '@/figures/standIn';
 import type { Figure } from '@/figures/types';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 
@@ -138,6 +139,7 @@ function loadedFigure(
   figure: Figure | null | undefined,
   pictures: ReadonlyMap<string, HTMLImageElement>
 ): IsoFigure | null {
+  if (isRoundMarker(figure)) return null;
   if (!figure || figure.kind === 'made') return figure ?? null;
   const front = pictures.get(figure.front);
   if (!front || front.naturalWidth === 0) return null;
@@ -616,7 +618,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           image: cachedTokenImage(token, tokenImages),
           colour: placeholderColor(token),
           initial: (token.name || '?').charAt(0).toUpperCase(),
-          figure: loadedFigure(token.figure, figurePictures),
+          figure: loadedFigure(token.figure ?? standInFor(token, isDM), figurePictures),
           facing: token.facing,
           name: tokenDisplayName(token),
           hp: visibleTokenHp(token, characterHpCache, isDM),

@@ -18,6 +18,7 @@ import {
 import { maskHit, maskOf, rasterHeight, RASTER_HEIGHTS } from '../iso/figureRaster';
 import { createHeightGrid, withHeight } from '../iso/heightGrid';
 import type { IsoView, QuarterTurn } from '../iso/projection';
+import { figureBoxOf } from '@/figures/drawFigure';
 import type { Facing } from '@/figures/types';
 
 const view = (rotation: QuarterTurn = 0): IsoView => ({ cols: 8, rows: 8, gridSize: 50, rotation });
@@ -42,12 +43,16 @@ const token = (over: Partial<IsoToken> = {}): IsoToken => ({
 });
 
 /** A context that keeps the texts, pictures and fills it is given. */
-function recorder() {
+function recorder(panX = 0) {
   const texts: string[] = [];
   const images: unknown[] = [];
   const fills: string[] = [];
   const scales: number[] = [];
-  const state: Record<string, unknown> = { fillStyle: '' };
+  const state: Record<string, unknown> = {
+    fillStyle: '',
+    canvas: { width: 1000, height: 1000 },
+    getTransform: () => ({ a: 1, d: 1, e: panX, f: 0 }),
+  };
   const ctx = new Proxy(state, {
     get(target, key: string) {
       if (key === 'fillText') return (text: string) => texts.push(text);
@@ -117,6 +122,25 @@ describe('figureBox', () => {
     expect(box.x + box.width / 2).toBeCloseTo(foot.x);
     expect(box.y + (box.height * 368) / 384).toBeCloseTo(foot.y);
   });
+
+  it('gives a wide creature its own box, at the scale of the characters beside it', () => {
+    const person: IsoFigure = { kind: 'made', recipe: { v: 1, parts: {}, colours: {} } };
+    const recipe = { v: 1 as const, parts: { body: 'dragon' }, colours: {} };
+    const own = figureBoxOf(recipe);
+    for (const facing of [0, 1, 2, 3] as Facing[]) {
+      const box = figureBox(
+        { ...token({ facing }), figure: { kind: 'made', recipe } },
+        foot,
+        view()
+      );
+      const beside = figureBox({ ...token({ facing }), figure: person }, foot, view());
+      const unit = beside.height / 384;
+      expect(box.width).toBeCloseTo(own.width * unit);
+      expect(box.height).toBeCloseTo(own.height * unit);
+      expect(box.x + own.footX * unit).toBeCloseTo(foot.x);
+      expect(box.y + own.footY * unit).toBeCloseTo(foot.y);
+    }
+  });
 });
 
 describe('drawStandingToken', () => {
@@ -129,6 +153,12 @@ describe('drawStandingToken', () => {
     const alone = recorder();
     drawStandingToken(alone.ctx, token({ facing: 0, figure: picture({ front }) }), ground, 1);
     expect(alone.images).toEqual([front]);
+  });
+
+  it('leaves out a figure that is off the canvas', () => {
+    const away = recorder(5000);
+    drawStandingToken(away.ctx, token({ figure: picture() }), ground, 1);
+    expect(away.images).toHaveLength(0);
   });
 
   it('flips a picture that looks left', () => {

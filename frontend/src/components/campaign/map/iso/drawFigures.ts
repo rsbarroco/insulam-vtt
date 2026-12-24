@@ -15,7 +15,7 @@
 // ============================================
 
 import type { Facing, FigureRecipe } from '@/figures/types';
-import { FIGURE_BOX } from '@/figures/drawFigure';
+import { FIGURE_BOX, figureBoxOf } from '@/figures/drawFigure';
 import { HP_HUES, hpTier, hueColour, TEMP_HP_FILL } from '@/utils/tokenColours';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
 import { heightAt, type HeightGrid } from './heightGrid';
@@ -95,9 +95,11 @@ interface Ground {
 const TOKEN_DISC_SHARE = 0.5;
 /** The stand under a round marker, as a share of its radius. */
 const STAND_SHARE = 0.22;
-/** Height of a one-cell figure at scale 1, in cells: a picture's, and a made figure's from its feet to the top of its box. */
+/** Height of a one-cell figure at scale 1, in cells: a picture's, and a character's from its feet to the top of its box. */
 const PICTURE_CELLS = 1.6;
 const MADE_CELLS = 1.7;
+/** Every made figure is drawn to a character's scale, however wide its own box is. */
+const MADE_UNITS = FIGURE_BOX.footY;
 /** The way a token faces that never moved: towards the viewer in the first view. */
 export const FIRST_FACING: Facing = 2;
 
@@ -217,13 +219,13 @@ export function figureBox(
   const { side, mirrored } = figureSide(token.walk?.facing ?? token.facing ?? FIRST_FACING, view);
   const cells = view.gridSize * reachOf(token.size);
   if (figure.kind === 'made') {
-    const height = (MADE_CELLS * cells * FIGURE_BOX.height) / FIGURE_BOX.footY;
-    const width = (height * FIGURE_BOX.width) / FIGURE_BOX.height;
+    const box = figureBoxOf(figure.recipe);
+    const unit = (MADE_CELLS * cells) / MADE_UNITS;
     return {
-      x: foot.x - (width * FIGURE_BOX.footX) / FIGURE_BOX.width,
-      y: foot.y - MADE_CELLS * cells,
-      width,
-      height,
+      x: foot.x - box.footX * unit,
+      y: foot.y - box.footY * unit,
+      width: box.width * unit,
+      height: box.height * unit,
       side,
       mirrored,
     };

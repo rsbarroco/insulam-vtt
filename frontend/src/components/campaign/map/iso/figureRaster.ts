@@ -10,7 +10,7 @@
 // legs or beside its head lands on what is behind.
 // ============================================
 
-import { drawFigure, FIGURE_BOX } from '@/figures/drawFigure';
+import { drawFigure, figureBoxOf } from '@/figures/drawFigure';
 import type { FigureRecipe } from '@/figures/types';
 
 /** Heights a figure is kept at, in pixels. The smallest that is large enough is used. */
@@ -109,9 +109,10 @@ export function figureRaster(
     return found;
   }
   const began = performance.now();
-  const made = blank(Math.round((height * FIGURE_BOX.width) / FIGURE_BOX.height), height);
+  const box = figureBoxOf(recipe);
+  const made = blank(Math.round((height * box.width) / box.height), height);
   if (!made) return null;
-  made.ctx.scale(height / FIGURE_BOX.height, height / FIGURE_BOX.height);
+  made.ctx.scale(height / box.height, height / box.height);
   drawFigure(made.ctx, recipe, side, { mirrored });
   left -= performance.now() - began;
   kept.set(key, made.canvas);
