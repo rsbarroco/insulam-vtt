@@ -290,7 +290,7 @@ it('counts a step against the movement only once the server lets the token stand
   const context = vi.mocked(HTMLCanvasElement.prototype.getContext);
   context.mockReturnValue(null);
   const view = { cols: 10, rows: 8, gridSize: 50, rotation: 0 as const };
-  const board = screen.getByTestId('tactical-map').querySelector('canvas')!;
+  const board = screen.getByTestId('tactical-map').querySelector('canvas[data-token-board]')!;
   board.setPointerCapture = () => undefined;
   const click = async (x: number, y: number) => {
     const at = footprintCentre({ x, y }, { width: 1, height: 1 }, 0, view);
