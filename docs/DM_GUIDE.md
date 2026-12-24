@@ -516,6 +516,28 @@ Click the **pencil icon** (Edit creature) next to any custom creature in the lib
 
 SRD creatures cannot be edited directly. Duplicate them first, then edit the copy.
 
+### What Combat Reads From an Action
+
+In a D&D 5e campaign the server resolves a creature's actions from their text, so the wording decides what it can do for you. While you edit a creature on the map (**Edit Token**, then **Edit** beside **Stat Block**) or a token template, each action, bonus action, reaction and legendary action says what was understood, a moment after you stop typing:
+
+- **The server resolves:** followed by it in plain words, such as "Melee attack +5, reach 5 ft, 2d6 + 3 slashing" or "DC 13 Dexterity save, everyone in a 15 ft cone, 6d6 fire, half on a success; Recharge 5-6". This is what a fight will roll. A line below names anything in the text that is still yours to apply.
+- **Read as text only: the table resolves it.** The words are shown, and nothing is rolled for you.
+
+Write as the 2024 rules do and it is read. The 2014 wording is read too.
+
+| To have | Write |
+|---|---|
+| A melee attack | Melee Attack Roll: +5, reach 5 ft. Hit: 10 (2d6 + 3) Slashing damage. |
+| A ranged attack | Ranged Attack Roll: +5, range 30/120 ft. Hit: 8 (2d4 + 3) Piercing damage. |
+| A save with an area | Dexterity Saving Throw: DC 13, each creature in a 15-foot Cone. Failure: 21 (6d6) Fire damage. Success: Half damage. |
+| An action that must recharge | "(Recharge 5–6)" at the end of its name |
+
+**Melee attack**, **Ranged attack** and **Save with an area**, below each list, add an entry already worded that way: change its name and numbers.
+
+**Areas.** When the text makes every creature in an area save, the attack menu draws the area toward the creature you click and takes in everyone there, friend and foe. When it leaves someone out ("each enemy", "each creature that isn't an Undead"), you choose who saves, one use at a time. A Line is drawn one square wide, whatever width the text gives.
+
+The editor in the Creature Library does not show these readings yet. Campaigns of other game systems do not have them.
+
 ### Creature Token Images
 
 The **Token Image** field in the creature editor gives you two ways to set a picture:
@@ -1362,7 +1384,7 @@ The **Tactical view** button at the top of the map draws the current map on a di
 - A token with a figure stands upright on its square, turned to you, and shows its front or its back by the way it faces on the map. It turns to where it walks and keeps that facing; a creature on more than one square stands as much taller. A token without a figure keeps its round picture, on a small stand.
 - **Monsters stand as figures by themselves.** An NPC token with no figure and no picture of its own is drawn as what it is called: each of the 330 creatures of the SRD 5.2.1 has a drawn figure, and one of your own is drawn by what its name says ("Goblin Cook", "Wolf 3") or, for you alone, by the type in its stat block. Give the token a figure or a picture and that stands instead, or choose **Use a round marker** beside its figure in **Edit Token**. Players see it only by the name they are sent: a creature whose identity you obscured is a question mark to them, and one you renamed "Hooded Stranger" is a round marker.
 - A moved token walks there square by square on everyone's screen, or jumps for whoever has motion reduced.
-- **Fights are shown** on every screen as the server resolves them: the attacker turns and acts, the blow or spell travels, the target reacts, and the damage, **Miss**, **Saved**, healing or new condition appears over it. Each player is shown no more than they could see: nothing of a hidden attacker or target, and nothing at all of a roll you keep secret. The amounts are those the dice log tells everyone. Hit points you change by hand show as a number to those who may see that creature's hit points. A breath weapon in a stat block is drawn over the squares its text names ("15-foot-long Line"); you still choose who saves.
+- **Fights are shown** on every screen as the server resolves them: the attacker turns and acts, the blow or spell travels, the target reacts, and the damage, **Miss**, **Saved**, healing or new condition appears over it. Each player is shown no more than they could see: nothing of a hidden attacker or target, and nothing at all of a roll you keep secret. The amounts are those the dice log tells everyone. Hit points you change by hand show as a number to those who may see that creature's hit points. A breath weapon in a stat block is drawn over the squares its text names ("15-foot Cone"), and where everyone in them saves it takes in every creature there (see [What Combat Reads From an Action](#what-combat-reads-from-an-action)).
 - Nothing waits for a motion. **Undo** also stops what is still being shown.
 - Water, campfires, lamps, banners and spell areas move a little. After a minute without the pointer or a key everything comes to rest until you are back, which saves a laptop's battery.
 - **Motion on the map** (the wind icon in the toolbar, or **Appearance** on the profile page) is each person's own: **Full**, **Reduced** or **Off**. A system set to reduce motion never gets more than **Reduced**.

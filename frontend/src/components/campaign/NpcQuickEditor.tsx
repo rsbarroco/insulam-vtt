@@ -936,6 +936,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     statBlock={statBlock}
                     onChange={handleStatBlockChange}
                     gameSystem={campaign?.gameSystem ?? null}
+                    campaignId={campaign?.id ?? null}
                   />
                 </div>
               ) : (

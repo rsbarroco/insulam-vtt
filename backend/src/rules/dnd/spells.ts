@@ -15,6 +15,7 @@ import type { Ability } from './conditions';
 import type { DamageRoll } from './damage';
 import {
   ABILITY_NAMES,
+  areaOf,
   parseDamageRoll,
   parseDamageType,
   type ActionCost,
@@ -30,6 +31,9 @@ import { saveTargets, SPELL_NUMBERS } from './spellNumbers';
 import { spellTargetCount } from './spellConditions';
 import { zoneSpellOf } from './spellZones';
 import { BUFF_SPELLS, FAILED_SAVE_SPELLS, targetsAt } from './spellEffects';
+
+/** The area a text names; read in actions.ts, where a stat block's is read too. */
+export { areaOf };
 
 export interface Spell {
   /** The name in lower case with hyphens: "fire-bolt". */
@@ -132,19 +136,6 @@ function rangeOf(range: string, text = ''): number | null {
   if (feet) return Number(feet[1].replace(/,/g, ''));
   const miles = /^([\d,]+) miles?$/.exec(range);
   return miles ? Number(miles[1].replace(/,/g, '')) * 5280 : null;
-}
-
-const SHAPES = 'Sphere|Cone|Cube|Line|Cylinder|Emanation';
-
-/** The area a text names, or null. */
-export function areaOf(text: string): AreaOfEffect | null {
-  const found =
-    new RegExp(`(\\d+)-foot(?:-radius)?(?:, \\d+-foot-?high)? (${SHAPES})`).exec(text) ??
-    new RegExp(`(\\d+)-foot-long(?:, \\d+-foot-wide)? (${SHAPES})`).exec(text);
-  if (!found) return null;
-  const shape = found[2].toLowerCase() as AreaOfEffect['shape'];
-  const fromCaster = shape === 'cube' && text.includes('Cube originating from you');
-  return { shape, sizeFeet: Number(found[1]), ...(fromCaster ? { fromCaster: true as const } : {}) };
 }
 
 /** "8d6 Fire damage", "1d8 + 4 Necrotic damage" and "2d8 Radiant damage" as components. */

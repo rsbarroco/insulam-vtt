@@ -313,3 +313,42 @@ describe('legendaryUses', () => {
     expect(legendaryUses(null)).toBe(0);
   });
 });
+
+describe('the area of a stat block’s saving throw', () => {
+  const areaOfText = (text: string) => {
+    const { area, rangeFeet, save } = actionFromStatBlockEntry({ name: 'Breath', description: text }, 'action');
+    expect(save).toBeDefined();
+    return area ? { ...area, rangeFeet } : null;
+  };
+  const save = (where: string) => `Dexterity Saving Throw: DC 13, ${where} Failure: 21 (6d6) Fire damage. Success: Half damage.`;
+
+  it.each<[string, object]>([
+    ['each creature in a 15-foot Cone.', { shape: 'cone', sizeFeet: 15, rangeFeet: 0 }],
+    // The document's own text breaks the width's hyphens.
+    ['each creature in a 60-foot-long, 5-footwide Line.', { shape: 'line', sizeFeet: 60, rangeFeet: 0 }],
+    ['each creature in a 60-foot-long, 5-foot- wide Line.', { shape: 'line', sizeFeet: 60, rangeFeet: 0 }],
+    ['each creature in a 20-foot Emanation originating from the vrock.', { shape: 'emanation', sizeFeet: 20, rangeFeet: 0 }],
+    ['each creature in a 15-foot Cube originating from the beast.', { shape: 'cube', sizeFeet: 15, fromCaster: true, rangeFeet: 0 }],
+    ['each creature in a 20-foot-radius Sphere centered on a point the dragon can see within 90 feet.', { shape: 'sphere', sizeFeet: 20, rangeFeet: 90 }],
+    ['each creature in a 10-foot-radius, 40-foot-high Cylinder originating from a point the giant can see within 500 feet.', { shape: 'cylinder', sizeFeet: 10, rangeFeet: 500 }],
+  ])('is every creature in it: %s', (where, expected) => {
+    expect(areaOfText(save(where))).toEqual(expected);
+  });
+
+  it.each([
+    'each enemy in a 30-foot Emanation originating from the sphinx.',
+    'each creature that isn’t an Undead in a 20-foot Emanation originating from the lich.',
+    'each creature in a 60-foot Cone that can see the ghost and isn’t an Undead.',
+    'each creature in a 15-foot Emanation originating from the kraken while it is underwater.',
+    'each creature in a 20-foot Emanation originating from the vrock (demons succeed automatically).',
+    'each creature in a 5-foot-radius Sphere centered on that point.',
+    'one creature within 30 feet.',
+  ])('is left to the table when someone is kept out of it, or it has no place: %s', (where) => {
+    expect(areaOfText(save(where))).toBeNull();
+  });
+
+  it('is read in the 2014 wording, whatever its case', () => {
+    expect(areaOfText('The dragon exhales fire in a 15-foot cone. Each creature in that area must make a DC 11 Dexterity saving throw, taking 24 (7d6) fire damage.')).toEqual({ shape: 'cone', sizeFeet: 15, rangeFeet: 0 });
+    expect(areaOfText('The giant hurls a bolt at a point it can see within 500 feet. Each creature in the 10-foot-radius sphere must make a DC 17 Dexterity saving throw.')).toBeNull();
+  });
+});

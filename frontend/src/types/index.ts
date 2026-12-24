@@ -2301,15 +2301,41 @@ export interface DndClassSpellcasting {
   mysticArcanum?: Array<{ level: number; spellLevel: number }> | null;
 }
 
-/** A spell of the reference document, as the builder offers it. */
+/** A spell of the reference document, as the builder and the sheet editor offer it. */
 export interface DndSpellSummary {
+  /** The name in lower case with hyphens: "fire-bolt". */
+  id: string;
   name: string;
   /** 0 for a cantrip. */
   level: number;
   classes: string[];
   school: string;
+  castingTime: string;
   ritual: boolean;
   concentration: boolean;
+}
+
+/** The same spell with its text, which is asked for a spell at a time. */
+export interface DndSpell extends DndSpellSummary {
+  range: string;
+  components: string[];
+  material: string | null;
+  duration: string;
+  /** A paragraph at a time. */
+  description: string[];
+  higherLevels: string | null;
+}
+
+/** The lists of a stat block whose entries combat reads. */
+export type DndActionList = 'actions' | 'bonusActions' | 'reactions' | 'legendaryActions';
+
+/** What combat makes of one entry of a stat block. */
+export interface DndActionReading {
+  /** False when the server resolves nothing of it. */
+  resolved: boolean;
+  summary: string;
+  /** What its text says that is left to the table, a sentence each. */
+  left: string[];
 }
 
 export interface DndFeat {
