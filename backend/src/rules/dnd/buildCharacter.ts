@@ -2,76 +2,42 @@
 // Building a character from its choices, by the D&D rules and the campaign's
 //
 // A player chooses a species, a background, one class or two, ability
-// scores, feats and skills. This checks the choices against the rules as the
-// campaign has them (utils/characterRules.ts) and works out the sheet they
-// make: scores, Hit Points, saving throws, skills, spell slots, and the
-// features of the species, the feats and the classes, written out.
-// Where a feature offers options, the one chosen is written into the
-// feature's name, the name the rules modules read it from (featureChoices.ts).
+// scores, feats, skills, spells, starting equipment and whatever else the
+// species, the feats and the classes ask (featureChoices.ts). This checks the
+// choices against the rules as the campaign has them
+// (utils/characterRules.ts); the sheet they make is written by
+// characterState.ts, the way a level gained later is (levelUp.ts).
 //
-// Pure: the caller stores what comes back. What is not worked out is said in
-// docs/TACTICAL_MODE.md: most numbers a species trait or a feature changes.
-// The starting equipment chosen is written into the inventory, with the
-// armor worn, and its weapons into the attacks (startingEquipment.ts); the
-// Armor Class is the armor's. The cantrips and spells chosen are checked
-// against each casting class's table and list and written with the spells
-// its features always prepare (spellChoices.ts), a Land Druid's of its land,
-// and those of Magic Initiate and of the species (grantedSpells.ts). A
-// Divine Order or Primal Order adds its cantrip or its training. Some more are worked out: Alert adds the Proficiency Bonus to Initiative, a
-// Dwarf's Dwarven Toughness adds 1 Hit Point a level, and a Barbarian's or
-// Monk's Unarmored Defense sets the Armor Class, as a Draconic Sorcerer's
-// Draconic Resilience does, which also adds a Hit Point a Sorcerer level.
-// A caster's spellcasting ability, spell save DC and spell attack bonus are
-// written as the sheet editor works them out (utils/rules/dnd5e.ts).
+// Pure: the caller stores what comes back. A choice left out is no error
+// here: it is named in `open`, and the route that builds for a player refuses
+// while there is one (routes/rules.ts).
+//
+// What is not worked out is said in docs/TACTICAL_MODE.md: most numbers a
+// species trait or a feature changes in play.
 // ============================================
 
 import { abilityScoreCap, type CharacterRules } from '../../utils/characterRules';
-import { armorClassOf, findSrdArmor } from '../../utils/srdArmor';
-import { dnd5eSpellAttackBonus, dnd5eSpellSaveDC } from '../../utils/rules/dnd5e';
-import { draconicResilienceHitPoints } from './sorcery';
 import type { Ability } from './conditions';
 import {
-  casterLevel, CLASSES, fixedHitPoints, hitDie, improvements, MAX_LEVEL, pactMagic, proficiencyBonus, savingThrowProficiencies,
-  spellSlots, tracksRefusal, type ClassName, type Improvement, type Tracks,
+  CLASSES, hitDie, improvements, MAX_LEVEL, proficiencyBonus, tracksRefusal, type ClassName, type Improvement, type Tracks,
 } from './advancement';
-import { buildFeatures, columnAt, featuresUpTo, findClass } from './classes';
-import { speciesSpeed } from './species';
-import { applyChoices, FEATURE_CHOICES, renameKey } from './featureChoices';
+import { levelsOf, straightPath, type ClassLevels } from './classPath';
+import { FEATURE_CHOICES } from './featureChoices';
 import { backgroundIncreaseRefusal, findBackground, findFeat, findSpecies, originFeatChoices, type Feat } from './origins';
-import {
-  attacksOf, backgroundEquipment, classEquipment, inventoryOf, masteryAllows, weaponMasteryCount, type EquipmentPackage, type InventoryItem,
-} from './startingEquipment';
-import { landSpellsAt, sheetSpellsOf, spellPicksRefusals, type AllowanceExtra, type SpellPicks } from './spellChoices';
-import {
-  ABILITY_LABEL, hasSpeciesSpells, MAGIC_INITIATE, magicInitiateListOf, magicInitiateRefusals, sheetGrantsOf, type CastingAbility,
-  type MagicInitiateList, type MagicInitiatePick,
-} from './grantedSpells';
+import { backgroundEquipment, classEquipment, inventoryOf, masteryAllows, weaponMasteryCount, type EquipmentPackage, type InventoryItem } from './startingEquipment';
+import { classSpellcasting, spellPicksRefusals, type SpellPicks } from './spellChoices';
+import { hasSpeciesSpells, MAGIC_INITIATE, magicInitiateListOf, magicInitiateRefusals, type CastingAbility, type MagicInitiateList, type MagicInitiatePick } from './grantedSpells';
 import { findSpell } from './spells';
 import { findSrdWeapon, proficientWith } from '../../utils/srdWeapons';
+import {
+  ABILITIES, abilityLabel as label, backgroundSkills, capstone, masteryCountOf, needsSpeciesAbility, openChoices, resolve, writeSheet,
+  type CharacterState, type Scores,
+} from './characterState';
+import { classSkillChoices, SKILLS, type Skill } from './skills';
 
-export const ABILITIES: readonly Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
-const ABILITY_NAMES = { str: 'strength', dex: 'dexterity', con: 'constitution', int: 'intelligence', wis: 'wisdom', cha: 'charisma' } as const;
-/** Each casting class's spellcasting ability, as its Spellcasting feature names it. */
-const SPELLCASTING_ABILITY: Partial<Record<ClassName, Ability>> = {
-  Bard: 'cha', Cleric: 'wis', Druid: 'wis', Paladin: 'cha', Ranger: 'wis', Sorcerer: 'cha', Warlock: 'cha', Wizard: 'int',
-};
-const label = (ability: Ability) => ABILITY_NAMES[ability][0].toUpperCase() + ABILITY_NAMES[ability].slice(1);
+export { ABILITIES, type Scores } from './characterState';
+export { classSkillChoices, skillKey, SKILLS, type Skill } from './skills';
 
-/** The eighteen skills as the sheet keys them, with the ability each uses. */
-export const SKILLS = {
-  acrobatics: 'dex', animalHandling: 'wis', arcana: 'int', athletics: 'str', deception: 'cha', history: 'int',
-  insight: 'wis', intimidation: 'cha', investigation: 'int', medicine: 'wis', nature: 'int', perception: 'wis',
-  performance: 'cha', persuasion: 'cha', religion: 'int', sleightOfHand: 'dex', stealth: 'dex', survival: 'wis',
-} as const satisfies Record<string, Ability>;
-export type Skill = keyof typeof SKILLS;
-
-/** "Sleight of Hand" as the sheet's key, or null for a name that is not a skill. */
-export function skillKey(name: string): Skill | null {
-  const key = name.trim().toLowerCase().replace(/\s+(\w)/g, (_, letter: string) => letter.toUpperCase());
-  return key in SKILLS ? (key as Skill) : null;
-}
-
-export type Scores = Record<Ability, number>;
 export type Points = Partial<Record<Ability, number>>;
 
 export interface ImprovementChoice {
@@ -101,9 +67,9 @@ export interface CharacterChoices {
   /** One for each level that gives a feat or ability score points, in any order. */
   improvements: readonly ImprovementChoice[];
   /**
-   * The options taken where a feature or the species gives a choice, by the
-   * choice's id and the options' labels (featureChoices.ts). One left out is
-   * not written: the feature keeps its own name until the sheet says.
+   * The options taken where a feature, the species, the background or a feat
+   * gives a choice, by the choice's id and the options' labels
+   * (featureChoices.ts). One left out is not written, and is still open.
    */
   featureChoices?: Readonly<Record<string, readonly string[]>>;
   /**
@@ -122,7 +88,16 @@ export interface CharacterChoices {
   speciesSpellAbility?: CastingAbility;
 }
 
-export type BuildResult = { ok: true; sheet: Record<string, unknown>; summary: BuildSummary } | { ok: false; errors: string[] };
+export type BuildResult = { ok: true; sheet: Record<string, unknown>; summary: BuildSummary; open: OpenChoice[] } | { ok: false; errors: string[] };
+
+/** Something the rules ask of the character and its choices do not say. */
+export interface OpenChoice {
+  /** The choice's id (featureChoices.ts), or which part of the form it is. */
+  id: string;
+  title: string;
+  /** How many options are still to take. */
+  missing: number;
+}
 
 export interface BuildSummary {
   scores: Scores;
@@ -134,17 +109,9 @@ export interface BuildSummary {
 const entries = (points: Points | undefined) =>
   (Object.entries(points ?? {}) as Array<[Ability, number]>).filter(([, amount]) => amount !== 0 && amount !== undefined);
 const total = (points: Points | undefined) => entries(points).reduce((sum, [, amount]) => sum + amount, 0);
-const modifier = (score: number) => Math.floor((score - 10) / 2);
 
-/** How many skills each class lets its character choose: the "Choose 2:" of its Core Traits. */
-export function classSkillChoices(name: ClassName): { count: number; among: Skill[] | 'any' } {
-  const text = findClass(name)?.coreTraits['Skill Proficiencies'] ?? '';
-  const count = Number(/Choose (?:any )?(\d)/.exec(text)?.[1] ?? 0);
-  const list = /Choose \d: (.*)$/.exec(text);
-  if (!list) return { count, among: 'any' };
-  const among = list[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(skillKey).filter((skill): skill is Skill => skill !== null);
-  return { count, among };
-}
+/** How many points ability scores can still take before a cap: none are given past it. */
+const roomIn = (scores: Scores, among: readonly Ability[], cap: number) => among.reduce((sum, ability) => sum + Math.max(0, cap - scores[ability]), 0);
 
 /** The ability score points a feat gives of itself: how many, among which scores, and up to what score. */
 export function featPointsRule(feat: Feat, rules: CharacterRules): { total: number; among: Ability[]; cap: number } | null {
@@ -156,36 +123,18 @@ export function featPointsRule(feat: Feat, rules: CharacterRules): { total: numb
   return { total: 1, among: named.length > 0 ? named : [...ABILITIES], cap };
 }
 
-/**
- * The Speed on a new sheet: the species', a Barbarian's Fast Movement and a
- * Ranger's Roving (10 feet each, not in Heavy armor), a Monk's Unarmored
- * Movement (its table's column, in no armor and with no Shield), and 10 feet
- * less in Heavy armor the character is not strong enough for.
- */
-function speedOf(race: string, tracks: Tracks, level: number, inventory: InventoryItem[], strength: number): number {
-  const worn = inventory.filter((item) => item.equipped).map((item) => findSrdArmor(item.name)).filter((armor) => armor !== null);
-  const heavy = worn.find((armor) => armor.category === 'heavy');
-  let speed = speciesSpeed({ race });
-  for (const name of tracks) {
-    const has = (feature: string) => featuresUpTo(name, level).some((entry) => entry.name === feature);
-    if (!heavy && (has('Fast Movement') || has('Roving'))) speed += 10;
-    if (worn.length === 0) speed += Number(/\d+/.exec(columnAt(name, 'Unarmored Movement', level) ?? '')?.[0] ?? 0);
-  }
-  return speed - (heavy?.strength && strength < heavy.strength ? 10 : 0);
-}
-
 /** Why a character cannot take a feat now, or null when it can. */
-function prerequisiteRefusal(feat: Feat, at: { level: number; tracks: Tracks; scores: Scores }): string | null {
+export function prerequisiteRefusal(feat: Feat, at: { level: number; levels: ClassLevels; scores: Scores }): string | null {
   for (const part of (feat.prerequisite ?? '').split(',').map((text) => text.trim()).filter(Boolean)) {
     const level = /^Level (\d+)\+$/.exec(part);
     const score = /^(.*) (\d+)\+$/.exec(part);
     if (level) {
       if (at.level < Number(level[1])) return `${feat.name} needs level ${level[1]}`;
     } else if (part === 'Fighting Style Feature') {
-      const has = at.tracks.some((name) => (name === 'Fighter' && at.level >= 1) || ((name === 'Paladin' || name === 'Ranger') && at.level >= 2));
+      const has = (at.levels.Fighter ?? 0) >= 1 || (at.levels.Paladin ?? 0) >= 2 || (at.levels.Ranger ?? 0) >= 2;
       if (!has) return `${feat.name} needs the Fighting Style feature`;
     } else if (part === 'Spellcasting Feature') {
-      if (casterLevel(at.tracks, at.level) === 0 && !pactMagic(at.tracks, at.level)) return `${feat.name} needs the Spellcasting feature`;
+      if (!(Object.keys(at.levels) as ClassName[]).some((name) => CLASSES[name].caster)) return `${feat.name} needs the Spellcasting feature`;
     } else if (score) {
       const among = ABILITIES.filter((ability) => score[1].includes(label(ability)));
       if (!among.some((ability) => at.scores[ability] >= Number(score[2]))) return `${feat.name} needs ${part}`;
@@ -249,7 +198,7 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
       continue;
     }
     const refusal =
-      prerequisiteRefusal(feat, { level: gain.level, tracks, scores }) ??
+      prerequisiteRefusal(feat, { level: gain.level, levels: levelsOf(straightPath(tracks, gain.level)), scores }) ??
       (feat.category === 'Origin' || feat.category === 'General' || feat.category === 'Fighting Style' || gain.level >= 19
         ? null
         : `${feat.name} is an Epic Boon, which level ${gain.level} does not give`) ??
@@ -265,7 +214,7 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
     if (!rule && featPoints.length > 0) errors.push(`${feat.name} gives no ability score points`);
     if (rule) {
       const wrong =
-        total(pick.featPoints) !== rule.total ||
+        total(pick.featPoints) !== Math.min(rule.total, roomIn(scores, rule.among, rule.cap)) ||
         featPoints.some(([ability, amount]) => amount < 1 || !rule.among.includes(ability)) ||
         featPoints.some(([ability, amount]) => scores[ability] + amount > rule.cap);
       if (wrong) errors.push(`${feat.name} at level ${gain.level} gives ${rule.total} to ${rule.among.length === 6 ? 'ability scores' : rule.among.map(label).join(' or ')}, to at most ${rule.cap}`);
@@ -276,14 +225,14 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
     if (gain.abilityPoints === 0 && extra.length > 0) errors.push(`Level ${gain.level} gives a feat, and no other ability score points`);
     if (gain.abilityPoints > 0) {
       const cap = abilityScoreCap(rules);
-      const wrong = total(pick.abilityPoints) !== gain.abilityPoints || extra.some(([ability, amount]) => amount < 1 || scores[ability] + amount > cap);
+      const wrong = total(pick.abilityPoints) !== Math.min(gain.abilityPoints, roomIn(scores, ABILITIES, cap)) || extra.some(([ability, amount]) => amount < 1 || scores[ability] + amount > cap);
       if (wrong) errors.push(`Level ${gain.level} gives ${gain.abilityPoints} ability score points, to at most ${cap}: 2 to one score or 1 to two`);
       else add(pick.abilityPoints);
     }
   }
 
   // ── Skills ─────────────────────────────────────────────────────────────
-  const fromBackground = background.skillProficiencies.map(skillKey).filter((skill): skill is Skill => skill !== null);
+  const fromBackground = backgroundSkills(background);
   const picks = [...new Set(choices.skills)];
   if (picks.length !== choices.skills.length || picks.some((skill) => !(skill in SKILLS))) errors.push('Each skill is chosen once, from the eighteen');
   // The first class gives its full choice of skills. A second class adds none: gestalt widens the list, not the count.
@@ -305,21 +254,7 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
     delete optionPicks[choice.id];
     if (option) optionPicks[choice.id] = [option.label];
   }
-  const options = applyChoices({ classes: tracks, level, species: species.name, feats: taken.map((feat) => feat.name) }, optionPicks);
-  errors.push(...options.errors);
-  // A Fighting Style feat a level gave is not chosen again as the class's Fighting Style.
-  const twice = taken.find((feat) => options.added.some((entry) => findFeat(entry.name)?.id === feat.id && entry.name.endsWith(' feat)')));
-  if (twice && !twice.repeatable) errors.push(`${twice.name} can be taken once`);
-
-  // A Divine Order's or Primal Order's training, added to the classes' own.
-  const training = (key: string) =>
-    options.taken.flatMap(({ option }) => (key === 'Armor Training' ? option.training?.armor : key === 'Weapon Proficiencies' ? option.training?.weapons : undefined) ?? []);
-
   // ── Starting equipment and weapon masteries ───────────────────────────
-  const classTraits = (key: string) =>
-    [
-      ...new Set([...tracks.map((name) => findClass(name)?.coreTraits[key]), ...training(key)].filter((text): text is string => !!text && text !== 'None')),
-    ].join('; ');
   const packages: EquipmentPackage[] = [];
   if (choices.equipment) {
     const fromClass = classEquipment(tracks[0]).find((entry) => entry.option === choices.equipment!.class);
@@ -329,190 +264,89 @@ export function buildCharacter(choices: CharacterChoices, rules: CharacterRules)
     if (!fromBackground) errors.push(`${background.name} offers starting equipment ${backgroundEquipment(background).map((entry) => entry.option).join(', ')}`);
     packages.push(...[fromClass, fromBackground].filter((entry): entry is EquipmentPackage => entry !== undefined));
   }
-  const inventory: InventoryItem[] = inventoryOf(packages, classTraits('Armor Training'));
   const masteries = [...new Set((choices.masteries ?? []).map((name) => findSrdWeapon(name)?.name ?? name))];
-  const masteryCount = Math.max(0, ...tracks.map((name) => weaponMasteryCount(name, level)));
+  const path = straightPath(tracks, level);
+  const state: CharacterState = {
+    path,
+    scores: capstone(scores, levelsOf(path)),
+    species,
+    background,
+    skills: [...fromBackground, ...picks],
+    options: optionPicks,
+    feats: taken.map((feat) => feat.name),
+    // The whole die at level 1, then half the die plus one: the fixed value.
+    dice: path[0].map((_, index) => (index === 0 ? hitDie(tracks) : hitDie(tracks) / 2 + 1)),
+    spells: choices.spells ?? [],
+    magicInitiate: choices.magicInitiate ?? [],
+    speciesSpellAbility: choices.speciesSpellAbility,
+    masteries,
+    inventory: [],
+  };
+  const at = resolve(state);
+  errors.push(...at.errors);
+  // A Fighting Style feat a level gave is not chosen again as the class's Fighting Style, nor a feat a feature gives.
+  const again = at.feats.find(
+    (feat, index) => !feat.repeatable && (at.feats.findIndex((other) => other.id === feat.id) !== index || at.options.added.some((entry) => findFeat(entry.name)?.id === feat.id && entry.name.endsWith(' feat)')))
+  );
+  if (again) errors.push(`${again.name} can be taken once`);
+
+  const inventory: InventoryItem[] = inventoryOf(packages, at.training.armor);
+  const masteryCount = masteryCountOf(path);
   if (masteries.length > masteryCount) errors.push(masteryCount === 0 ? 'This character has no Weapon Mastery' : `Weapon Mastery gives ${masteryCount} kinds of weapons at level ${level}`);
   for (const name of masteryCount > 0 ? masteries : []) {
     const weapon = findSrdWeapon(name);
     if (!weapon) errors.push(`"${name}" is not a weapon of the reference document`);
     else if (!inventory.some((item) => item.name === weapon.name)) errors.push(`Weapon Mastery is chosen among the weapons carried, and ${weapon.name} is not one`);
-    else if (!proficientWith(weapon, classTraits('Weapon Proficiencies'))) errors.push(`Weapon Mastery needs proficiency with the ${weapon.name}`);
+    else if (!proficientWith(weapon, at.training.weapons)) errors.push(`Weapon Mastery needs proficiency with the ${weapon.name}`);
     else if (!tracks.some((track) => weaponMasteryCount(track, level) > 0 && masteryAllows(track, weapon))) errors.push(`A Barbarian's Weapon Mastery takes melee weapons, and the ${weapon.name} is not one`);
   }
 
   // ── Spells ─────────────────────────────────────────────────────────────
-  // What other features add to a class's choice: a Thaumaturge's cantrip, a Land Druid's spells of its land.
-  const extras: Partial<Record<ClassName, AllowanceExtra & { alwaysCantrips?: string[] }>> = {};
-  for (const { choice, option } of options.taken) {
-    if (choice.class && option.cantrips) extras[choice.class] = { ...extras[choice.class], cantrips: (extras[choice.class]?.cantrips ?? 0) + option.cantrips };
-  }
-  const land = options.taken.find(({ choice }) => choice.id === 'landType')?.option.label;
-  if (land && tracks.includes('Druid')) {
-    const spells = landSpellsAt(land, level);
-    extras.Druid = {
-      ...extras.Druid,
-      alwaysPrepared: spells.filter((spell) => spell.level > 0).map((spell) => spell.name),
-      alwaysCantrips: spells.filter((spell) => spell.level === 0).map((spell) => spell.name),
-    };
-  }
-  if (choices.spells) errors.push(...spellPicksRefusals(tracks, level, choices.spells, extras));
+  if (choices.spells) errors.push(...spellPicksRefusals(tracks, level, choices.spells, at.extras));
   // Magic Initiate: one pick for each time it is taken; a background's names its list, unless the campaign frees the origin feat.
-  const initiates: Array<MagicInitiateList | null> = taken
+  const initiates: Array<MagicInitiateList | null> = at.feats
     .filter((feat) => feat.name === MAGIC_INITIATE)
     .map((_, index) => (index === 0 && origin?.name === MAGIC_INITIATE && !rules.freeOriginFeat ? magicInitiateListOf(background.feat) : null));
   errors.push(...magicInitiateRefusals(choices.magicInitiate ?? [], initiates));
   if (choices.speciesSpellAbility && !hasSpeciesSpells(species.name)) errors.push(`${species.name} has no spells to choose an ability for`);
-  const lineage = options.taken.find(({ choice }) => choice.species === species.name)?.option.label ?? null;
-  const grants = sheetGrantsOf({
-    level,
-    proficiencyBonus: proficiencyBonus(level),
-    species: species.name,
-    lineage,
-    speciesAbility: choices.speciesSpellAbility,
-    magicInitiate: errors.length === 0 ? (choices.magicInitiate ?? []) : [],
-    mysticArcanum: choices.spells?.find((pick) => pick.class === 'Warlock')?.mysticArcanum ?? [],
-  });
-  errors.push(...grants.errors);
-  const classSpells = sheetSpellsOf(tracks, level, choices.spells ?? [], extras);
   // A spell a feat or a species grants is not chosen again by a class: it is known once, with one ability.
   for (const pick of choices.spells ?? []) {
     for (const written of [...(pick.cantrips ?? []), ...(pick.prepared ?? [])]) {
       const spell = findSpell(written);
-      const grant = grants.granted.find((entry) => entry.source !== 'Mystic Arcanum' && findSpell(entry.name)?.id === spell?.id);
+      const grant = at.grants.granted.find((entry) => entry.source !== 'Mystic Arcanum' && findSpell(entry.name)?.id === spell?.id);
       if (spell && grant) errors.push(`${spell.name} is already granted by ${grant.source}: choose another for ${pick.class}`);
     }
   }
 
   if (errors.length > 0) return { ok: false, errors };
 
-  // ── The sheet ──────────────────────────────────────────────────────────
-  const bonus = proficiencyBonus(level);
-  const mods = Object.fromEntries(ABILITIES.map((ability) => [ability, modifier(scores[ability])])) as Scores;
-  const saves = savingThrowProficiencies(tracks);
-  const proficient = new Set<Skill>([...fromBackground, ...picks]);
-  const toughness = species.traits.some((trait) => trait.name === 'Dwarven Toughness') ? level : 0;
-  const built = buildFeatures(tracks, level);
-  // Draconic Resilience: 3 more Hit Points at Sorcerer level 3, and 1 more each level after.
-  const draconic = built.some((feature) => feature.name === 'Draconic Resilience') ? draconicResilienceHitPoints(level) : 0;
-  const hitPoints = fixedHitPoints(tracks, level, mods.con) + toughness + draconic;
-  const alert = taken.some((feat) => feat.name === 'Alert') ? bonus : 0;
-  const slots = spellSlots(tracks, level);
-  const pact = pactMagic(tracks, level);
-  if (pact) slots[pact.slotLevel - 1] += pact.slots;
-  const core = classTraits;
-  // The class spells and the granted ones, each once.
-  const cantrips = [...new Set([...classSpells.cantrips, ...grants.cantrips])];
-  const listed = [...classSpells.spells];
-  for (const name of grants.spells) {
-    const spell = findSpell(name)!;
-    const known = listed.findIndex((entry) => entry.name === spell.name);
-    const entry = { name: spell.name, level: spell.level, prepared: true, ritual: spell.ritual, concentration: spell.concentration };
-    if (known >= 0) listed[known] = entry;
-    else listed.push(entry);
-  }
-  listed.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-  const casts = slots.some((count) => count > 0) || cantrips.length > 0 || listed.length > 0;
+  // ── What is still to choose ────────────────────────────────────────────
+  const unanswered = openChoices(state, at).map(({ choice, missing }): OpenChoice => ({ id: choice.id, title: choice.title, missing }));
+  if (!choices.equipment) unanswered.push({ id: 'equipment', title: 'Starting equipment', missing: 1 });
+  if (!choices.spells && tracks.some((name) => classSpellcasting(name))) unanswered.push({ id: 'spells', title: 'Spells', missing: 1 });
+  const initiatesOpen = initiates.length - (choices.magicInitiate ?? []).length;
+  if (initiatesOpen > 0) unanswered.push({ id: 'magicInitiate', title: MAGIC_INITIATE, missing: initiatesOpen });
+  if (needsSpeciesAbility(state)) unanswered.push({ id: 'speciesSpellAbility', title: 'The ability your species’ spells are cast with', missing: 1 });
+  const canMaster = inventory.filter((item) => {
+    const weapon = findSrdWeapon(item.name);
+    return weapon && proficientWith(weapon, at.training.weapons) && tracks.some((track) => weaponMasteryCount(track, level) > 0 && masteryAllows(track, weapon));
+  });
+  const masteriesOpen = Math.min(masteryCount, canMaster.length) - masteries.length;
+  if (choices.equipment && masteriesOpen > 0) unanswered.push({ id: 'masteries', title: 'Weapon Mastery', missing: masteriesOpen });
 
+  // ── The sheet ──────────────────────────────────────────────────────────
+  const { attacks, ...written } = writeSheet({ ...state, inventory });
   const sheet: Record<string, unknown> = {
     characterName: choices.name.trim(),
-    class: tracks.join(' / '),
-    level,
-    race: options.race ?? species.name,
-    background: background.name,
+    ...written,
     experiencePoints: 0,
     inspiration: false,
-    proficiencyBonus: bonus,
-    stats: Object.fromEntries(ABILITIES.map((ability) => [ABILITY_NAMES[ability], { score: scores[ability], modifier: mods[ability] }])),
-    savingThrows: Object.fromEntries(
-      ABILITIES.map((ability) => [ABILITY_NAMES[ability], { proficient: saves.includes(ability), bonus: mods[ability] + (saves.includes(ability) ? bonus : 0) }])
-    ),
-    skills: Object.fromEntries(
-      (Object.keys(SKILLS) as Skill[]).map((skill) => [
-        skill,
-        { proficient: proficient.has(skill), expertise: false, bonus: mods[SKILLS[skill]] + (proficient.has(skill) ? bonus : 0) },
-      ])
-    ),
-    passivePerception: 10 + mods.wis + (proficient.has('perception') ? bonus : 0),
-    // The armor worn and the Shield, or 10 + Dexterity, or Unarmored Defense; set below.
-    armorClass: 10,
-    initiative: mods.dex + alert,
-    initiativeBonus: alert,
-    speed: speedOf(options.race ?? species.name, tracks, level, inventory, scores.str),
-    hp: { maximum: hitPoints, current: hitPoints, temporary: 0 },
     conditions: [],
     exhaustionLevel: 0,
-    hitDice: [{ class: tracks.join(' / '), die: `d${hitDie(tracks)}`, maximum: level, remaining: level }],
     deathSaves: { successes: 0, failures: 0 },
-    attacks: attacksOf(inventory, {
-      str: mods.str,
-      dex: mods.dex,
-      proficiencyBonus: bonus,
-      proficiencies: core('Weapon Proficiencies'),
-      monkLevel: tracks.includes('Monk') ? level : 0,
-      masteries,
-    }),
+    attacks,
     ...(choices.equipment ? { inventory, currency: { cp: 0, sp: 0, ep: 0, gp: packages.reduce((sum, entry) => sum + entry.gold, 0), pp: 0 } } : {}),
-    proficiencies: {
-      armor: core('Armor Training'),
-      weapons: core('Weapon Proficiencies'),
-      tools: [core('Tool Proficiencies'), background.toolProficiency].filter(Boolean).join('; '),
-      languages: '',
-    },
-    featuresAndTraits: [
-      ...species.traits.map((trait) => ({
-        name: `${trait.name} (${species.name})`,
-        description: [trait.text, ...(trait.options ?? []).map((option) => `${option.name}. ${option.text}`)].join('\n\n'),
-      })),
-      ...taken.map((feat) => ({
-        name: options.renamed.get(renameKey('feat', feat.name)) ?? `${feat.name} (${feat.category} feat)`,
-        description: [feat.description, ...feat.benefits.map((benefit) => `${benefit.name}. ${benefit.text}`), feat.repeatable ? `Repeatable. ${feat.repeatable}` : '']
-          .filter(Boolean)
-          .join('\n\n'),
-      })),
-      ...built.map((feature) => ({
-        name: options.renamed.get(renameKey(feature.from, feature.name)) ?? `${feature.name} (${feature.from} ${feature.level})`,
-        description: feature.text.join('\n\n'),
-      })),
-      ...options.added,
-    ],
-    ...(casts
-      ? {
-          spellcasting: {
-            class: tracks.filter((name) => CLASSES[name].caster).join(' / '),
-            cantrips,
-            spells: listed,
-            ...(grants.granted.length > 0 ? { grantedSpells: grants.granted } : {}),
-            slots: Object.fromEntries(slots.map((count, index) => [String(index + 1), { total: count, expended: 0 }])),
-          },
-        }
-      : {}),
   };
-  // The Armor Class of what is worn, its features (Unarmored Defense, Draconic Resilience, the Defense fighting style)
-  // as the sheet names them, the way the sheet editor works it out.
-  const featureNames = (sheet.featuresAndTraits as Array<{ name: string }>).map((feature) => feature.name);
-  sheet.armorClass = Math.max(
-    1,
-    armorClassOf({
-      dex: mods.dex, con: mods.con, wis: mods.wis, cha: mods.cha, classes: tracks,
-      features: featureNames,
-      equipped: inventory.filter((item) => item.equipped).map((item) => item.name),
-    }).armorClass
-  );
-  // The save DC and attack bonus, worked out as the sheet editor does (utils/rules/dnd5e.ts), so the spells
-  // a player adds are offered in combat without first saving the sheet in the editor. Two casting classes
-  // under gestalt: the first one's ability, which the player can change in the editor.
-  // A character with no casting class casts what a feat or its species grants with the ability chosen for it.
-  const granted = grants.granted.find((entry) => entry.ability)?.ability;
-  const castingAbility =
-    tracks.map((name) => SPELLCASTING_ABILITY[name]).find((ability) => ability !== undefined) ??
-    (Object.keys(ABILITY_LABEL) as CastingAbility[]).find((ability) => ABILITY_LABEL[ability] === granted);
-  if (casts && castingAbility) {
-    const spellcasting = sheet.spellcasting as Record<string, unknown>;
-    spellcasting.ability = label(castingAbility);
-    spellcasting.spellSaveDC = dnd5eSpellSaveDC(sheet);
-    spellcasting.spellAttackBonus = dnd5eSpellAttackBonus(sheet);
-  }
-
-  return { ok: true, sheet, summary: { scores, hitPoints, proficiencyBonus: bonus, feats: taken.map((feat) => feat.name) } };
+  const hitPoints = (written.hp as { maximum: number }).maximum;
+  return { ok: true, sheet, summary: { scores: state.scores, hitPoints, proficiencyBonus: proficiencyBonus(level), feats: at.feats.map((feat) => feat.name) }, open: unanswered };
 }

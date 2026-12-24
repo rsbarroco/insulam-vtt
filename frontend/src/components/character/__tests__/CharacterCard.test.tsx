@@ -5,7 +5,7 @@
  * card leaves Edit out.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CharacterCard from '../CharacterCard';
 import type { Character } from '@/types';
@@ -36,5 +36,24 @@ describe('the character card menu', () => {
     openMenu(false);
     expect(screen.queryByText('Edit Character')).not.toBeInTheDocument();
     expect(screen.getByText('Copy/Duplicate')).toBeInTheDocument();
+  });
+
+  it('offers Level up for a D&D 5e character that may be edited, and for no other', () => {
+    const onLevelUp = vi.fn();
+    const card = (over: Partial<Character>, canEdit = true) => (
+      <CharacterCard
+        character={{ ...character, ...over } as Character} campaign={null} onView={noop} onEdit={noop} onLevelUp={onLevelUp} canEdit={canEdit}
+        onCopy={noop} onDelete={noop} onAssign={noop} onExport={noop}
+      />
+    );
+    const { rerender } = render(card({}));
+    fireEvent.click(screen.getByLabelText('Character actions'));
+    fireEvent.click(screen.getByText('Level up'));
+    expect(onLevelUp).toHaveBeenCalledWith(character);
+    rerender(card({}, false));
+    fireEvent.click(screen.getByLabelText('Character actions'));
+    expect(screen.queryByText('Level up')).not.toBeInTheDocument();
+    rerender(card({ gameSystem: 'PATHFINDER_2E' } as Partial<Character>));
+    expect(screen.queryByText('Level up')).not.toBeInTheDocument();
   });
 });

@@ -248,7 +248,7 @@ export interface DnD5eSpellcasting {
    * Spells a feat, the species or a feature grants, each also listed above: where it comes from, the ability it
    * is cast with when that is not `ability`, and its casts without a spell slot until a Long Rest.
    */
-  grantedSpells?: Array<{ name: string; source: string; ability?: string; freeCasts?: number; noSlots?: boolean }>;
+  grantedSpells?: Array<{ name: string; source: string; ability?: string; freeCasts?: number; noSlots?: boolean; shortRest?: boolean }>;
 }
 
 /**
@@ -371,4 +371,21 @@ export interface DnD5eCharacterData extends SheetChrome {
   alliesAndOrganizations?: DnD5eAlliesAndOrganizations;
   treasure?: string;
   additionalFeaturesAndTraits?: string;
+  /**
+   * How the builder and each level gained made the character: the classes in
+   * the order taken, the options, feats and spells chosen. The server writes
+   * it and reads it again to gain the next level; nothing else counts on it.
+   */
+  build?: {
+    v: 1;
+    path: string[][];
+    dice: number[];
+    skills: string[];
+    options: Record<string, string[]>;
+    feats: string[];
+    spells: Array<{ class: string; cantrips?: string[]; prepared?: string[]; spellbook?: string[]; mysticArcanum?: string[] }>;
+    magicInitiate: Array<{ list: string; ability: string; cantrips: string[]; spell: string }>;
+    speciesSpellAbility?: 'int' | 'wis' | 'cha';
+    otherSubclass?: string[];
+  };
 }

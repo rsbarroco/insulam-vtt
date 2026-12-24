@@ -4178,6 +4178,101 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           description: The campaign is not set to D&D 5e
+  /api/campaigns/{campaignId}/rules/dnd/build/questions:
+    post:
+      tags:
+        - Rules
+      summary: What a D&D 5e character being built still has to choose
+      description: >
+        For the choices the builder's form holds so far, every question the
+        species, the background, the classes and the feats put (options of
+        features, skills, languages, tools, Weapon Mastery, spells), with the
+        options the character can take now. `choices` are the parts of the
+        body of `POST …/rules/dnd/build` the answers make. Stores nothing.
+        The build is refused while a question is open.
+      operationId: askDndBuildQuestions
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [level]
+              properties:
+                species:
+                  type: string
+                  description: Empty, as every other name here, until it is chosen.
+                background:
+                  type: string
+                classes:
+                  type: array
+                  maxItems: 2
+                  items:
+                    type: string
+                level:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                originFeat:
+                  type: string
+                skills:
+                  type: array
+                  items:
+                    type: string
+                feats:
+                  type: array
+                  description: The feats taken at levels, in order.
+                  items:
+                    type: string
+                equipment:
+                  type: object
+                  properties:
+                    class:
+                      type: string
+                    background:
+                      type: string
+                answers:
+                  $ref: '#/components/schemas/DndAnswers'
+      responses:
+        '200':
+          description: The questions, and the choices the answers make
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  questions:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/DndQuestion'
+                        - type: object
+                          properties:
+                            section:
+                              type: string
+                              enum: [species, background, features, feats, equipment, spells]
+                            from:
+                              type: string
+                              description: What gives it, such as `Rogue 1`.
+                  errors:
+                    type: array
+                    items:
+                      type: string
+                  choices:
+                    type: object
+        '400':
+          description: The body is not a draft
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The campaign is not set to D&D 5e
   /api/campaigns/{campaignId}/macros:
     get:
       tags:
@@ -5670,6 +5765,163 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+
+  /api/characters/{id}/level-up/preview:
+    post:
+      tags:
+        - Characters
+      summary: What a D&D 5e character's next level asks and changes
+      description: >
+        For the owner and the DM of the character's campaign, as for saving
+        the sheet. Stores nothing and rolls nothing.
+      operationId: previewLevelUp
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                answers:
+                  $ref: '#/components/schemas/DndAnswers'
+      responses:
+        '200':
+          description: The level as the answers so far make it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  level:
+                    type: integer
+                  questions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DndQuestion'
+                  errors:
+                    type: array
+                    items:
+                      type: string
+                  open:
+                    type: array
+                    description: The titles of the questions not answered in full.
+                    items:
+                      type: string
+                  changes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DndLevelChange'
+                  notes:
+                    type: array
+                    description: What the player has to do on the sheet by hand.
+                    items:
+                      type: string
+                  ready:
+                    type: boolean
+                  updatedAt:
+                    type: string
+                    format: date-time
+                  inFight:
+                    type: boolean
+                  mayDuringFight:
+                    type: boolean
+        '400':
+          description: Not a D&D 5e character, or not answers
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Character not found
+        '422':
+          description: The character cannot gain a level (`CANNOT_LEVEL`); `message` says why
+
+  /api/characters/{id}/level-up:
+    post:
+      tags:
+        - Characters
+      summary: Gain a level
+      description: >
+        Checks the answers again, rolls the Hit Die when that was chosen, and
+        saves what the level changes on the version of the character
+        previewed. Broadcasts as `PUT /api/characters/{id}` does.
+      operationId: levelUpCharacter
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [answers, updatedAt]
+              properties:
+                answers:
+                  $ref: '#/components/schemas/DndAnswers'
+                updatedAt:
+                  type: string
+                  format: date-time
+                duringFight:
+                  type: boolean
+                  description: The DM gives the level in a running fight all the same.
+      responses:
+        '200':
+          description: The character as saved, and what changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  character:
+                    $ref: '#/components/schemas/Character'
+                  level:
+                    type: integer
+                  changes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DndLevelChange'
+                  notes:
+                    type: array
+                    items:
+                      type: string
+                  rolled:
+                    type: object
+                    description: The Hit Die rolled, when it was.
+                    properties:
+                      die:
+                        type: integer
+                      result:
+                        type: integer
+        '400':
+          description: Something is open or not allowed; `errors` lists it
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Character not found
+        '409':
+          description: The character changed since the preview (`CHARACTER_CHANGED`), or is in a running fight (`IN_FIGHT`)
+        '422':
+          description: The character cannot gain a level (`CANNOT_LEVEL`)
 
   /api/characters/{id}/assign:
     post:
@@ -12753,6 +13005,66 @@ components:
       description: Items per page (max 100)
 
   schemas:
+    DndAnswers:
+      type: object
+      description: By question id, the values picked.
+      additionalProperties:
+        type: array
+        items:
+          type: string
+    DndQuestion:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        text:
+          type: string
+        min:
+          type: integer
+        max:
+          type: integer
+        repeat:
+          type: integer
+          description: How many times one option can be taken.
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              value:
+                type: string
+              label:
+                type: string
+              hint:
+                type: string
+              detail:
+                type: string
+                description: The rule's own text.
+              disabled:
+                type: string
+                description: Why it cannot be taken now.
+        picked:
+          type: array
+          items:
+            type: string
+    DndLevelChange:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [number, feature, spell, proficiency, resource]
+        label:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        text:
+          type: string
+        removed:
+          type: boolean
     User:
       type: object
       properties:

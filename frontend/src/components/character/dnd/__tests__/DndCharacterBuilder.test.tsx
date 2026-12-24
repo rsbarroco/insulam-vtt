@@ -5,12 +5,12 @@
 
 import { it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { DndRulesCatalogue } from '@/types';
+import type { DndBuildDraft, DndBuildQuestion, DndRulesCatalogue } from '@/types';
 import { DEFAULT_CHARACTER_RULES, RULES_AS_WRITTEN } from '@/utils/characterRules';
 
-const api = vi.hoisted(() => ({ getDndRules: vi.fn() }));
+const api = vi.hoisted(() => ({ getDndRules: vi.fn(), getDndBuildQuestions: vi.fn() }));
 vi.mock('@/services/api', () => ({ api, default: api }));
 
 import DndCharacterBuilder from '../DndCharacterBuilder';
@@ -43,7 +43,22 @@ function Harness() {
   return <DndCharacterBuilder campaignId="campaign-1" state={state} onChange={setState} onCatalogue={() => {}} />;
 }
 
-beforeEach(() => vi.clearAllMocks());
+const question = (patch: Partial<DndBuildQuestion>): DndBuildQuestion => ({
+  id: 'q', title: 'Question', min: 1, max: 1, options: [], picked: [], section: 'features', from: 'Fighter 1', ...patch,
+});
+const options = (...labels: string[]) => labels.map((label) => ({ value: label, label }));
+/** The server's side: the questions of a draft, with what was picked for each. */
+const asking = (questionsOf: (draft: DndBuildDraft) => DndBuildQuestion[]) =>
+  api.getDndBuildQuestions.mockImplementation(async (_campaign: string, draft: DndBuildDraft) => ({
+    questions: questionsOf(draft).map((entry) => ({ ...entry, picked: draft.answers[entry.id] ?? [] })),
+    errors: [],
+    choices: {},
+  }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  asking(() => []);
+});
 
 it('offers a second class, any score and any origin feat under the house rules', async () => {
   api.getDndRules.mockResolvedValue(catalogue());
@@ -92,113 +107,54 @@ it('says so when the rules cannot be loaded', async () => {
   expect(await screen.findByText('This campaign is not set to D&D 5e')).toBeInTheDocument();
 });
 
-it('asks for the option of a feature the class gives at the level, as a step of its own', async () => {
-  api.getDndRules.mockResolvedValue({
-    ...catalogue(),
-    featureChoices: [{
-      id: 'fightingStyleFighter', title: 'Fighting Style', class: 'Fighter', level: 1, counts: Array(20).fill(1), writes: 'adds', asked: true,
-      options: [{ label: 'Archery', name: 'Archery (Fighting Style feat)' }, { label: 'Defense', name: 'Defense (Fighting Style feat)' }],
-    }],
-  });
-  render(<Harness />);
-  await userEvent.selectOptions(await screen.findByLabelText('Class'), 'Wizard');
-  expect(screen.queryByText('Feature options')).not.toBeInTheDocument();
-  await userEvent.selectOptions(screen.getByLabelText('Class'), 'Fighter');
-  expect(screen.getByText('Feature options')).toBeInTheDocument();
-  await userEvent.selectOptions(screen.getByLabelText('Fighting Style'), 'Defense');
-  expect(latest.featureChoices).toEqual({ fightingStyleFighter: ['Defense'] });
-});
-
-it('asks for the starting equipment and the spells, as steps of their own', async () => {
+it('puts each question the server asks in its part of the form, flags it while open, and keeps the answer', async () => {
   const base = catalogue();
   api.getDndRules.mockResolvedValue({
     ...base,
-    classes: base.classes.map((entry) =>
-      entry.name === 'Fighter'
-        ? {
-            ...entry,
-            coreTraits: { 'Weapon Proficiencies': 'Simple and Martial weapons' },
-            weaponMastery: Array(20).fill(1),
-            startingEquipment: [
-              { option: 'A', gold: 4, text: 'Greatsword, 8 Javelins, and 4 GP', items: [{ name: 'Greatsword', quantity: 1, weapon: 'Greatsword' }, { name: 'Javelin', quantity: 8, weapon: 'Javelin' }] },
-              { option: 'B', gold: 155, text: '155 GP', items: [] },
-            ],
-          }
-        : {
-            ...entry,
-            spellcasting: { cantrips: Array(20).fill(1), prepared: Array(20).fill(1), maxSpellLevel: Array(20).fill(1), spellbook: Array(20).fill(2), alwaysPrepared: [] },
-          }
-    ),
-    spells: [
-      { name: 'Fire Bolt', level: 0, classes: ['Wizard'], school: 'Evocation', ritual: false, concentration: false },
-      { name: 'Light', level: 0, classes: ['Wizard'], school: 'Evocation', ritual: false, concentration: false },
-      { name: 'Magic Missile', level: 1, classes: ['Wizard'], school: 'Evocation', ritual: false, concentration: false },
-      { name: 'Sleep', level: 1, classes: ['Wizard'], school: 'Enchantment', ritual: false, concentration: true },
-    ],
-  } satisfies DndRulesCatalogue);
+    classes: base.classes.map((entry) => ({ ...entry, startingEquipment: [{ option: 'A', gold: 4, text: 'Greatsword and 4 GP', items: [] }] })),
+  });
+  asking((draft) => [
+    ...(draft.species ? [question({ id: 'choice:skillful', title: 'Skillful', section: 'species', from: 'Human', options: options('Arcana', 'History', 'Insight', 'Medicine', 'Nature', 'Religion') })] : []),
+    ...(draft.classes.includes('Fighter')
+      ? [
+          question({ id: 'choice:style', title: 'Fighting Style', options: [{ value: 'Archery', label: 'Archery', detail: 'You gain a +2 bonus.' }, { value: 'Defense', label: 'Defense' }] }),
+          question({ id: 'masteries', title: 'Weapon Mastery', min: 2, max: 2, section: 'equipment', from: 'Weapon Mastery', options: options('Greatsword', 'Javelin', 'Spear') }),
+        ]
+      : []),
+  ]);
   render(<Harness />);
-  await userEvent.selectOptions(await screen.findByLabelText('Class'), 'Fighter');
-  expect(screen.getByText('Equipment')).toBeInTheDocument();
-  expect(screen.queryByText('Spells')).not.toBeInTheDocument();
-  await userEvent.click(screen.getByLabelText('(A) Greatsword, 8 Javelins, and 4 GP'));
-  expect(latest.classEquipment).toBe('A');
-  await userEvent.click(screen.getByLabelText('Greatsword'));
-  expect(screen.getByLabelText('Javelin')).toBeDisabled();
-  expect(latest.masteries).toEqual(['Greatsword']);
+  await userEvent.selectOptions(await screen.findByLabelText('Species'), 'Dwarf');
+  await userEvent.selectOptions(await screen.findByLabelText('Skillful'), 'Arcana');
+  expect(latest.answers).toEqual({ 'choice:skillful': ['Arcana'] });
 
-  await userEvent.selectOptions(screen.getByLabelText('Class'), 'Wizard');
-  expect(latest.classEquipment).toBe('');
-  const cantrips = screen.getByRole('group', { name: 'Cantrips (0 of 1)' });
-  await userEvent.click(within(cantrips).getByLabelText('Fire Bolt'));
-  expect(within(screen.getByRole('group', { name: 'Cantrips (1 of 1)' })).getByLabelText('Light')).toBeDisabled();
-  await userEvent.click(within(screen.getByRole('group', { name: 'Spellbook (0 of 2)' })).getByLabelText('Magic Missile'));
-  // Prepared from the book: only what it holds.
-  const prepared = screen.getByRole('group', { name: 'Prepared, from the spellbook (0 of 1)' });
-  expect(within(prepared).queryByLabelText('Sleep')).not.toBeInTheDocument();
-  await userEvent.click(within(prepared).getByLabelText('Magic Missile'));
-  expect(latest.spells.Wizard).toEqual({ cantrips: ['Fire Bolt'], spellbook: ['Magic Missile'], prepared: ['Magic Missile'] });
+  await userEvent.selectOptions(screen.getByLabelText('Class'), 'Fighter');
+  const style = await screen.findByRole('group', { name: /Fighting Style · Fighter 1/ });
+  expect(style).toHaveTextContent('Still to choose');
+  expect(style).toHaveTextContent('You gain a +2 bonus.');
+  await userEvent.click(within(style).getByLabelText('Archery'));
+  await waitFor(() => expect(screen.getByRole('group', { name: /Fighting Style/ })).not.toHaveTextContent('Still to choose'));
+
+  // An unticked Weapon Mastery is flagged, as anything else.
+  expect(screen.getByRole('group', { name: 'Weapon Mastery (0 of 2)Still to choose' })).toBeInTheDocument();
+  await userEvent.click(screen.getByLabelText('Greatsword'));
+  await userEvent.click(screen.getByLabelText('Spear'));
+  expect(screen.getByLabelText('Javelin')).toBeDisabled();
+  expect(latest.answers.masteries).toEqual(['Greatsword', 'Spear']);
+  await waitFor(() => expect(screen.getByRole('group', { name: 'Weapon Mastery (2 of 2)' })).toBeInTheDocument());
 });
 
-it('asks for the spells of Magic Initiate and of a Mystic Arcanum in the Spells step', async () => {
-  const base = catalogue(RULES_AS_WRITTEN);
-  const spell = (name: string, level: number, classes: string[]) => ({ name, level, classes, school: 'Evocation', ritual: false, concentration: false });
-  api.getDndRules.mockResolvedValue({
-    ...base,
-    backgrounds: [{ ...base.backgrounds[0], id: 'acolyte', name: 'Acolyte', feat: 'Magic Initiate (Cleric)' }],
-    feats: [...base.feats, { id: 'magic-initiate', name: 'Magic Initiate', category: 'Origin', prerequisite: null, description: '', benefits: [], repeatable: null, abilityPoints: null }],
-    classes: base.classes.map((entry) =>
-      entry.name === 'Wizard'
-        ? {
-            ...entry,
-            name: 'Warlock',
-            id: 'warlock',
-            spellcasting: {
-              cantrips: Array(20).fill(0), prepared: Array(20).fill(0), maxSpellLevel: Array(20).fill(5), spellbook: null, alwaysPrepared: [],
-              mysticArcanum: [{ level: 11, spellLevel: 6 }],
-            },
-          }
-        : entry
-    ),
-    spells: [spell('Sacred Flame', 0, ['Cleric']), spell('Guidance', 0, ['Cleric']), spell('Light', 0, ['Cleric']), spell('Bless', 1, ['Cleric']), spell('Circle of Death', 6, ['Warlock'])],
-  } satisfies DndRulesCatalogue);
+it('lays spells out by level, searches a long list, and says why one cannot be taken', async () => {
+  api.getDndRules.mockResolvedValue(catalogue());
+  const spells = Array.from({ length: 30 }, (_, at) => ({ value: `Spell ${at}`, label: `Spell ${at}`, hint: `Level ${at < 15 ? 1 : 2}, Evocation`, ...(at === 29 ? { disabled: 'Too many of that level' } : {}) }));
+  asking(() => [question({ id: 'spellbook:Wizard', title: 'Spellbook', min: 2, max: 2, section: 'spells', from: 'Wizard 3', options: spells })]);
   render(<Harness />);
-  await userEvent.selectOptions(await screen.findByLabelText('Background'), 'Acolyte');
-  expect(latest.originFeat).toBe('Magic Initiate');
-  // The Acolyte's Magic Initiate is the Cleric's, whatever the class.
-  expect(screen.getByLabelText('Spell list')).toBeDisabled();
-  expect(screen.getByLabelText('Spell list')).toHaveValue('Cleric');
-  await userEvent.selectOptions(screen.getAllByLabelText('Spellcasting ability')[0], 'wis');
-  const cantrips = screen.getByRole('group', { name: 'Cleric cantrips (0 of 2)' });
-  await userEvent.click(within(cantrips).getByLabelText('Sacred Flame'));
-  await userEvent.click(within(cantrips).getByLabelText('Guidance'));
-  expect(within(screen.getByRole('group', { name: 'Cleric cantrips (2 of 2)' })).getByLabelText('Light')).toBeDisabled();
-  await userEvent.click(within(screen.getByRole('group', { name: 'Cleric level 1 spell (0 of 1)' })).getByLabelText('Bless'));
-  expect(latest.magicInitiate).toEqual([{ list: 'Cleric', ability: 'wis', cantrips: ['Sacred Flame', 'Guidance'], spell: 'Bless' }]);
-
-  await userEvent.selectOptions(screen.getByLabelText('Class'), 'Warlock');
-  expect(screen.queryByLabelText('Mystic Arcanum, level 6')).not.toBeInTheDocument();
-  await userEvent.clear(screen.getByLabelText('Level'));
-  await userEvent.type(screen.getByLabelText('Level'), '11');
-  await userEvent.selectOptions(screen.getByLabelText('Mystic Arcanum, level 6'), 'Circle of Death');
-  expect(latest.spells.Warlock.mysticArcanum).toEqual(['Circle of Death']);
+  const book = await screen.findByRole('group', { name: /Spellbook/ });
+  expect(within(book).getByText('Level 1')).toBeInTheDocument();
+  expect(within(book).getByLabelText('Spell 29')).toBeDisabled();
+  expect(book).toHaveTextContent('Too many of that level');
+  await userEvent.click(within(book).getByLabelText('Spell 3'));
+  await userEvent.type(within(book).getByLabelText('Search Spellbook'), 'spell 2');
+  expect(within(book).queryByLabelText('Spell 3')).not.toBeInTheDocument();
+  expect(within(book).getByLabelText('Spell 20')).toBeInTheDocument();
+  expect(book).toHaveTextContent('Chosen: Spell 3');
 });

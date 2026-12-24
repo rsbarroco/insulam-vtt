@@ -70,7 +70,8 @@ def slug(name):
 
 
 def join(lines):
-    return re.sub(r"\s+", " ", " ".join(lines)).strip()
+    # A line that breaks after a dash goes on without a space: "at a time—the most recent one".
+    return re.sub(r"— (?=[a-z])", "—", re.sub(r"\s+", " ", " ".join(lines)).strip())
 
 
 def paragraphs(lines):
@@ -229,6 +230,32 @@ def parse_options(lines):
     ]
 
 
+# Sidebars the reading order runs into the middle of a feature: the class, the feature, the sidebar's title,
+# and the words the feature goes on with after it.
+SIDEBARS = [
+    ("Paladin", "Channel Divinity", "Breaking Your Oath", "If a Channel Divinity effect requires"),
+    ("Wizard", "Wizard Subclass", "Expanding and Replacing a Spellbook", "of your career, you gain each"),
+]
+
+
+def lift_sidebars(classes):
+    """Take each sidebar out of the feature it was read into, and keep it beside the class's features."""
+    for name, feature_name, title, after in SIDEBARS:
+        entry = next(c for c in classes if c["name"] == name)
+        feature = next(f for f in entry["features"] if f["name"] == feature_name)
+        text = feature["text"]
+        at = next((i for i, p in enumerate(text) if title in p), None)
+        back = next((i for i, p in enumerate(text) if p.startswith(after)), None)
+        if at is None or back is None or back <= at:
+            raise SystemExit(f"{name}: the sidebar {title} is not where this script knows it")
+        before, first = (part.strip() for part in text[at].split(title, 1))
+        # A sentence the sidebar cut in two is put together again.
+        goes_on = [f"{before} {text[back]}"] if before else [text[back]]
+        feature["text"] = [*text[:at], *goes_on, *text[back + 1 :]]
+        entry["sidebars"] = [{"name": title, "text": [first, *text[at + 1 : back]]}]
+    return classes
+
+
 def parse_features(lines):
     features, current = [], None
     for line in lines:
@@ -302,7 +329,7 @@ def main():
                 "subclass": {"name": sub_name, "description": join(intro), "features": parse_features(sub_lines[sub_first:])},
             }
         )
-    document = {"source": "System Reference Document 5.2.1", "license": "CC-BY-4.0", "classes": classes}
+    document = {"source": "System Reference Document 5.2.1", "license": "CC-BY-4.0", "classes": lift_sidebars(classes)}
     OUT.write_text(json.dumps(document, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"Wrote {len(classes)} classes to {OUT}")
 

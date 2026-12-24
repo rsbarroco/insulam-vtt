@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'util';
 import type { Prisma } from '@prisma/client';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset } from '../services/permissions';
+import { announceSheetSaved, characterEditAccess } from '../services/characterEdits';
 import { storableFigure, readFigure, FIGURE_PICTURE_REFUSAL } from '../services/figures';
 import type { Figure } from '../figures/types';
 import { GameSystem } from '../game-systems';
@@ -19,7 +20,7 @@ import {
   sheetNameFor,
 } from '../validators/game-systems';
 import { CreateCharacterSchema, UpdateCharacterSchema } from '../validators/characters';
-import { broadcastToCampaign, emitCharacterUpdated } from '../websocket/utils';
+import { broadcastToCampaign } from '../websocket/utils';
 import {
   characterForReader, clearKeeperNotes, hasKeeperNotes, isKeeperOf, sheetKeepingKeeperNotes, sheetWithoutKeeperNotes,
 } from '../utils/keeperNotes';
@@ -27,7 +28,6 @@ import { resendInitiative } from '../websocket/handlers/initiative';
 import logger from '../utils/logger';
 import { cutText } from '../utils/cutText';
 import { jsonOrNull, readTokens, toJson, readJsonObject } from '../utils/prisma-json';
-import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import { withMapsLocked } from '../utils/mapTokens';
 import { systemsCompatible } from '../utils/gameSystemCompatibility';
@@ -579,41 +579,12 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       });
     }
 
-    if (!(await mayReadCharacter(character, userId))) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Character not found',
-      });
-    }
-
     // Check authorization: the owner, or the DM of the character's campaign.
-    // A spectator in that campaign may not edit even their own character: a
-    // token bound to it follows the sheet on every screen (its bar, its
-    // downed fade, its picture), and spectators change nothing at the table.
-    const membership = character.campaignId
-      ? await prisma.campaignMembership.findUnique({
-          where: { userId_campaignId: { userId, campaignId: character.campaignId } },
-        })
-      : null;
-    if (membership?.role === 'SPECTATOR') {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Spectators cannot edit a character in this campaign',
-      });
-    }
-    const isAuthorized =
-      character.userId === userId ||
-      (membership?.role === 'DM' && character.campaignId !== null && (await ownerStillIn(character.userId, character.campaignId)));
+    const access = await characterEditAccess(character, userId, 'edit');
+    if (!access.ok) return res.status(access.status).json({ error: access.error, message: access.message });
     // The Keeper (the DM of the character's campaign) alone reads and writes
     // the Keeper's Notes.
-    const keeper = membership?.role === 'DM';
-
-    if (!isAuthorized) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'You do not have permission to edit this character',
-      });
-    }
+    const keeper = access.keeper;
 
     // Prevent changing gameSystem after creation. Checked after the permission
     // check, so the answer tells a stranger nothing about the character.
@@ -849,54 +820,8 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       await resendInitiative(affectedCampaignId);
     }
 
-    // Broadcast character update to campaign if character is in a campaign,
-    // and its owner is still a member there: a character a removal left
-    // naming the campaign is not that table's to read.
-    const sheetCampaignId =
-      updatedCharacter.campaignId && (await ownerStillIn(updatedCharacter.userId, updatedCharacter.campaignId))
-        ? updatedCharacter.campaignId
-        : null;
-    if (sheetCampaignId) {
-      try {
-        await emitCharacterUpdated(sheetCampaignId, updatedCharacter, {
-          characterId: updatedCharacter.id,
-          userId,
-          // Lets the map refetch only when a token actually changed, rather
-          // than on every sheet save — HP edits broadcast through here too.
-          tokensChanged,
-        });
-
-        // Hit points additionally go out as `character.hp.updated`, the narrow
-        // event the campaign screen's HP cache is built on — it feeds both the
-        // roster cards and the HP bars drawn on map tokens.
-        //
-        // Until this was added, only the roster's own +/- control emitted it,
-        // from a WebSocket handler. Editing HP on the sheet took this route
-        // instead, so the new value reached the database and the broadcast above
-        // but never the cache, and the campaign screen went on showing the old
-        // number until the page was refreshed and the roster refetched.
-        //
-        // Sent only when the value really moved: every roster card and token bar
-        // re-renders on this, and most sheet saves do not touch hit points.
-        const previousHp = extractCharacterHp(
-          updatedCharacter.gameSystem,
-          readJsonObject(character.data)
-        );
-        const currentHp = extractCharacterHp(
-          updatedCharacter.gameSystem,
-          readJsonObject(updatedCharacter.data)
-        );
-        if (currentHp && !sameCharacterHp(previousHp, currentHp)) {
-          broadcastToCampaign(sheetCampaignId, 'character.hp.updated', {
-            characterId: updatedCharacter.id,
-            hp: currentHp,
-          });
-        }
-      } catch (error) {
-        logger.error('Failed to broadcast character update', { err: error });
-        // Don't fail the request if broadcast fails
-      }
-    }
+    // Tell the character's campaign, when it has one.
+    const sheetCampaignId = await announceSheetSaved(updatedCharacter, character.data, userId, tokensChanged);
 
     // A campaign whose map holds a token for this character still needs to
     // repaint it, even when the character does not belong to that campaign —

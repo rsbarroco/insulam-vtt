@@ -11,7 +11,7 @@
 
 import { DAMAGE_TYPES, type DamageType } from './damage';
 import { hasFeature, readFeatures } from './featureEffects';
-import { abilityModifier, classesOf } from './resources';
+import { abilityModifier, classLevel } from './resources';
 
 type Sheet = Record<string, unknown>;
 
@@ -24,8 +24,7 @@ export interface DamageReduction {
 
 /** A sheet's Monk level: its level when Monk is among its classes (a gestalt character has each at full level), else 0. */
 export function monkLevel(sheet: Sheet): number {
-  const { classes, level } = classesOf(sheet);
-  return classes.some((name) => name.toLowerCase() === 'monk') ? level : 0;
+  return classLevel(sheet, 'Monk');
 }
 
 /** Deflect Attacks: 1d10 + Dexterity modifier + Monk level off a Bludgeoning, Piercing or Slashing hit; off a hit of any type with Deflect Energy. */

@@ -15,7 +15,8 @@ import { systemsCompatible } from '@/utils/gameSystemCompatibility';
 interface InvitationModalProps {
   invitation: CampaignInvitation;
   onClose: () => void;
-  onAccept: () => void;
+  /** Accepted, and how many characters came along. */
+  onAccept: (charactersBrought: number) => void;
   onDecline: () => void;
 }
 
@@ -70,7 +71,7 @@ export default function InvitationModal({
     try {
       setProcessing(true);
       await api.acceptInvitation(invitation.id, selectedCharacterIds);
-      onAccept();
+      onAccept(selectedCharacterIds.length);
     } catch (error) {
       showToast(apiErrorMessage(error) || 'Failed to accept invitation', 'error');
     } finally {
@@ -154,7 +155,8 @@ export default function InvitationModal({
                   No compatible characters available
                 </p>
                 <p className="text-xs text-warm-gray">
-                  Create a new character or unassign one from another campaign to bring it here.
+                  Accept the invitation and you can make one for this campaign right away, or unassign one
+                  from another campaign to bring it here.
                 </p>
               </div>
             ) : (

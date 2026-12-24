@@ -76,10 +76,23 @@ export function columnAt(name: ClassName, column: string, level: number): string
  * listed once, from the first class, as the campaign's gestalt rule has it.
  */
 export function buildFeatures(tracks: Tracks, level: number): Array<ClassFeature & { from: ClassName }> {
+  return featuresOf(Object.fromEntries(tracks.map((name) => [name, level])), tracks);
+}
+
+/**
+ * The same for the levels a character has in each class, a multiclass one's
+ * among them. `without` names the classes whose subclass is not the reference
+ * document's: its features are the table's to write.
+ */
+export function featuresOf(
+  levels: Partial<Record<ClassName, number>>,
+  order: readonly ClassName[],
+  without: ReadonlySet<ClassName> = new Set()
+): Array<ClassFeature & { from: ClassName }> {
   const seen = new Set<string>();
   const out: Array<ClassFeature & { from: ClassName }> = [];
-  for (const name of tracks) {
-    for (const feature of featuresUpTo(name, level)) {
+  for (const name of order) {
+    for (const feature of featuresUpTo(name, levels[name] ?? 1, !without.has(name))) {
       const once = ONCE.has(feature.name) ? feature.name : `${name}:${feature.name}:${feature.level}`;
       if (seen.has(once)) continue;
       seen.add(once);

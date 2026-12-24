@@ -29,10 +29,14 @@
 // cast without a slot. Those uses are counted like the other once-a-rest
 // features (resources.ts), under the name "Misty Step (Elven Lineage)".
 //
-// Left to the sheet: a High Elf's cantrip swapped on a Long Rest, Magic
-// Initiate's Spell Change on a new level, and a level-up that brings a new
-// species spell or more of a Forest Gnome's uses (the build writes the
-// level it was made at).
+//   • What other features let the player choose (featureChoices.ts): a Bard's
+//     Magical Discoveries, a Blessed or Druidic Warrior's cantrips, the
+//     cantrips and rituals of a Pact of the Tome, a Wizard's Spell Mastery
+//     and Signature Spells.
+//
+// Gaining a level brings the next species spell and more of a Forest Gnome's
+// uses, and asks Magic Initiate's Spell Change (levelUp.ts). Left to the
+// sheet: a High Elf's cantrip swapped on a Long Rest.
 //
 // Pure.
 // ============================================
@@ -61,6 +65,8 @@ export interface GrantedSpell {
   freeCasts?: number;
   /** It is never cast with a slot: Mystic Arcanum. */
   noSlots?: boolean;
+  /** Those casts come back on a Short Rest too: a Wizard's Signature Spells. */
+  shortRest?: boolean;
 }
 
 export { freeCastName };
@@ -198,6 +204,8 @@ export interface GrantSources {
   magicInitiate: readonly MagicInitiatePick[];
   /** A Warlock's arcanum spells, already checked, and the ability the Warlock casts with. */
   mysticArcanum: readonly string[];
+  /** The spells other features gave a choice of (featureChoices.ts), as the sheet keeps them. */
+  chosen?: readonly GrantedSpell[];
 }
 
 export interface SheetGrants {
@@ -233,6 +241,7 @@ export function sheetGrantsOf(sources: GrantSources): SheetGrants {
       add(findSpell(entry.spell), { source: entry.source, ability, ...(casts > 0 ? { freeCasts: casts } : {}) });
     }
   }
+  for (const { name, ...grant } of sources.chosen ?? []) add(findSpell(name), grant);
   for (const written of sources.mysticArcanum) add(findSpell(written), { source: MYSTIC_ARCANUM, ability: 'Charisma', freeCasts: 1, noSlots: true });
   return out;
 }

@@ -5,7 +5,7 @@
 
 import { memo, useState } from 'react';
 import type { CharacterSummary, Campaign } from '@/types';
-import { User, Calendar, Link2, MoreVertical, Edit, Copy, Trash2, FileDown, Link as LinkIcon } from 'lucide-react';
+import { User, Calendar, Link2, MoreVertical, ArrowUpCircle, Edit, Copy, Trash2, FileDown, Link as LinkIcon } from 'lucide-react';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
@@ -16,7 +16,9 @@ interface CharacterCardProps {
   /** Clicking the card body — opens the sheet to read. */
   onView: (character: CharacterSummary) => void;
   onEdit: (character: CharacterSummary) => void;
-  /** False hides Edit, for an owner who is a spectator in the character's campaign. */
+  /** Gain a level; offered for a D&D 5e character that may be edited. */
+  onLevelUp?: (character: CharacterSummary) => void;
+  /** False hides Edit and Level up, for an owner who is a spectator in the character's campaign. */
   canEdit?: boolean;
   onCopy: (character: CharacterSummary) => void;
   onDelete: (character: CharacterSummary) => void;
@@ -29,6 +31,7 @@ function CharacterCardInner({
   campaign,
   onView,
   onEdit,
+  onLevelUp,
   canEdit = true,
   onCopy,
   onDelete,
@@ -139,6 +142,17 @@ function CharacterCardInner({
                     >
                       <Edit className="w-4 h-4" />
                       Edit Character
+                    </button>
+                  )}
+
+                  {canEdit && onLevelUp && character.gameSystem === 'DND_5E' && (
+                    <button
+                      onClick={(e) => handleMenuItemClick(e, () => onLevelUp(character))}
+                      className="w-full px-4 py-2 text-left text-sm text-stone-gray hover:bg-moss-green/10
+                               flex items-center gap-2 transition-colors"
+                    >
+                      <ArrowUpCircle className="w-4 h-4" />
+                      Level up
                     </button>
                   )}
 

@@ -302,6 +302,39 @@ const grantedSpellSchema = z.object({
   ability: shortText.optional(),
   freeCasts: z.number().int().min(0).max(20).optional(),
   noSlots: z.boolean().optional(),
+  // Those casts come back on a Short Rest too: a Wizard's Signature Spells.
+  shortRest: z.boolean().optional(),
+});
+
+/**
+ * How the character was built (rules/dnd/characterState.ts, `BuildRecord`): the
+ * class taken at each level, each level's Hit Die, which class each spell was
+ * chosen for, and the options of features. Gaining a level reads it beside the
+ * sheet. A record that is not one is dropped, not refused: the sheet is what
+ * counts, and it can be levelled without.
+ */
+const buildNames = (max: number) => z.array(z.string().max(200)).max(max);
+const buildRecordSchema = z.object({
+  v: z.literal(1),
+  path: z.array(buildNames(20)).min(1).max(2),
+  dice: z.array(z.number().int().min(1).max(12)).max(20),
+  skills: buildNames(18),
+  options: z.record(z.string().max(60), buildNames(60)),
+  feats: buildNames(60),
+  spells: z
+    .array(
+      z.object({
+        class: z.string().max(40),
+        cantrips: buildNames(60).optional(),
+        prepared: buildNames(100).optional(),
+        spellbook: buildNames(400).optional(),
+        mysticArcanum: buildNames(4).optional(),
+      })
+    )
+    .max(12),
+  magicInitiate: z.array(z.object({ list: z.string().max(40), ability: z.string().max(10), cantrips: buildNames(2), spell: z.string().max(200) })).max(20),
+  speciesSpellAbility: z.enum(['int', 'wis', 'cha']).optional(),
+  otherSubclass: buildNames(12).optional(),
 });
 
 /**
@@ -471,6 +504,7 @@ export const dnd5eCharacterDataSchema = z.object({
   alliesAndOrganizations: alliesAndOrganizationsSchema.optional(),
   treasure: longText.optional(),
   additionalFeaturesAndTraits: longText.optional(),
+  build: buildRecordSchema.optional().catch(undefined),
 });
 
 /**

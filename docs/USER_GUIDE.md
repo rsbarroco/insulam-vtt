@@ -285,7 +285,7 @@ Click **Create Character** to open the character creation dialog. Choose your **
 
 *Screenshot pending — New character dialog with game system selector.*
 
-Give the character a name and click **Create Character**. The dialog closes, **Character created successfully!** appears, and the new character is added to your Characters page. Choose **Edit Character** from its card's menu (**⋮**) to fill in the sheet in the **Character Editor**.
+Give the character a name and click **Create Character**. The dialog closes, **Character created successfully!** appears, and the new character is added to your Characters page. Choose **Edit Character** from its card's menu (**⋮**) to fill in the sheet in the **Character Editor**. For a D&D 5e campaign, the template **Build by the campaign's rules** asks every choice and fills the sheet in, and **Level up** in the same menu raises the character by the rules later.
 
 ### The Character Editor
 

@@ -808,6 +808,16 @@
     },
     {
       "method": "POST",
+      "path": "/api/campaigns/:campaignId/rules/dnd/build/questions",
+      "handlers": [
+        "requireAuth",
+        "loadCampaignMembership",
+        "requireCampaignMember",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/api/campaigns/:campaignId/rules/dnd/build",
       "handlers": [
         "requireAuth",
@@ -913,6 +923,22 @@
     {
       "method": "POST",
       "path": "/api/characters/:id/copy",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/characters/:id/level-up/preview",
+      "handlers": [
+        "requireAuth",
+        "<anonymous>"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/characters/:id/level-up",
       "handlers": [
         "requireAuth",
         "<anonymous>"
@@ -1681,6 +1707,11 @@
     {
       "name": "router",
       "path": "/api/campaigns",
+      "route": false
+    },
+    {
+      "name": "router",
+      "path": "/api/characters",
       "route": false
     },
     {

@@ -29,6 +29,7 @@ import rulesRoutes from './routes/rules';
 import campaignDocumentRoutes from './routes/campaignDocuments';
 import userRoutes from './routes/users';
 import characterRoutes from './routes/characters';
+import characterLevelRoutes from './routes/characterLevels';
 import characterTemplateRoutes from './routes/characterTemplates';
 import invitationRoutes from './routes/invitations';
 import assetRoutes from './routes/assets';
@@ -235,6 +236,7 @@ export function createApp(options: AppOptions): express.Express {
 
   // Characters
   app.use('/api/characters', characterRoutes);
+  app.use('/api/characters', characterLevelRoutes);
   // Distinct from GET /api/characters/templates/:system/:name, which serves the
   // hardcoded starter presets rather than these user-published ones.
   app.use('/api/character-templates', characterTemplateRoutes);

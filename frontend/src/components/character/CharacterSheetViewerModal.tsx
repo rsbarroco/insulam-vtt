@@ -3,7 +3,7 @@
  */
 
 import { lazy, Suspense, useState, useEffect } from 'react';
-import { X, PersonStanding, Shield, User as UserIcon } from 'lucide-react';
+import { X, ArrowUpCircle, PersonStanding, Shield, User as UserIcon } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useAuth } from '@/contexts/AuthContext';
 import { useOptionalWebSocket } from '@/contexts/WebSocketContext';
@@ -26,6 +26,7 @@ import CharacterSheetEditorModal from './CharacterSheetEditorModal';
 import { errorSummary } from '@/utils/errors';
 
 const CharacterFigureDialog = lazy(() => import('@/components/figures/CharacterFigureDialog'));
+const LevelUpDialog = lazy(() => import('./dnd/LevelUpDialog'));
 
 interface CharacterSheetViewerModalProps {
   character: Character;
@@ -73,6 +74,7 @@ export default function CharacterSheetViewerModal({
   const [character, setCharacter] = useState(initialCharacter);
   const [showEditor, setShowEditor] = useState(false);
   const [showFigure, setShowFigure] = useState(false);
+  const [showLevelUp, setShowLevelUp] = useState(false);
 
   // The owner's name comes with the character: GET /api/characters/:id names
   // its owner to anyone who may read it. Asking GET /api/users/:id instead was
@@ -151,8 +153,8 @@ export default function CharacterSheetViewerModal({
   };
 
   // Every open dialog hears Escape, so with the editor open over the sheet
-  // the sheet leaves it to the editor, as it does to the figure dialog.
-  const modalRef = useFocusTrap(true, showEditor || showFigure ? undefined : onClose);
+  // the sheet leaves it to the editor, as it does to the figure and level dialogs.
+  const modalRef = useFocusTrap(true, showEditor || showFigure || showLevelUp ? undefined : onClose);
 
   // Handle click-to-roll: rolls at the table, and says so when refused.
   // Named so the panel heads the entry with the character whose sheet this
@@ -200,8 +202,8 @@ export default function CharacterSheetViewerModal({
         className="bg-soft-cream border-2 border-moss-green/30 rounded-xl shadow-2xl w-full max-w-6xl max-h-[95vh] overflow-hidden flex flex-col"
       >
         {/* Header */}
-        <div className="flex items-start justify-between p-6 border-b border-moss-green/20 bg-parchment/30">
-          <div className="flex-1">
+        <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-y-3 p-6 border-b border-moss-green/20 bg-parchment/30">
+          <div className="flex-1 basis-full sm:basis-auto">
             <div className="flex items-center gap-3 mb-2">
               <div className="p-2 rounded-full bg-moss-green/10">
                 <UserIcon className="w-5 h-5 text-brand-ink" />
@@ -229,10 +231,20 @@ export default function CharacterSheetViewerModal({
             )}
           </div>
 
-          {/* Actions — the figure and close. Edit lives on the sheet itself, which
+          {/* Actions — the next level, the figure and close. Edit lives on the sheet itself, which
               receives handleEdit as onEdit below; rendering it here as well
               produced two working Edit buttons on every character. */}
-          <div className="flex items-center gap-2 ml-4">
+          <div className="flex items-center gap-2 ml-auto sm:ml-4">
+            {canEdit && character.gameSystem === 'DND_5E' && (
+              <button
+                onClick={() => setShowLevelUp(true)}
+                title="Gain a level by the campaign’s rules"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-brand-ink bg-moss-green/10 hover:bg-moss-green/20 transition-colors"
+              >
+                <ArrowUpCircle className="w-4 h-4" aria-hidden="true" />
+                Level up
+              </button>
+            )}
             {canEdit && (
               <button
                 onClick={() => setShowFigure(true)}
@@ -288,6 +300,18 @@ export default function CharacterSheetViewerModal({
           <CharacterFigureDialog
             character={character}
             onClose={() => setShowFigure(false)}
+            onSaved={(stored) => {
+              setCharacter((previous) => ({ ...stored, user: stored.user ?? previous.user }));
+              onCharacterChanged?.(stored);
+            }}
+          />
+        </Suspense>
+      )}
+      {showLevelUp && (
+        <Suspense fallback={null}>
+          <LevelUpDialog
+            character={character}
+            onClose={() => setShowLevelUp(false)}
             onSaved={(stored) => {
               setCharacter((previous) => ({ ...stored, user: stored.user ?? previous.user }));
               onCharacterChanged?.(stored);

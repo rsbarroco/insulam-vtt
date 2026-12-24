@@ -63,15 +63,19 @@
 //   • A granted spell cast without a slot (Magic Initiate, a species'
 //     lineage or legacy, Mystic Arcanum): as many casts as the sheet's
 //     `spellcasting.grantedSpells` entry says, by the name "Misty Step
-//     (Elven Lineage)"; all back on a Long Rest (grantedSpells.ts).
+//     (Elven Lineage)"; all back on a Long Rest, and a Signature Spell's on
+//     a Short Rest too (grantedSpells.ts).
 //
 // A sheet keeps what it has spent in `featureUses`: { "Second Wind": 1 }.
-// A gestalt character is both of its classes at its full level.
+// A gestalt character is both of its classes at its full level; a multiclass
+// one has the levels its build record counts (classPath.ts).
 //
 // Pure: a sheet in, what it has and what a rest gives back out.
 // ============================================
 
 import { columnAt } from './classes';
+import { levelsOf, pathOf } from './classPath';
+import type { ClassName } from './advancement';
 import { featureName, hasFeature, readFeatures } from './featureEffects';
 import { hasRelentlessEndurance } from './species';
 
@@ -136,8 +140,17 @@ export function classesOf(sheet: Sheet): { classes: string[]; level: number } {
   return { classes, level };
 }
 
-/** A sheet's level in one class: its level when the class is among its classes (gestalt: each at full level), else 0. */
+/**
+ * A sheet's level in one class, 0 for a class it does not have: the levels its
+ * build record counts (a multiclass character), or the sheet's own level when
+ * there is no record (gestalt: each class at full level).
+ */
 export function classLevel(sheet: Sheet, name: string): number {
+  const path = pathOf(sheet);
+  if (path) {
+    const own = Object.entries(levelsOf(path)).find(([entry]) => entry.toLowerCase() === name.toLowerCase());
+    return own?.[1] ?? 0;
+  }
   const { classes, level } = classesOf(sheet);
   return classes.some((entry) => entry.toLowerCase() === name.toLowerCase()) ? level : 0;
 }
@@ -165,48 +178,50 @@ function spent(sheet: Sheet, name: ResourceName): number {
 
 /** The features with uses a sheet's classes give at its level, with what is spent. */
 export function resourcesOf(sheet: Sheet): Resource[] {
-  const { classes, level } = classesOf(sheet);
+  const { classes } = classesOf(sheet);
+  /** The levels in the class whose features are being read. */
+  const of = (name: ClassName) => classLevel(sheet, name);
   const out: Resource[] = [];
   const add = (name: ResourceName, max: number, shortRest: Resource['shortRest']) => {
     if (max > 0) out.push({ name, max, used: Math.min(max, spent(sheet, name)), shortRest });
   };
   if (has(classes, 'Fighter')) {
-    add('Second Wind', Number(columnAt('Fighter', 'Second Wind', level) ?? 0), 'one');
-    add('Action Surge', level >= 17 ? 2 : level >= 2 ? 1 : 0, 'all');
-    add('Indomitable', level >= 17 ? 3 : level >= 13 ? 2 : level >= 9 ? 1 : 0, 'none');
+    add('Second Wind', Number(columnAt('Fighter', 'Second Wind', of('Fighter')) ?? 0), 'one');
+    add('Action Surge', of('Fighter') >= 17 ? 2 : of('Fighter') >= 2 ? 1 : 0, 'all');
+    add('Indomitable', of('Fighter') >= 17 ? 3 : of('Fighter') >= 13 ? 2 : of('Fighter') >= 9 ? 1 : 0, 'none');
   }
   if (has(classes, 'Barbarian'))
-    add('Rage', Number(columnAt('Barbarian', 'Rages', level) ?? 0), 'one');
+    add('Rage', Number(columnAt('Barbarian', 'Rages', of('Barbarian')) ?? 0), 'one');
   if (has(classes, 'Bard'))
-    add('Bardic Inspiration', Math.max(1, abilityModifier(sheet, 'charisma')), level >= 5 ? 'all' : 'none');
+    add('Bardic Inspiration', Math.max(1, abilityModifier(sheet, 'charisma')), of('Bard') >= 5 ? 'all' : 'none');
   const divinity = Math.max(
-    has(classes, 'Cleric') ? count('Cleric', 'Channel Divinity', level) : 0,
-    has(classes, 'Paladin') ? count('Paladin', 'Channel Divinity', level) : 0
+    has(classes, 'Cleric') ? count('Cleric', 'Channel Divinity', of('Cleric')) : 0,
+    has(classes, 'Paladin') ? count('Paladin', 'Channel Divinity', of('Paladin')) : 0
   );
   add('Channel Divinity', divinity, 'one');
-  if (has(classes, 'Paladin')) add('Lay on Hands', 5 * level, 'none');
-  if (has(classes, 'Paladin')) add("Paladin's Smite", level >= 2 ? 1 : 0, 'none');
-  if (has(classes, 'Druid')) add('Wild Shape', count('Druid', 'Wild Shape', level), 'one');
-  if (has(classes, 'Monk')) add('Focus Points', count('Monk', 'Focus Points', level), 'all');
-  if (has(classes, 'Sorcerer')) add('Sorcery Points', count('Sorcerer', 'Sorcery Points', level), 'none');
+  if (has(classes, 'Paladin')) add('Lay on Hands', 5 * of('Paladin'), 'none');
+  if (has(classes, 'Paladin')) add("Paladin's Smite", of('Paladin') >= 2 ? 1 : 0, 'none');
+  if (has(classes, 'Druid')) add('Wild Shape', count('Druid', 'Wild Shape', of('Druid')), 'one');
+  if (has(classes, 'Monk')) add('Focus Points', count('Monk', 'Focus Points', of('Monk')), 'all');
+  if (has(classes, 'Sorcerer')) add('Sorcery Points', count('Sorcerer', 'Sorcery Points', of('Sorcerer')), 'none');
   // A species trait used once until a Long Rest.
   if (hasRelentlessEndurance(sheet)) add('Relentless Endurance', 1, 'none');
-  if (has(classes, 'Ranger')) add('Favored Enemy', count('Ranger', 'Favored Enemy', level), 'none');
+  if (has(classes, 'Ranger')) add('Favored Enemy', count('Ranger', 'Favored Enemy', of('Ranger')), 'none');
   if (has(classes, 'Ranger')) {
     const uses = Math.max(1, abilityModifier(sheet, 'wisdom'));
-    add('Tireless', level >= 10 ? uses : 0, 'none');
-    add("Nature's Veil", level >= 14 ? uses : 0, 'none');
+    add('Tireless', of('Ranger') >= 10 ? uses : 0, 'none');
+    add("Nature's Veil", of('Ranger') >= 14 ? uses : 0, 'none');
   }
   // Once, until a Long Rest: slots recovered as a Short Rest ends.
   if (has(classes, 'Wizard')) add('Arcane Recovery', 1, 'none');
   // An Evoker's Overchannel has no number of uses: what is counted is how often it was used, which sets its cost.
   if (has(classes, 'Wizard') && hasFeature(readFeatures(sheet), 'Overchannel')) add('Overchannel', 20, 'none');
   // A subclass feature: read from the sheet's features, as the sheet does not say the subclass another way.
-  if (has(classes, 'Monk') && level >= 6 && hasFeature(readFeatures(sheet), 'Wholeness of Body')) {
+  if (has(classes, 'Monk') && of('Monk') >= 6 && hasFeature(readFeatures(sheet), 'Wholeness of Body')) {
     add('Wholeness of Body', Math.max(1, abilityModifier(sheet, 'wisdom')), 'none');
   }
   // Once, until a Short or Long Rest: a failed D20 Test's roll becomes a 20.
-  if (has(classes, 'Rogue')) add('Stroke of Luck', level >= 20 ? 1 : 0, 'all');
+  if (has(classes, 'Rogue')) add('Stroke of Luck', of('Rogue') >= 20 ? 1 : 0, 'all');
   // A Barbarian's once-until-a-Long-Rest features, read off the sheet's features.
   if (has(classes, 'Barbarian')) {
     const features = readFeatures(sheet);
@@ -215,30 +230,30 @@ export function resourcesOf(sheet: Sheet): Resource[] {
   }
   if (has(classes, 'Druid')) {
     // Once, until a Long Rest: a use of Wild Shape turned into a level 1 spell slot.
-    add('Wild Resurgence', level >= 5 ? 1 : 0, 'none');
+    add('Wild Resurgence', of('Druid') >= 5 ? 1 : 0, 'none');
     // A Circle of the Land feature, so only for a sheet that lists it.
     const land = readFeatures(sheet).some((feature) => /\bnatural recovery\b/i.test(feature.name));
-    add('Natural Recovery', level >= 6 && land ? 1 : 0, 'none');
+    add('Natural Recovery', of('Druid') >= 6 && land ? 1 : 0, 'none');
   }
   if (has(classes, 'Sorcerer')) {
     add('Innate Sorcery', 2, 'none');
     // Once, until a Long Rest: Sorcery Points regained as a Short Rest ends.
-    add('Sorcerous Restoration', level >= 5 ? 1 : 0, 'none');
+    add('Sorcerous Restoration', of('Sorcerer') >= 5 ? 1 : 0, 'none');
   }
   if (has(classes, 'Warlock')) {
     // The Fiend Patron's features are read from the sheet's features, whichever apostrophe they are written with.
     const listed = (name: string) =>
       readFeatures(sheet).some((feature) => featureName(feature.name).toLowerCase().replace(/’/g, "'") === name);
-    if (level >= 2) add('Magical Cunning', 1, 'none');
-    if (level >= 6 && listed("dark one's own luck")) add("Dark One's Own Luck", Math.max(1, abilityModifier(sheet, 'charisma')), 'none');
-    if (level >= 14 && listed('hurl through hell')) add('Hurl Through Hell', 1, 'none');
+    if (of('Warlock') >= 2) add('Magical Cunning', 1, 'none');
+    if (of('Warlock') >= 6 && listed("dark one's own luck")) add("Dark One's Own Luck", Math.max(1, abilityModifier(sheet, 'charisma')), 'none');
+    if (of('Warlock') >= 14 && listed('hurl through hell')) add('Hurl Through Hell', 1, 'none');
   }
   // A granted spell's casts without a slot, back on a Long Rest.
   const granted = (sheet.spellcasting as { grantedSpells?: unknown } | undefined)?.grantedSpells;
   for (const grant of Array.isArray(granted) ? granted : []) {
-    const { name, source, freeCasts } = (grant ?? {}) as { name?: unknown; source?: unknown; freeCasts?: unknown };
+    const { name, source, freeCasts, shortRest } = (grant ?? {}) as { name?: unknown; source?: unknown; freeCasts?: unknown; shortRest?: unknown };
     if (typeof name !== 'string' || typeof source !== 'string' || typeof freeCasts !== 'number') continue;
-    if (!out.some((entry) => entry.name === `${name} (${source})`)) add(`${name} (${source})`, Math.floor(freeCasts), 'none');
+    if (!out.some((entry) => entry.name === `${name} (${source})`)) add(`${name} (${source})`, Math.floor(freeCasts), shortRest === true ? 'all' : 'none');
   }
   return out;
 }
@@ -268,8 +283,8 @@ export function spendResource(
 
 /** The die a Bard's Bardic Inspiration gives at its level: "d6". */
 export function bardicDie(sheet: Sheet): string | null {
-  const { classes, level } = classesOf(sheet);
-  if (!has(classes, 'Bard')) return null;
+  const level = classLevel(sheet, 'Bard');
+  if (level === 0) return null;
   return (columnAt('Bard', 'Bardic Die', level) ?? 'D6').toLowerCase();
 }
 
@@ -295,12 +310,12 @@ export function restoreResources(
 
 /** The damage a Rage adds to a Strength attack, from the Barbarian table's Rage Damage column; 0 without the class. */
 export function rageDamage(sheet: Sheet): number {
-  const { classes, level } = classesOf(sheet);
-  if (!has(classes, 'Barbarian')) return 0;
+  const level = classLevel(sheet, 'Barbarian');
+  if (level === 0) return 0;
   return Number((columnAt('Barbarian', 'Rage Damage', level) ?? '0').replace('+', '')) || 0;
 }
 
 /** The Hit Points Second Wind restores, before the die: the character's Fighter level. */
 export function secondWindBonus(sheet: Sheet): number {
-  return classesOf(sheet).level;
+  return classLevel(sheet, 'Fighter') || classesOf(sheet).level;
 }

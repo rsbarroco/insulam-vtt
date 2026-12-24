@@ -2265,8 +2265,8 @@ export interface DndClassSummary {
 export interface DndFeatureOption {
   /** What the form shows and the build takes: "Divine Strike". */
   label: string;
-  /** The feature name the server reads the option from: "Blessed Strikes: Divine Strike (Cleric 7)". */
-  name: string;
+  /** The feature name the server reads the option from: "Blessed Strikes: Divine Strike (Cleric 7)". None for a `grants` choice. */
+  name?: string;
   /** What it is a variant of: "Agonizing Blast" for each of its cantrips. */
   group?: string;
   /** Whether more than one option of the group can be taken. */
@@ -2292,8 +2292,8 @@ export interface DndFeatureChoice {
   level: number;
   /** How many options a character has taken by each level, level 1 first. */
   counts: number[];
-  /** Whether an option renames the feature that gives it, is listed beside it, or follows the species as `race`. */
-  writes: 'renames' | 'adds' | 'race';
+  /** Whether an option renames the feature that gives it, is listed beside it, follows the species as `race`, or gives a skill, a spell or the like (`grants`). */
+  writes: 'renames' | 'adds' | 'race' | 'grants';
   /** The feature a `renames` choice renames. */
   feature?: string;
   /** False when the build works it out from another choice. */
@@ -2363,6 +2363,101 @@ export interface DndCharacterChoices {
   magicInitiate?: Array<{ list: string; ability: 'int' | 'wis' | 'cha'; cantrips: string[]; spell: string }>;
   /** The ability the species' spells are cast with. */
   speciesSpellAbility?: 'int' | 'wis' | 'cha';
+}
+
+/** One option of a question the server puts. */
+export interface DndQuestionOption {
+  value: string;
+  label: string;
+  /** What helps to choose: a spell's level and school, what a feat needs. */
+  hint?: string;
+  /** The rule's own text of the option. */
+  detail?: string;
+  /** Why it cannot be taken now. */
+  disabled?: string;
+}
+
+/** Something a character has to choose, as the server works it out: in the builder, or on gaining a level. */
+export interface DndQuestion {
+  id: string;
+  title: string;
+  text?: string;
+  /** How many answers it needs, and how many it takes. */
+  min: number;
+  max: number;
+  /** How many times one option can be taken: ability score points. */
+  repeat?: number;
+  options: DndQuestionOption[];
+  picked: string[];
+}
+
+/** By question id, the values picked. */
+export type DndAnswers = Record<string, string[]>;
+
+export interface DndBuildQuestion extends DndQuestion {
+  section: 'species' | 'background' | 'features' | 'feats' | 'equipment' | 'spells';
+  /** What gives it: "Rogue 1", "Elf". */
+  from: string;
+}
+
+/** What the builder's form holds, for the questions it still asks. */
+export interface DndBuildDraft {
+  species: string;
+  background: string;
+  classes: string[];
+  level: number;
+  originFeat: string;
+  skills: string[];
+  /** The feats taken at levels. */
+  feats: string[];
+  equipment: { class: string; background: string };
+  answers: DndAnswers;
+}
+
+export interface DndBuildQuestions {
+  questions: DndBuildQuestion[];
+  errors: string[];
+  /** The parts of the choices the answers make. */
+  choices: Pick<DndCharacterChoices, 'featureChoices' | 'masteries' | 'spells' | 'magicInitiate' | 'speciesSpellAbility'>;
+}
+
+/** One line of what a level changes on the sheet. */
+export interface DndLevelChange {
+  kind: 'number' | 'feature' | 'spell' | 'proficiency' | 'resource';
+  label: string;
+  from?: string;
+  to?: string;
+  /** The rule's own text, for a feature. */
+  text?: string;
+  /** It is taken out, not put in. */
+  removed?: boolean;
+}
+
+/** What a character's next level asks and changes, with the answers given so far. */
+export interface DndLevelPreview {
+  level: number;
+  questions: DndQuestion[];
+  errors: string[];
+  /** The titles of the questions still open. */
+  open: string[];
+  changes: DndLevelChange[];
+  /** What the player has to look at on the sheet. */
+  notes: string[];
+  /** Nothing is open or wrong: the level can be saved. */
+  ready: boolean;
+  /** The version of the character it was worked out from. */
+  updatedAt: string;
+  /** The character is in a running fight; `mayDuringFight` when this person can level it all the same. */
+  inFight: boolean;
+  mayDuringFight: boolean;
+}
+
+export interface DndLevelGained {
+  character: Character;
+  level: number;
+  changes: DndLevelChange[];
+  notes: string[];
+  rolled?: { die: number; result: number };
 }
 
 export interface DndBuildSummary {

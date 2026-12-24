@@ -7,6 +7,7 @@
 
 import { it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { CampaignStatus, InvitationStatus, type CampaignInvitation } from '@/types';
 
 const invitation: CampaignInvitation = {
@@ -33,10 +34,26 @@ vi.mock('@/components/LeftCampaignNotes', () => ({ default: () => null }));
 vi.mock('@/components/campaign/CampaignImportDialog', () => ({ default: () => null }));
 vi.mock('@/components/CreateCampaignModal', () => ({ default: () => null }));
 
+vi.mock('@/services/api', () => {
+  const api = { listCharacters: vi.fn().mockResolvedValue({ characters: [] }), acceptInvitation: vi.fn().mockResolvedValue({}) };
+  return { api, default: api };
+});
+vi.mock('@/components/character/NewCharacterModal', () => ({
+  default: (props: { campaign: { name: string }; startGuided?: boolean }) => <div>Making one in {props.campaign.name}{props.startGuided ? ', guided' : ''}</div>,
+}));
+
 import DashboardPage from '../DashboardPage';
 
 it('names the member who runs the campaign as its DM', () => {
   render(<DashboardPage />);
   expect(screen.getByText(/DM: Dara the DM/)).toBeTruthy();
   expect(screen.queryByText(/Olwen the Owner/)).toBeNull();
+});
+
+it('offers the builder to a player who joined with no character', async () => {
+  render(<DashboardPage />);
+  await userEvent.click(screen.getByText('Handed over'));
+  await userEvent.click(await screen.findByRole('button', { name: 'Accept Invitation' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Make a character' }));
+  expect(screen.getByText('Making one in Handed over, guided')).toBeTruthy();
 });
