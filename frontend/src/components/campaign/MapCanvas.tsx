@@ -53,7 +53,7 @@ import {
 } from './map/layers';
 import { useSpellZones } from './map/useSpellZones';
 import { createVisionCache } from './map/vision';
-import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp } from './map/tokenHitTest';
+import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, isTokenVisibleTo, visibleTokenHp } from './map/tokenHitTest';
 import { cachedTokenImage, placeholderColor } from './map/layers/drawTokens';
 import { revealedSetFromFogState } from './map/fogSelection';
 import { exploredCellsFromCoverage, diffNew } from './map/exploration';
@@ -64,10 +64,11 @@ import { useDoorTool } from './map/tools/useDoorTool';
 import { useWallTool } from './map/tools/useWallTool';
 import type { MapTool, PointerAt } from './map/tools/types';
 import {
-  previewOwnFor, previewControlsFor, previewMemoryUser, previewOptions, defaultPreviewSelection, reconcilePreviewSelection, previewPlane,
-  encodePreviewSelection, decodePreviewSelection, type PreviewSelection,
-  previewTokens,
+  previewOwnFor, previewControlsFor, previewMemoryUser, previewOptions, reconcilePreviewSelection, previewPlane, previewTokens,
 } from './map/previewSelection';
+import { sightRule } from './map/sightRule';
+import { usePreviewChoice, type PreviewChoice } from './usePreviewChoice';
+import PreviewControls from './PreviewControls';
 import { useExploredMemory } from './map/useExploredMemory';
 import { useFogStateRequest } from './map/useFogStateRequest';
 import { useWallLightRequest } from './map/useWallLightRequest';
@@ -78,8 +79,6 @@ import { isTypingInto } from './map/typingTarget';
 import { createOwnEdits } from './map/ownEdits';
 import mapService from '@/services/map.service';
 import { isHexColor, isSafeVibeFilter, parseSpiritStyle } from '@/utils/styleAllowlists';
-import { isSeen, type Viewer, type Lit, type InsideFn } from '@/utils/visibilityRule';
-import { isPointVisible } from '@/utils/raycasting';
 
 /** A player's revealed set before the server has answered: nothing revealed. */
 const EMPTY_REVEALED: ReadonlySet<number> & Set<number> = new Set<number>();
@@ -130,9 +129,11 @@ interface MapCanvasProps {
   onEditToken?: (token: Token) => void;
   /** The switch to the other view, shown as the toolbar's last control. */
   viewSwitch?: ReactNode;
+  /** The DM's choice to see the map as a player, kept by MapView for both views. */
+  preview?: PreviewChoice;
 }
 
-export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
+export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanvasProps) {
   const { currentMap, setCurrentMap, userRole, campaign, updateCampaignSpiritLayer, dmViewBothPlanes, playerSpiritVisible, setPlayerSpiritVisible, activeVibeEffect, updateVibe, activeAtmosphereEffect } = useCampaign();
   const characterHpCache = useCharacterHp();
   // Live token state comes from the game store, not the campaign context —
@@ -284,8 +285,9 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
   // The right-click menu of a token and the dialogs it opens (TokenMenu.tsx).
   const tokenMenu = useTokenMenu({ showToast, onEditToken });
   /** DM "Preview player view" toggle — when true, DM sees lighting as players do. */
-  const [dmPreviewPlayerView, setDmPreviewPlayerView] = useState(false);
-  const [previewSelection, setPreviewSelection] = useState<PreviewSelection | null>(null);
+  const ownPreview = usePreviewChoice();
+  const previewChoice = preview ?? ownPreview;
+  const { on: dmPreviewPlayerView, selection: previewSelection, setSelection: setPreviewSelection } = previewChoice;
 
   // Player Preview: the DM's canvas drawn through chosen eyes, a player's, one
   // token's, or the whole party's. Those tokens supply the vision, the fog
@@ -313,7 +315,7 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
     if (!previewSelection) return;
     const kept = reconcilePreviewSelection(previewSelection, campaign?.memberships ?? [], tokens);
     if (kept !== previewSelection) setPreviewSelection(kept);
-  }, [previewSelection, campaign?.memberships, tokens]);
+  }, [previewSelection, campaign?.memberships, tokens, setPreviewSelection]);
   const previewRevealed = useMemo<Set<number> | null>(
     () => (previewing && fogEnabled ? revealedSetFromFogState(fogState) : null),
     [previewing, fogEnabled, fogState]
@@ -1214,29 +1216,7 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
     const enabledLights = lightSources.filter((l) => l.enabled);
     const globalIllumination = currentMap?.globalIllumination ?? true;
     const vision = visionCacheRef.current.compute(myTokens, enabledLights, wallSegments, viewport, { globalIllumination });
-    const viewers: Viewer[] = myTokens.map((t, i) => ({
-      cx: vision.tokenSight[i].cx,
-      cy: vision.tokenSight[i].cy,
-      sight: vision.tokenSight[i].poly,
-      darkvisionPx: (t.sightRadius ?? 0) * viewport.gridSize,
-      selfPx: (Math.max(t.size.width, t.size.height) / 2) * viewport.gridSize,
-    }));
-    const lits: Lit[] = enabledLights.map((l, i) => ({
-      cx: l.x,
-      cy: l.y,
-      reach: vision.lightVision[i].poly,
-      brightPx: l.brightRadius * viewport.gridSize,
-      dimPx: l.dimRadius * viewport.gridSize,
-    }));
-    const inside: InsideFn = (p, poly) => poly.points.length >= 3 && isPointVisible(p, poly);
-    // Closed doors lie exactly on a sight polygon's boundary, so each viewer
-    // tests the point nudged 2px toward itself, as the door filter always has.
-    const canSee = (x: number, y: number) => viewers.some((v) => {
-      const dx = v.cx - x;
-      const dy = v.cy - y;
-      const d = Math.hypot(dx, dy) || 1;
-      return isSeen({ x: x + (dx / d) * 2, y: y + (dy / d) * 2 }, [v], lits, globalIllumination, inside);
-    });
+    const { canSee } = sightRule(myTokens, enabledLights, vision, globalIllumination, viewport.gridSize);
     return { vision, enabledLights, globalIllumination, canSee };
   }, [lightSources, wallSegments, currentMap?.globalIllumination]);
 
@@ -1567,7 +1547,14 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
     }
 
     // 9b. Spell areas (Spirit Guardians, Moonbeam, Web…), under the measuring tools.
-    if (spellZones.length > 0) drawZones(ctx, spellZones, viewport);
+    if (spellZones.length > 0) {
+      const g = currentMap.gridSize;
+      const standing = tokens.map((t) => ({
+        x: t.position.x * g, y: (currentMap.height - t.position.y - t.size.height) * g,
+        w: t.size.width * g, h: t.size.height * g,
+      }));
+      drawZones(ctx, spellZones, viewport, standing);
+    }
 
     // 10. Measurement overlays
     if (showRuler && effectiveRulerOrigin && hoverCoords) {
@@ -1854,7 +1841,9 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
           // turn a refused move into a way to find hidden creatures.
           if (userRole !== 'DM') {
             const blockedBy = blockingTokensAt(
-              tokens,
+              // Only one this player can see is named; one in the fog does
+              // not stop the move, which would give it away.
+              tokens.filter((t) => isTokenVisibleTo(t, tokenView)),
               draggedToken,
               { x: Math.floor(finalX), y: Math.floor(finalY) },
               characterHpCache
@@ -2640,45 +2629,7 @@ export default function MapCanvas({ onEditToken, viewSwitch }: MapCanvasProps) {
          on, and kept while a preview is on, so turning both off mid-preview
          still leaves the way back to the DM's view. */}
       {userRole === 'DM' && (dmPreviewPlayerView || (currentMap?.lightingEnabled ?? false) || fogEnabled) && (
-        <div className="absolute bottom-20 right-2 z-30 flex items-center gap-1">
-          {dmPreviewPlayerView && (
-            <select
-              value={previewSelection ? encodePreviewSelection(previewSelection) : ''}
-              onChange={(e) => setPreviewSelection(decodePreviewSelection(e.target.value))}
-              aria-label="Player or token to preview as"
-              className="px-2 py-1.5 rounded-sm text-xs bg-ink/85 text-paper border border-ink/40"
-            >
-              {previewChoices.length === 0 && <option value="">Nothing to preview</option>}
-              {(['players', 'tokens'] as const).map((group) => {
-                const entries = previewChoices.filter((o) => o.group === group);
-                if (entries.length === 0) return null;
-                return (
-                  <optgroup key={group} label={group === 'players' ? 'Players' : 'Tokens'}>
-                    {entries.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </optgroup>
-                );
-              })}
-            </select>
-          )}
-          <button
-            onClick={() => {
-              const next = !dmPreviewPlayerView;
-              if (next && previewSelection === null) setPreviewSelection(defaultPreviewSelection(campaign?.memberships ?? [], tokens));
-              setDmPreviewPlayerView(next);
-            }}
-            className={`px-3 py-1.5 rounded text-xs font-medium transition-colors border ${
-              dmPreviewPlayerView
-                ? 'bg-info/30 text-info-ink border-info/50'
-                // ink/paper invert together, so this stays a legible contrast
-                // chip over the map on both light and dark themes
-                : 'bg-ink/85 text-paper border-ink/40 hover:bg-ink'
-            }`}
-            title={dmPreviewPlayerView ? 'Back to DM view (see all)' : 'Preview this map as one of your players sees it'}
-            aria-label="Toggle DM player view preview"
-          >
-            {dmPreviewPlayerView ? '👁 DM View' : '🎭 Preview Player View'}
-          </button>
-        </div>
+        <PreviewControls preview={previewChoice} choices={previewChoices} memberships={campaign?.memberships ?? []} tokens={tokens} />
       )}
 
       {/* Ruler hint for players with no token */}

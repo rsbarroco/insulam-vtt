@@ -1,14 +1,17 @@
 /**
  * Initiative State Manager
- * In-memory store for per-campaign combat state.
+ * The combat state of each campaign, in memory.
  *
- * Why in-memory instead of DB?
- * Initiative order is ephemeral combat data that resets between combats.
- * Token initiative *values* are persisted via the token.initiative field in the
- * Map.tokens JSON (updated through the existing token update path).
- * The round counter and active combatant are transient and intentionally lost
- * on server restart — the DM can simply start a new combat.
+ * Every read is of the copy in memory, so a turn never waits on the database.
+ * Each change is written behind it (fightStore.ts), and the first use after a
+ * restart reads it back (`ensureFight`), so a fight goes on where it was. The
+ * initiative *values* are also on the tokens (`token.initiative` in
+ * Map.tokens).
  */
+
+import { z } from 'zod';
+import { forgetEveryFight, forgetFight, keepInFight, noteFight, touchFight } from './fightStore';
+import { CombatStateSchema } from './fightSchema';
 
 export interface CombatantEntry {
   tokenId: string;
@@ -79,6 +82,20 @@ export interface CombatState {
   marks: WeaponMark[];
   /** The areas spells left on the map (Spirit Guardians, Moonbeam, Web…; rules/dnd/spellZones.ts), until they end. */
   zones: SpellZone[];
+  /** The dead monsters (tokenIds) whose turns were passed over just before this one; sent to the DM alone, who can give one its turn. */
+  skipped?: string[];
+}
+
+/** What of the state the server keeps to itself: no client is sent it, and the page's own type has none of it. */
+export interface CombatState {
+  /** While a skipped creature has its turn after all: the turn that was interrupted for it, which goes on afterwards. */
+  held?: HeldTurn;
+}
+
+export interface HeldTurn {
+  tokenId: string;
+  round: number;
+  turn: TurnState;
 }
 
 /**
@@ -189,7 +206,7 @@ export interface WeaponMark {
 }
 
 /** The combat state as a member is sent it: an offered attack without where its target stood. */
-export type SentCombatState = Omit<CombatState, 'opportunities'> & {
+export type SentCombatState = Omit<CombatState, 'opportunities' | 'held'> & {
   opportunities: Array<Pick<OpportunityOffer, 'attackerId' | 'targetId' | 'reason'>>;
 };
 
@@ -211,6 +228,70 @@ export function freshTurn(): TurnState {
   return { movementSpent: 0, dashes: 0, action: null, bonusAction: false, attacks: 0 };
 }
 
+/** The marks that last until a number of their maker's turns have ended. */
+const countsEnds = (mark: WeaponMark) => mark.kind === 'vex' || mark.kind === 'rage' || mark.kind === 'studied' || mark.kind === 'innate' || (mark.kind === 'condition' && mark.ends === 'end');
+
+/** The acting combatant's turn ends: one turn less for the marks it made that count its turns. */
+function countTurnEnd(state: CombatState): void {
+  const ending = state.currentTokenId;
+  state.marks = state.marks
+    .map((mark) => (countsEnds(mark) && mark.attackerId === ending ? { ...mark, turnEndsLeft: mark.turnEndsLeft - 1 } : mark))
+    .filter((mark) => mark.turnEndsLeft > 0);
+}
+
+/** The zones of the combatant whose turn starts that the server times (Grease) and whose last round is over end. */
+export function endTimedZones(state: CombatState, tokenId: string): boolean {
+  const kept = (state.zones ?? []).filter((zone) => !(zone.casterId === tokenId && zone.endsRound !== undefined && state.round >= zone.endsRound));
+  if (kept.length === (state.zones ?? []).length) return false;
+  state.zones = kept;
+  return true;
+}
+
+/**
+ * Pass the turn on as `advanceTurn` does, past the creatures `dead` names. A
+ * dead creature's turn still starts and ends as the rules count turns: what
+ * lasts until its next turn, or a number of rounds from its turn, ends as it
+ * would have. It does nothing itself: no save repeated, no recharge rolled.
+ * With nobody left alive in the order nobody is passed over. A turn that was
+ * interrupted to give a skipped creature its own goes on instead.
+ */
+export function passTurnOn(state: CombatState, dead: ReadonlySet<string>): { resumed: boolean } {
+  const held = state.held;
+  state.held = undefined;
+  state.skipped = [];
+  if (held && held.tokenId !== state.currentTokenId && state.combatants.some((c) => c.tokenId === held.tokenId)) {
+    countTurnEnd(state);
+    state.currentTokenId = held.tokenId;
+    state.round = held.round;
+    state.turn = held.turn;
+    state.opportunities = [];
+    return { resumed: true };
+  }
+  advanceTurn(state);
+  if (state.combatants.every((c) => dead.has(c.tokenId))) return { resumed: false };
+  while (state.currentTokenId && dead.has(state.currentTokenId)) {
+    state.skipped.push(state.currentTokenId);
+    endTimedZones(state, state.currentTokenId);
+    advanceTurn(state);
+  }
+  return { resumed: false };
+}
+
+/** Give a creature that was just passed over its turn; the turn under way waits for it. False when it was not. */
+export function stepBackTo(state: CombatState, tokenId: string): boolean {
+  if (!state.skipped?.includes(tokenId) || !state.currentTokenId || !state.turn) return false;
+  // Below the acting combatant in the order, it was skipped before the round turned.
+  const place = (id: string | null) => state.combatants.findIndex((c) => c.tokenId === id);
+  const round = place(tokenId) > place(state.currentTokenId) ? state.round - 1 : state.round;
+  state.held = { tokenId: state.currentTokenId, round: state.round, turn: state.turn };
+  state.skipped = [];
+  state.currentTokenId = tokenId;
+  state.round = round;
+  state.turn = freshTurn();
+  state.opportunities = [];
+  return true;
+}
+
 /**
  * Pass the turn to the next combatant in the order, into a new round after
  * the last. The one whose turn begins has a fresh turn and its reaction
@@ -218,11 +299,7 @@ export function freshTurn(): TurnState {
  */
 export function advanceTurn(state: CombatState): void {
   // The turn that ends counts down a Vex its combatant made.
-  const ending = state.currentTokenId;
-  const countsEnds = (mark: WeaponMark) => mark.kind === 'vex' || mark.kind === 'rage' || mark.kind === 'studied' || mark.kind === 'innate' || (mark.kind === 'condition' && mark.ends === 'end');
-  state.marks = state.marks
-    .map((mark) => (countsEnds(mark) && mark.attackerId === ending ? { ...mark, turnEndsLeft: mark.turnEndsLeft - 1 } : mark))
-    .filter((mark) => mark.turnEndsLeft > 0);
+  countTurnEnd(state);
   const nextIndex = state.combatants.findIndex((c) => c.tokenId === state.currentTokenId) + 1;
   if (nextIndex >= state.combatants.length) {
     state.round += 1;
@@ -261,6 +338,7 @@ export function endedConditions(before: readonly WeaponMark[], after: readonly W
 }
 
 const campaignStates = new Map<string, CombatState>();
+keepInFight('combat', campaignStates, CombatStateSchema);
 
 /**
  * How many times each campaign's state has been replaced. A send reads the
@@ -295,6 +373,8 @@ const sends = new Map<string, number>();
 export function startSend(campaignId: string): number {
   const next = (sends.get(campaignId) ?? 0) + 1;
   sends.set(campaignId, next);
+  // Each action ends by sending the order: what it changed beside the state is kept too.
+  noteFight(campaignId);
   return next;
 }
 
@@ -309,6 +389,7 @@ export function latestSend(campaignId: string): number {
  * forgotten): what is allowed "once on each turn" is counted against it.
  */
 const turnSerials = new Map<string, { serial: number; seen: string }>();
+keepInFight('turnSerial', turnSerials, z.object({ serial: z.number().int(), seen: z.string() }), { outlives: true });
 
 function noteTurn(campaignId: string, state: CombatState | null): void {
   const seen = state ? `${state.active}:${state.round}:${state.currentTokenId ?? ''}` : '';
@@ -369,7 +450,12 @@ export function setState(campaignId: string, input: CombatStateInput): void {
     // A zone lasts while its caster is in the fight.
     zones: input.active ? (input.zones ?? []).filter((zone) => listed.has(zone.casterId)) : [],
   };
+  const skipped = input.active ? (input.skipped ?? []).filter((id) => listed.has(id)) : [];
+  if (skipped.length > 0) state.skipped = skipped;
+  else delete state.skipped;
+  if (!input.active || !input.held || !listed.has(input.held.tokenId)) delete state.held;
   campaignStates.set(campaignId, state);
+  touchFight(campaignId);
   noteTurn(campaignId, state);
   bump(campaignId);
   // A combatant that has left the order may be rolled for again when it
@@ -388,13 +474,11 @@ export function clearAllState(): void {
     bump(campaignId);
     noteTurn(campaignId, null);
   }
-  campaignStates.clear();
-  playerRolls.clear();
+  forgetEveryFight();
 }
 
 export function clearState(campaignId: string): void {
-  campaignStates.delete(campaignId);
-  playerRolls.delete(campaignId);
+  forgetFight(campaignId);
   noteTurn(campaignId, null);
   bump(campaignId);
 }
@@ -407,6 +491,7 @@ export function clearState(campaignId: string): void {
  * combatant leaving the order, or the fight ending, forgets its roll.
  */
 const playerRolls = new Map<string, Set<string>>();
+keepInFight('rolled', playerRolls, z.set(z.string()));
 
 /** Whether a player has rolled for this combatant in this fight. */
 export function playerHasRolled(campaignId: string, tokenId: string): boolean {
@@ -423,6 +508,7 @@ export function markPlayerRolled(campaignId: string, tokenId: string, rolled = t
   }
   if (rolled) marks.add(tokenId);
   else marks.delete(tokenId);
+  noteFight(campaignId);
 }
 
 /**
@@ -462,6 +548,13 @@ export function withoutCombatants(state: CombatState, gone: (entry: CombatantEnt
       currentTokenId = kept[0].tokenId;
       if (state.active) round += 1;
     }
+  }
+  // A skipped creature that had its turn after all has left: the turn it interrupted goes on.
+  const held = state.held;
+  if (held && currentTokenId !== state.currentTokenId && kept.some((c) => c.tokenId === held.tokenId)) {
+    return {
+      ...withoutCombatants({ ...state, held: undefined, currentTokenId: held.tokenId, round: held.round, turn: held.turn }, gone)!,
+    };
   }
   // The turn passed on with the combatant that left: the one now acting
   // starts its own, with its reaction back.
@@ -560,5 +653,6 @@ export function projectCombatState(
     marks: state.marks.filter((mark) => listed.has(mark.attackerId) && listed.has(mark.targetId)),
     // A zone is drawn for everyone who is shown its caster.
     zones: (state.zones ?? []).filter((zone) => listed.has(zone.casterId)),
+    ...(isDM && state.skipped && state.skipped.length > 0 ? { skipped: state.skipped } : {}),
   };
 }

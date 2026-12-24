@@ -4,6 +4,7 @@
 // click acts on, and which tokens stand in the way of a move.
 // ============================================
 
+import { downState } from '@/utils/downState';
 import type { Token } from '@/types';
 import { TokenLayer } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
@@ -48,6 +49,18 @@ export function isTokenDowned(
 ): boolean {
   const hp = effectiveTokenHp(token, characterHpCache);
   return hp !== null && hp.current <= 0;
+}
+
+/**
+ * Whether a token is dead: a character by its three failed death saves, and
+ * any other creature at zero hit points. A dying character is not, and stays
+ * among the targets of a spell.
+ */
+export function isTokenDead(
+  token: Token,
+  characterHpCache: Record<string, CharacterHpInfo>
+): boolean {
+  return downState(effectiveTokenHp(token, characterHpCache), Boolean(token.characterId)) === 'dead';
 }
 
 /**

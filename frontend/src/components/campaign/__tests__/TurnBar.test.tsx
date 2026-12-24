@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   userId: 'dm-1' as string,
   emitTurnUpdate: vi.fn(),
   emitTurnEnd: vi.fn(),
+  emitInitiativeNext: vi.fn(),
   rollDeathSave: vi.fn(),
   resolveAttack: vi.fn(),
   standUp: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock('@/contexts/CampaignContext', () => ({ useCampaign: () => ({ userRole: h
 // One socket for the life of the test, as the real context gives.
 const socket = {
   emitTurnUpdate: (...args: unknown[]) => h.emitTurnUpdate(...args),
+  emitInitiativeNext: (...args: unknown[]) => h.emitInitiativeNext(...args),
   emitTurnEnd: (...args: unknown[]) => h.emitTurnEnd(...args),
   rollDeathSave: (...args: unknown[]) => h.rollDeathSave(...args),
   resolveAttack: (...args: unknown[]) => h.resolveAttack(...args),
@@ -107,6 +109,18 @@ beforeEach(() => {
 });
 
 describe('TurnBar', () => {
+  it.each([false, true])('offers the DM alone the turn of a dead creature just skipped (collapsed: %s)', (collapsed) => {
+    if (collapsed) localStorage.setItem(TURN_BAR_COLLAPSED_KEY, '1');
+    fight({ skipped: ['ogre'] });
+    const { unmount } = render(<TurnBar />);
+    fireEvent.click(screen.getByRole('button', { name: "Back to Ogre's turn" }));
+    expect(h.emitInitiativeNext).toHaveBeenCalledWith('ogre');
+    unmount();
+    as('PLAYER', 'player-1');
+    render(<TurnBar />);
+    expect(screen.queryByText(/turn skipped/)).toBeNull();
+  });
+
   it('shows nothing outside combat', () => {
     fight({ active: false, currentTokenId: null, turn: null });
     const { container } = render(<TurnBar />);

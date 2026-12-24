@@ -12,6 +12,9 @@ function setup() {
     onCombatPromptClosed: vi.fn((cb: (data: { promptId: string }) => void) => {
       handlers['combat.promptClosed'] = cb as (data: unknown) => void;
     }),
+    on: vi.fn((event: string, cb: () => void) => {
+      handlers[event] = cb;
+    }),
     react: vi.fn().mockResolvedValue({ ok: true }),
     off: vi.fn(),
   };
@@ -30,7 +33,8 @@ function setup() {
     );
   const close = (promptId: string) =>
     act(() => handlers['combat.promptClosed']({ promptId, choice: null }));
-  return { socket, ask, close };
+  const rejoin = () => act(() => handlers['authenticated'](undefined));
+  return { socket, ask, close, rejoin };
 }
 
 describe('ReactionPrompt', () => {
@@ -55,6 +59,16 @@ describe('ReactionPrompt', () => {
     ask();
     fireEvent.click(screen.getByRole('button', { name: 'None' }));
     await waitFor(() => expect(socket.react).toHaveBeenCalledWith('p1', null));
+  });
+
+  it('drops what was asked before the page joined again, and shows what is still open', () => {
+    const { ask, rejoin } = setup();
+    ask();
+    ask({ promptId: 'p2', text: 'A second question.' });
+    rejoin();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    ask({ promptId: 'p2', text: 'A second question.' });
+    expect(screen.getByText('A second question.')).toBeInTheDocument();
   });
 
   it('goes away when the question is closed elsewhere', () => {

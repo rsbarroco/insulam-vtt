@@ -7,7 +7,7 @@ through the `pg` driver (`src/config/prismaClient.ts`).
 
 ## Models
 
-The schema is in [`schema.prisma`](./schema.prisma) — 22 models grouped by domain:
+The schema is in [`schema.prisma`](./schema.prisma) — 23 models grouped by domain:
 
 **User & auth**
 - `User` — accounts with optional MFA, which an administrator must turn on within 7 days
@@ -16,6 +16,7 @@ The schema is in [`schema.prisma`](./schema.prisma) — 22 models grouped by dom
 
 **Campaigns & membership**
 - `Campaign` — game-system, vibe settings, spirit-layer config, status
+- `CampaignFight` — the fight under way, as one versioned JSON document (`websocket/fightStore.ts`); a row only while there is one
 - `CampaignMembership` — join table with role (DM/PLAYER/SPECTATOR)
 - `CampaignInvitation` — pending/accepted/declined invites
 - `Session` — live game sessions with full state snapshots

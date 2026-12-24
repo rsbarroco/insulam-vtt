@@ -36,7 +36,9 @@
 // The invocations and the subclass features are read by name from the
 // sheet's features. The pact weapon is the attack the sheet's Pact of the
 // Blade names in brackets, "Pact of the Blade (Longsword)", or an attack
-// with "pact" in its own name; Fiendish Resilience's type is the one in its
+// with "pact" in its own name; a sheet that lists the invocation and has no
+// such attack is given one, made with Charisma: the weapon named, or a
+// Longsword until one is. Fiendish Resilience's type is the one in its
 // brackets, "Fiendish Resilience (Fire)". A sheet that names neither leaves
 // it to the table. Charisma for the pact weapon's rolls is what the sheet
 // writes in that attack's bonus and damage.
@@ -44,7 +46,8 @@
 // Pure.
 // ============================================
 
-import type { CombatAction, DamageComponent } from './actions';
+import type { CombatAction, DamageComponent, SheetAttack } from './actions';
+import { findSrdWeapon, weaponAttack } from '../../utils/srdWeapons';
 import { pactMagic } from './advancement';
 import { DAMAGE_TYPES, type DamageType } from './damage';
 import { readFeatures } from './featureEffects';
@@ -118,6 +121,31 @@ export function magicalCunning(sheet: Sheet): { ok: true; sheet: Sheet; summary:
   const spent = spendResource(restored.sheet, 'Magical Cunning');
   if (!spent.ok) return { ok: false, reason: spent.reason };
   return { ok: true, sheet: spent.sheet, summary: `Magical Cunning: ${restored.back} Pact Magic ${restored.back === 1 ? 'slot' : 'slots'} regained` };
+}
+
+/** The weapon Pact of the Blade conjures when the sheet names none. */
+const UNNAMED_PACT_WEAPON = 'Longsword';
+
+/**
+ * The sheet's attacks, with the pact weapon added when Pact of the Blade is on the sheet and none of them is it: the
+ * weapon conjured is proficient, and rolls with Charisma when that is the better ability.
+ */
+export function attacksWithPactWeapon(sheet: Sheet): SheetAttack[] {
+  const attacks = (Array.isArray(sheet.attacks) ? sheet.attacks : []) as SheetAttack[];
+  const wanted = named(sheet, 'Pact of the Blade');
+  if (wanted.length === 0) return attacks;
+  const isPact = (name: string) => /\bpact\b/.test(plain(name)) || wanted.includes(plain(name));
+  if (attacks.some((attack) => typeof attack.name === 'string' && isPact(attack.name))) return attacks;
+  const weapon = wanted.map((name) => (name ? findSrdWeapon(name) : null)).find((found) => found) ?? findSrdWeapon(UNNAMED_PACT_WEAPON);
+  if (!weapon) return attacks;
+  const charisma = abilityModifier(sheet, 'charisma');
+  const made = weaponAttack(weapon, {
+    str: Math.max(charisma, abilityModifier(sheet, 'strength')),
+    dex: Math.max(charisma, abilityModifier(sheet, 'dexterity')),
+    proficiencyBonus: typeof sheet.proficiencyBonus === 'number' ? sheet.proficiencyBonus : 2,
+    proficient: true,
+  });
+  return [...attacks, { ...made, name: `Pact Weapon (${weapon.name})` }];
 }
 
 /** Whether an action is an attack with the Warlock's pact weapon. */

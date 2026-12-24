@@ -736,8 +736,10 @@ class SocketClient {
     this.socket?.emit('initiative.start');
   }
 
-  emitInitiativeNext() {
-    this.socket?.emit('initiative.next');
+  /** Pass the turn on; with `backTo`, give a dead creature just passed over its turn after all. */
+  emitInitiativeNext(backTo?: string) {
+    if (backTo === undefined) this.socket?.emit('initiative.next');
+    else this.socket?.emit('initiative.next', { backTo });
   }
 
   emitInitiativeEnd() {

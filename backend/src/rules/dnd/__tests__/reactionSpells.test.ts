@@ -90,7 +90,7 @@ describe('Shield', () => {
     expect(again.outcome.armorClass).toBe(17);
     expect(again.dealt).toBe(0);
     expect(again.hp).toEqual({ current: 20, max: 20, temp: 0 });
-    expect(again.summary).toBe('Greatclub vs Mage (AC 17): miss');
+    expect(again.summary).toBe('Greatclub vs Mage (AC 17): miss with 14 (d20 8 + 6)');
   });
 });
 

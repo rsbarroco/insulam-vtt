@@ -7,7 +7,8 @@ import { useMemo } from 'react';
 import { useGameStore } from '@/stores/gameStore';
 import type { Token } from '@/types';
 import type { DrawnZone } from './layers/drawZones';
-import { zoneCells, zoneLabelCell } from './zoneCells';
+import { areaSquares } from '@/utils/areaSquares';
+import { zoneLook } from './zoneLook';
 import { footprintOf } from './zoneTerrain';
 
 interface ZoneMap {
@@ -42,8 +43,8 @@ export function useSpellZones(
         return {
           id: zone.id,
           spell: zone.spell,
-          cells: zoneCells(zone, caster, board),
-          label: zoneLabelCell(zone, caster),
+          cells: areaSquares(zone, caster, board),
+          look: zoneLook(zone),
           // A wall's burning side, and a wall nobody moves through, are drawn apart.
           ...(zone.hot ? { hot: zone.hot.filter(inside) } : {}),
           ...(zone.blocks ? { blocks: true } : {}),

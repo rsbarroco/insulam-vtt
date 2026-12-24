@@ -47,6 +47,7 @@ import { blankScene, checkScene, GROUNDS, isEmptyScene, readScene, type Ground, 
 import { buildReadyScene, isReadyScene, READY_SCENES } from '../utils/readyScenes';
 import { heightsWithBlocked, releaseOpened, resizeScene, settleBlocking } from '../utils/sceneBlocking';
 import { errorMessage } from '../utils/errors';
+import { ensureFight } from '../websocket/fightStore';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { readTokens, toJson } from '../utils/prisma-json';
@@ -291,6 +292,7 @@ const VALID_DISPLAY_MODES: readonly string[] = TOKEN_DISPLAY_MODES;
  * failure here must not fail the request that changed the token.
  */
 async function resendInitiativeFor(campaignId: string, tokenId: string): Promise<void> {
+  await ensureFight(campaignId);
   if (!getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId)) return;
   try {
     await sendInitiativeState(getSocketInstance(), campaignId);
@@ -1342,6 +1344,7 @@ router.delete('/:id', campaignDM, async (req: AuthenticatedRequest, res: Respons
     }
 
     // Combatants that stood on it leave the order with it.
+    await ensureFight(campaignId);
     if (removeCombatants(campaignId, (c) => c.mapId === id)) {
       await resendInitiative(campaignId, { evenWhenEmpty: true });
     }
@@ -2047,6 +2050,7 @@ router.post('/:id/tokens/move', campaignDM, async (req: AuthenticatedRequest, re
 
     // A combatant follows its token: the order names the map each entry's
     // token is on, and the tracker looks for it there.
+    await ensureFight(campaignId);
     const state = getCombatState(campaignId);
     const inOrder = state.combatants.some((c) => wanted.has(c.tokenId));
     if (inOrder) {
@@ -2131,6 +2135,7 @@ router.delete('/:id/tokens/:tokenId', campaignDM, async (req: AuthenticatedReque
     // The entry goes with the token, and the order is sent again without it.
     // Any other token's deletion can move its controller between planes (a
     // player's spirit-layer token), so the order is sent again then too.
+    await ensureFight(campaignId);
     if (removeCombatants(campaignId, (c) => c.tokenId === tokenId)) {
       await resendInitiative(campaignId, { evenWhenEmpty: true });
     } else {

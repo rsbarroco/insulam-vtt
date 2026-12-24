@@ -364,6 +364,28 @@ export default function TurnBar() {
     />
   );
 
+  // The dead creatures passed over just now: the DM sees it, and may give one its turn.
+  const skipped = isDM
+    ? (combat.skipped ?? []).flatMap((id) => combat.combatants.find((entry) => entry.tokenId === id) ?? [])
+    : [];
+  const skippedLine = skipped.length > 0 && (
+    <span className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 w-full text-xs text-ink-muted">
+      Dead, turn skipped:
+      {skipped.map((entry) => (
+        <button
+          key={entry.tokenId}
+          type="button"
+          className="text-accent-ink font-medium underline max-w-40 truncate"
+          title={`Give ${entry.name} its turn now; this turn goes on afterwards`}
+          aria-label={`Back to ${entry.name}'s turn`}
+          onClick={() => socket.emitInitiativeNext(entry.tokenId)}
+        >
+          {entry.name}
+        </button>
+      ))}
+    </span>
+  );
+
   if (collapsed) {
     // Reactions this viewer may take stay visible as a cue to open the bar.
     const waiting = offers.length + readied.length;
@@ -407,6 +429,7 @@ export default function TurnBar() {
           </Button>
         )}
         {toggle}
+        {skippedLine}
       </div>
     );
   }
@@ -869,6 +892,7 @@ export default function TurnBar() {
           End turn
         </Button>
       )}
+      {skippedLine}
     </div>
   );
 }

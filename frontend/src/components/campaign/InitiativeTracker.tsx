@@ -39,6 +39,8 @@ import { useToast } from '@/contexts/ToastContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { downState } from '@/utils/downState';
+import DownBadge from '@/components/campaign/DownBadge';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Modal from '@/components/ui/Modal';
 import CharacterContextMenu from '@/components/campaign/CharacterContextMenu';
@@ -198,6 +200,11 @@ function CombatantRow({
   const dodging = useGameStore((state) => state.combat.dodging.includes(entry.tokenId));
   const marks = useGameStore((state) => state.combat.marks);
   const marked = markLabels(marks, entry.tokenId);
+  // A character's hit points follow its sheet, with how it stands at 0.
+  const characterId = useGameStore((state) => state.tokens[entry.tokenId]?.characterId);
+  const sheetHp = useGameStore((state) => (characterId ? state.characterHp[characterId] : undefined));
+  const hp = sheetHp ?? entry.hp;
+  const down = downState(hp, Boolean(characterId));
 
   useEffect(() => {
     if (editing) {
@@ -279,9 +286,6 @@ function CombatantRow({
         : <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-warm-amber' : 'bg-transparent'}`} />
       }
 
-      {/* Active dot always shown for DM too, alongside grip */}
-      {isDM && <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-warm-amber' : 'bg-transparent'}`} />}
-
       {/* Token image */}
       {entry.imageUrl ? (
         <img
@@ -308,18 +312,18 @@ function CombatantRow({
           <button
             type="button"
             data-combatant-name={entry.tokenId}
-            title={hasSheet ? 'Double-click to open the sheet, or right-click for the sheet and rolls' : 'Right-click for rolls'}
+            title={`${name}. ${hasSheet ? 'Double-click to open the sheet, or right-click for the sheet and rolls' : 'Right-click for rolls'}`}
             onClick={(e) => {
               if (e.detail !== 0) return;
               const rect = e.currentTarget.getBoundingClientRect();
               onOpenMenu(entry.tokenId, rect.left, rect.bottom, true);
             }}
-            className={`block max-w-full text-left text-sm font-medium truncate rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand/50 ${isActive ? 'text-accent-ink' : 'text-brand-ink'}`}
+            className={`block max-w-full text-left text-sm font-medium leading-tight line-clamp-2 break-words rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand/50 ${isActive ? 'text-accent-ink' : 'text-brand-ink'}`}
           >
             {name}
           </button>
         ) : (
-          <div className={`text-sm font-medium truncate ${isActive ? 'text-accent-ink' : 'text-brand-ink'}`}>
+          <div title={name} className={`text-sm font-medium leading-tight line-clamp-2 break-words ${isActive ? 'text-accent-ink' : 'text-brand-ink'}`}>
             {name}
           </div>
         )}
@@ -339,11 +343,39 @@ function CombatantRow({
             {marked.join(' · ')}
           </div>
         )}
-        {entry.hp && (
-          <div className="text-xs text-stone-gray">
-            HP {entry.hp.current}/{entry.hp.max}
-          </div>
-        )}
+        {/* The hit points and the row's buttons share a line, so the name has the whole width. */}
+        <div className="flex flex-wrap items-center gap-x-2">
+          {hp && (
+            <span className="text-xs text-stone-gray">
+              HP {hp.current}/{hp.max}
+            </span>
+          )}
+          {down && <DownBadge state={down} />}
+          {/* Actions. Rolling and removing are gated separately: a player may roll
+              for their own combatant, but only the DM decides who is in the fight. */}
+          {(canRoll || isDM) && (
+            <div className="ml-auto flex items-center gap-1 shrink-0">
+              {canRoll && (
+                <button
+                  onClick={() => onRoll(entry.tokenId)}
+                  title={isDM ? 'Roll initiative for this token' : 'Roll your initiative'}
+                  className="p-1 rounded-sm hover:bg-moss-green/10 text-stone-gray hover:text-brand-ink transition-colors"
+                >
+                  <Dices className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {isDM && (
+                <button
+                  onClick={() => onRemove(entry.tokenId)}
+                  title="Remove from initiative"
+                  className="p-1 rounded-sm hover:bg-danger/10 text-stone-gray hover:text-danger-ink transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Disposition icon */}
@@ -352,7 +384,7 @@ function CombatantRow({
       </span>
 
       {/* Initiative value — editable for DM */}
-      <div className="shrink-0 w-12 text-right">
+      <div className="shrink-0 min-w-8 text-right">
         {isDM && editing ? (
           <input
             ref={inputRef}
@@ -384,31 +416,6 @@ function CombatantRow({
           </span>
         )}
       </div>
-
-      {/* Actions. Rolling and removing are gated separately: a player may roll
-          for their own combatant, but only the DM decides who is in the fight. */}
-      {(canRoll || isDM) && (
-        <div className="flex items-center gap-1 shrink-0">
-          {canRoll && (
-            <button
-              onClick={() => onRoll(entry.tokenId)}
-              title={isDM ? 'Roll initiative for this token' : 'Roll your initiative'}
-              className="p-1 rounded-sm hover:bg-moss-green/10 text-stone-gray hover:text-brand-ink transition-colors"
-            >
-              <Dices className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {isDM && (
-            <button
-              onClick={() => onRemove(entry.tokenId)}
-              title="Remove from initiative"
-              className="p-1 rounded-sm hover:bg-danger/10 text-stone-gray hover:text-danger-ink transition-colors"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -689,7 +696,7 @@ export default function InitiativeTracker() {
             {combatState.active && currentCombatant && (
               <div className="flex items-center gap-2 px-3 py-2 bg-warm-amber/10 border border-warm-amber/30 rounded-lg">
                 <div className="w-2 h-2 rounded-full bg-warm-amber animate-pulse shrink-0" />
-                <span className="text-xs font-semibold text-accent-ink truncate">
+                <span className="min-w-0 break-words text-xs font-semibold text-accent-ink">
                   {tokenDisplayName(currentCombatant)}'s turn
                 </span>
               </div>

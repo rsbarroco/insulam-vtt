@@ -49,13 +49,17 @@ test('creates a campaign and opens its table, with a live connection through the
   const socket = await live;
   expect(socket.isClosed()).toBe(false);
 
-  // On a phone the table opens behind a notice; past it, the table fits the
-  // screen. The session rail's tab names (hidden text) once sat 200 pixels
-  // past the edge there, so the whole page scrolled sideways.
+  // A phone opens straight on the map, with nothing in front of it, and the
+  // side panels lie over it. The session rail's tab names (hidden text) once
+  // sat 200 pixels past the edge there, so the whole page scrolled sideways.
   if (testInfo.project.name === 'phone') {
-    await page.getByRole('button', { name: 'Continue anyway' }).click();
-    await expect(page.getByRole('heading', { name: 'Desktop Required' })).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Desktop Required' })).toHaveCount(0);
     expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+    await page.getByRole('button', { name: 'Show session panel' }).click();
+    await expect(page.getByRole('button', { name: 'Hide session panel' }).first()).toBeVisible();
+    expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+    await page.getByRole('button', { name: 'Hide session panel' }).first().click();
+    await expect(page.getByRole('button', { name: 'Show session panel' })).toBeVisible();
   }
   // The source offer stays visible without making the fullscreen table scroll,
   // including when ProtectedRoute shows an administrator MFA banner.

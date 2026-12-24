@@ -986,8 +986,8 @@ export const Pathfinder2eCharacterEditor: React.FC<Pathfinder2eCharacterEditorPr
               buttons. */}
           <div className="flex items-start space-x-4 min-w-0">
             {allowTokenPicture && (
-            <div className="shrink-0 relative group">
-              <input type="file" id="token-upload" accept="image/*" onChange={handleTokenImageChange} className="hidden" />
+            <div className="shrink-0 relative group rounded-full has-focus-visible:ring-4 has-focus-visible:ring-brand">
+              <input type="file" id="token-upload" accept="image/*" aria-label="Token picture" onChange={handleTokenImageChange} className="sr-only" />
               <label htmlFor="token-upload" className="cursor-pointer block relative">
                 {tokenImagePreview ? (
                   <img src={tokenImagePreview} alt={formData.characterName || 'Character'} className="w-40 h-40 rounded-full border-4 border-white/20 object-cover" />

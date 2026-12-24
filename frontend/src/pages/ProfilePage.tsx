@@ -686,8 +686,10 @@ export default function ProfilePage() {
           <div className="flex items-start gap-6">
             {/* Avatar */}
             <div className="shrink-0">
-              <div
-                className="relative group cursor-pointer"
+              <button
+                type="button"
+                aria-label="Change avatar"
+                className="relative group block rounded-full cursor-pointer focus-visible:ring-4 focus-visible:ring-brand"
                 onClick={() => fileInputRef.current?.click()}
               >
                 {avatarDisplayUrl ? (
@@ -708,7 +710,7 @@ export default function ProfilePage() {
                     <Upload className="w-6 h-6 text-white" />
                   )}
                 </div>
-              </div>
+              </button>
               <input
                 ref={fileInputRef}
                 type="file"

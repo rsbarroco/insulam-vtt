@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SpellZone } from '@/types';
 import { zoneTerrain } from '../zoneTerrain';
-import { zoneCells } from '../zoneCells';
+import { areaSquares } from '@/utils/areaSquares';
 
 const board = { feetPerSquare: 5, diagonalRule: 'flat' as const, cols: 30, rows: 30 };
 const zone = (over: Partial<SpellZone>): SpellZone => ({
@@ -80,7 +80,7 @@ describe('zoneTerrain', () => {
       blocks: true,
     });
     expect(zoneTerrain([wall], mover, noCaster, board)!({ x: 3, y: 4 }).blocked).toBe(true);
-    expect(zoneCells(wall, null, board)).toEqual([
+    expect(areaSquares(wall, null, board)).toEqual([
       { x: 3, y: 3 },
       { x: 3, y: 4 },
     ]);

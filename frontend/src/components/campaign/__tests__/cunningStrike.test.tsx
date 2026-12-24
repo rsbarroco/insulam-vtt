@@ -37,10 +37,11 @@ function renderMenu(cunningStrike: Array<'poison' | 'trip' | 'withdraw'>) {
 describe('AttackMenu Cunning Strike', () => {
   it('sends the effect chosen with the attack', async () => {
     const socket = renderMenu(['trip', 'withdraw']);
-    const select = await screen.findByRole('combobox', { name: 'Cunning Strike' });
+    fireEvent.click(await screen.findByText('Greataxe'));
+    const select = screen.getByRole('combobox', { name: 'Cunning Strike' });
     expect(screen.queryByRole('option', { name: 'Poison (−1d6)' })).toBeNull();
     fireEvent.change(select, { target: { value: 'trip' } });
-    fireEvent.click(screen.getByText('Greataxe'));
+    fireEvent.click(screen.getByRole('button', { name: 'Attack with Greataxe' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -53,7 +54,7 @@ describe('AttackMenu Cunning Strike', () => {
 
   it('is not offered without it', async () => {
     renderMenu([]);
-    await screen.findByText('Greataxe');
+    fireEvent.click(await screen.findByText('Greataxe'));
     expect(screen.queryByRole('combobox', { name: 'Cunning Strike' })).toBeNull();
   });
 });

@@ -19,6 +19,16 @@ describe('extractCharacterHp', () => {
     ).toEqual({ current: 11, max: 27, temp: 4 });
   });
 
+  it('says how a D&D character at 0 stands: dying, stable or dead', () => {
+    const at0 = (deathSaves?: unknown) => extractCharacterHp('DND_5E', { hp: { maximum: 27, current: 0, temporary: 0 }, deathSaves })?.down;
+    expect(at0()).toBe('dying');
+    expect(at0({ successes: 2, failures: 2 })).toBe('dying');
+    expect(at0({ successes: 3, failures: 0 })).toBe('stable');
+    expect(at0({ successes: 1, failures: 3 })).toBe('dead');
+    expect(extractCharacterHp('PATHFINDER_2E', { hp: { maximum: 20, current: 0, temporary: 0 } })).toEqual({ current: 0, max: 20, temp: 0 });
+    expect(sameCharacterHp({ current: 0, max: 9, temp: 0, down: 'dying' }, { current: 0, max: 9, temp: 0, down: 'dead' })).toBe(false);
+  });
+
   it('reads top-level hp for Pathfinder 2e', () => {
     expect(
       extractCharacterHp('PATHFINDER_2E', { hp: { maximum: 20, current: 20, temporary: 0 } })

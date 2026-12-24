@@ -43,7 +43,8 @@ function renderMenu() {
 describe('AttackMenu Eldritch Blast beams', () => {
   it('fires every beam at the target, one attack roll after another', async () => {
     const socket = renderMenu();
-    fireEvent.click(await screen.findByRole('button', { name: 'All 2 beams' }));
+    fireEvent.click(await screen.findByText('Eldritch Blast'));
+    fireEvent.click(screen.getByRole('button', { name: 'All 2 beams' }));
     await waitFor(() => expect(socket.resolveAttack).toHaveBeenCalledTimes(2));
     expect(socket.resolveAttack).toHaveBeenCalledWith({
       attackerId: 'hero',

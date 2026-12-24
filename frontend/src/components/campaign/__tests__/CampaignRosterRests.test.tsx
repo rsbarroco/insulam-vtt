@@ -85,3 +85,38 @@ it('offers no rest to a character that is not a D&D 5e one', async () => {
   expect(await screen.findByRole('button', { name: 'View Character Sheet' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /rest/i })).not.toBeInTheDocument();
 });
+
+it('offers the features used at a rest only to a sheet that has them', async () => {
+  await openMenu("Ash's hero");
+  await screen.findByRole('button', { name: 'Finish short rest' });
+  const names = [/Sorcerous Restoration/, /Magical Cunning/, /Arcane or Natural Recovery/];
+  for (const name of names) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+});
+
+it('offers Magical Cunning to the Warlock whose sheet lists it', async () => {
+  const members = roster();
+  members[1].characters[1].restFeatures = ['Magical Cunning'];
+  getCampaignCharacters.mockResolvedValue({ roster: members });
+  await openMenu("Ash's hero");
+  await userEvent.click(await screen.findByRole('button', { name: /Magical Cunning/ }));
+  await waitFor(() => expect(rest).toHaveBeenCalledWith('ash-hero', 'magicalCunning'));
+  fireEvent.contextMenu(screen.getByText("Ash's hero"), { clientX: 40, clientY: 40 });
+  expect(screen.queryByRole('button', { name: /Sorcerous Restoration/ })).not.toBeInTheDocument();
+});
+
+it('asks the DM before a rest in the middle of a fight', async () => {
+  useGameStore.setState((state) => ({ combat: { ...state.combat, active: true } }));
+  await openMenu("Ash's hero");
+  await userEvent.click(await screen.findByRole('button', { name: 'Long rest' }));
+  expect(rest).not.toHaveBeenCalled();
+  await userEvent.click(await screen.findByRole('button', { name: 'Give the rest' }));
+  await waitFor(() => expect(rest).toHaveBeenCalledWith('ash-hero', 'long'));
+});
+
+it('marks a character at 0 hit points: dying, stable or dead', async () => {
+  const members = roster();
+  members[1].characters[1].hp = { current: 0, max: 10, temp: 0, down: 'stable' };
+  getCampaignCharacters.mockResolvedValue({ roster: members });
+  render(<CampaignRoster />);
+  expect(await screen.findByText('Stable')).toBeInTheDocument();
+});

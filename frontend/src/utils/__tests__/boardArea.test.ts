@@ -4,8 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { areaCells, standsIn } from '../boardArea';
-import { zoneCells } from '@/components/campaign/map/zoneCells';
-import type { SpellZone } from '@/types';
+import { areaSquares } from '../areaSquares';
 
 const board = { cols: 20, rows: 20, feetPerSquare: 5 };
 const at = (x: number, y: number, size = 1) => ({
@@ -15,23 +14,41 @@ const at = (x: number, y: number, size = 1) => ({
 const sorted = (cells: Set<string>) => [...cells].sort();
 
 describe('areaCells', () => {
-  it('centres a sphere on the creature aimed at', () => {
+  it('centres a sphere on the creature aimed at, by the grid’s own distance', () => {
     const cells = areaCells({ shape: 'sphere', sizeFeet: 10 }, at(0, 0), at(10, 10), board);
-    expect(cells.has('10,10')).toBe(true);
     expect(cells.has('12,10')).toBe(true);
     expect(cells.has('13,10')).toBe(false);
-    // Two squares on the diagonal are 14 ft away, beyond 10.
-    expect(cells.has('12,12')).toBe(false);
-    expect(cells.has('11,11')).toBe(true);
-    expect(cells.size).toBe(13);
+    // With flat diagonals two squares on the diagonal are 10 ft.
+    expect(cells.has('12,12')).toBe(true);
+    expect(cells.size).toBe(25);
     expect(cells.has('0,0')).toBe(false);
   });
 
-  it('covers a 20-foot radius sphere roughly as the circle it is', () => {
-    const cells = areaCells({ shape: 'sphere', sizeFeet: 20 }, at(0, 0), at(10, 10), board);
-    // Area of the circle in squares: pi * 4^2 = 50.3.
-    expect(cells.size).toBeGreaterThanOrEqual(45);
-    expect(cells.size).toBeLessThanOrEqual(53);
+  it('shows the squares the zone it places will take, by the map’s diagonal rule', () => {
+    for (const diagonalRule of ['flat', 'alternating'] as const) {
+      for (const shape of ['sphere', 'cylinder', 'cube', 'emanation'] as const) {
+        const cells = areaCells({ shape, sizeFeet: 20 }, at(5, 5), at(10, 10, 3), {
+          ...board,
+          diagonalRule,
+        });
+        const zone = areaSquares(
+          { shape, sizeFeet: 20, center: { x: 11, y: 11 } },
+          { x: 5, y: 5, width: 1, height: 1 },
+          { ...board, diagonalRule }
+        );
+        expect(sorted(cells)).toEqual(zone.map(({ x, y }) => `${x},${y}`).sort());
+      }
+    }
+  });
+
+  it('leaves the corners out of a sphere where diagonals alternate', () => {
+    const cells = areaCells({ shape: 'sphere', sizeFeet: 20 }, at(0, 0), at(10, 10), {
+      ...board,
+      diagonalRule: 'alternating',
+    });
+    expect(cells.has('14,14')).toBe(false);
+    expect(cells.has('14,10')).toBe(true);
+    expect(cells.size).toBeLessThan(81);
   });
 
   it('runs a line one square wide from the caster towards the target', () => {
@@ -65,8 +82,8 @@ describe('areaCells', () => {
   it('makes a cube an even number of squares wide that wide, on the squares its zone takes', () => {
     // Web is a 20-foot Cube: 4 by 4, never 5 by 5.
     const cells = areaCells({ shape: 'cube', sizeFeet: 20 }, at(0, 0), at(10, 10), board);
-    const zone = zoneCells(
-      { shape: 'cube', sizeFeet: 20, center: { x: 10, y: 10 } } as SpellZone,
+    const zone = areaSquares(
+      { shape: 'cube', sizeFeet: 20, center: { x: 10, y: 10 } },
       null,
       { ...board, diagonalRule: 'flat' }
     );

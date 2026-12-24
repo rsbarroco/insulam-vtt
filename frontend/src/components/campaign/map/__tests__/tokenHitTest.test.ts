@@ -11,6 +11,7 @@ import { describe, it, expect } from 'vitest';
 import {
   tokenCoversCell,
   effectiveTokenHp,
+  isTokenDead,
   isTokenDowned,
   pickTokenAt,
   pickMovableTokenAt,
@@ -101,6 +102,17 @@ describe('isTokenDowned', () => {
   it('follows the character sheet over the stale copy on the token', () => {
     const token = makeToken('a', { characterId: 'char-1', hp: alive });
     expect(isTokenDowned(token, { 'char-1': downed })).toBe(true);
+  });
+});
+
+describe('isTokenDead', () => {
+  it('is true of a creature at 0, and of a character whose death saves ran out', () => {
+    expect(isTokenDead(makeToken('a', { hp: downed }), {})).toBe(true);
+    expect(isTokenDead(makeToken('a', { hp: alive }), {})).toBe(false);
+    const hero = makeToken('h', { characterId: 'char-1' });
+    expect(isTokenDead(hero, { 'char-1': { ...downed, down: 'dying' } })).toBe(false);
+    expect(isTokenDead(hero, { 'char-1': { ...downed, down: 'stable' } })).toBe(false);
+    expect(isTokenDead(hero, { 'char-1': { ...downed, down: 'dead' } })).toBe(true);
   });
 });
 

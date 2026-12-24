@@ -61,7 +61,7 @@ describe('Potent Cantrip', () => {
     expect(result.dealt).toBe(7);
     expect(result.hp?.current).toBe(23);
     expect(result.outcome.hit).toBe(false);
-    expect(result.summary).toContain('miss, half damage: 7 fire damage');
+    expect(result.summary).toContain('miss with 12 (d20 5 + 7), half damage: 7 fire damage');
     expect(result.bonuses).toContain('Potent Cantrip');
   });
 

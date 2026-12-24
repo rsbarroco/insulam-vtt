@@ -21,13 +21,13 @@ import { canControlToken } from '../../services/permissions';
 import { ackFrom, refuseRequest, type SocketAck } from '../ack';
 import { broadcastMapData, withinCeiling, type Token } from '../shared';
 import { bestEffort, campaignSockets, emitCharacterUpdated, stillInCampaign } from '../utils';
-import { getState as getCombatState, setState as setCombatState, someoneActing, turnSerial, type SpellZone, type WeaponMark } from '../initiativeState';
-import { inZone, moveThrough, nearWall, wallLayout, withinMove, zoneDamage, zoneEndsRound, zoneSpellOf, type WallPlacement, type ZoneBoard } from '../../rules/dnd/spellZones';
+import { getState as getCombatState, setState as setCombatState, endTimedZones, someoneActing, turnSerial, type SpellZone, type WeaponMark } from '../initiativeState';
+import { inZone, middleSquare, moveThrough, nearWall, wallLayout, withinMove, zoneDamage, zoneEndsRound, zoneSaveDeals, zoneSpellOf, type WallPlacement, type ZoneBoard } from '../../rules/dnd/spellZones';
 import { randomUUID } from 'crypto';
 import { resendInitiativeState } from './initiative';
 import { applyHpDelta } from './characters';
 import { CombatActionsSchema, CombatAttackSchema, CombatCheckSchema, CombatDeathSaveSchema, CombatFallSchema, CombatFeatureSchema, CombatRestSchema, CombatStandSchema, CombatSaveSchema, CombatHelpSchema, CombatReadySchema, CombatConcentrateSchema, CombatHealSchema, CombatUndoSchema, CombatReactSchema, CombatZoneSchema } from '../../validators/combat';
-import { actionsFromSheet, actionsFromStatBlock, defencesFromStatBlock, legendaryUses, type AreaOfEffect, type CombatAction, type DamageComponent, type SheetAttack } from '../../rules/dnd/actions';
+import { actionsFromSheet, actionsFromStatBlock, defencesFromStatBlock, legendaryUses, type AreaOfEffect, type CombatAction, type DamageComponent } from '../../rules/dnd/actions';
 import { castWithSlot, concentrationSpellsOf, findSpell, spellMechanics, freeCastOf, freeCastsLeft, slotsLeft, spellActionsFromSheet, spellSaveDCFor, withSlotSpent, type SheetSpellcasting, type Spell } from '../../rules/dnd/spells';
 import { chosenConditions, immuneByStatBlock, spellConditionsOf, targetableType, type SpellConditions } from '../../rules/dnd/spellConditions';
 import { resolveSave, type SaveResult } from '../../rules/dnd/resolveSave';
@@ -119,6 +119,7 @@ import {
   eldritchSmiteDamage,
   FIENDISH_VIGOR_TEMPORARY_HIT_POINTS,
   fiendishResilience,
+  attacksWithPactWeapon,
   hasOwnLuckLeft,
   HURL_THROUGH_HELL,
   HURL_THROUGH_HELL_DAMAGE,
@@ -149,6 +150,7 @@ import {
   hasHeroicInspiration, hasHeroicWarrior, HEROIC_INSPIRATION, rerolledSave, resourcefulLongRest, withHeroicInspiration,
 } from '../../rules/dnd/heroicInspiration';
 import { onTurnEnd, onTurnStart } from '../turnHooks';
+import { keepTurnMemory, type HunterTurn, type ReadiedAttack, type TurnAttacks, type TurnTokens } from '../turnMemory';
 import { commitUndo, prepareUndo, restoreSnapshot, takeLastUndo, undoCount } from '../combatUndo';
 import { multiattackSteps, type MultiattackStep } from '../../rules/dnd/multiattack';
 import { hasSteadyAim, hasTurnFeature, steadyAimRefusal, turnFeatureEffect, type TurnFeature } from '../../rules/dnd/bonusActions';
@@ -182,8 +184,8 @@ interface ActionSummary {
   cost: CombatAction['cost'];
   /** Present when the VTT can make the attack roll. */
   attack: { kind: 'melee' | 'ranged'; bonus: number; reachFeet?: number; rangeFeet?: { normal: number; long: number | null }; damage: string } | null;
-  /** For a spell: its level, and for a levelled one the slot levels the caster can cast it with now; `noSlot` for a stat block's, cast with no slot. */
-  spell: { level: number; slotLevels: number[]; noSlot?: true } | null;
+  /** For a spell: its level, and for a levelled one the slot levels the caster can cast it with now; `noSlot` for a stat block's, cast with no slot. `verbal`: it has a Verbal component; `concentration`: it takes the caster's. */
+  spell: { level: number; slotLevels: number[]; noSlot?: true; verbal?: true; concentration?: true } | null;
   /**
    * Present when the VTT can roll the targets' saving throws. `conditions`: what a failed save gives (a spell of
    * spellConditions.ts), or `chooseCondition`, one of which the caster picks; `targetsPerSlot`: one creature more for
@@ -261,8 +263,18 @@ function damageText(action: CombatAction): string {
   return (action.attack?.damage ?? []).map(damageLine).filter(Boolean).join(' + ');
 }
 
+/** What the menu says of a spell beyond its numbers: a Verbal component (a Silence stops it) and Concentration. */
+function spellMarks(cast: NonNullable<CombatAction['spell']>): { verbal?: true; concentration?: true } {
+  const spell = findSpell(cast.id);
+  return {
+    ...((cast.components ?? spell?.components ?? []).includes('V') ? { verbal: true as const } : {}),
+    ...(spell?.concentration ? { concentration: true as const } : {}),
+  };
+}
+
 function summarizeAction(action: CombatAction, index: number, slots: Record<number, number>, spent: readonly string[] = []): ActionSummary {
   const attack = action.attack;
+  const zoneRow = action.spell && action.source === 'spell' ? zoneSpellOf(action.spell) : null;
   return {
     ...(action.recharge ? { recharge: { min: action.recharge, ready: !spent.includes(action.name) } } : {}),
     ...(action.heal
@@ -281,10 +293,11 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
       : null,
     spell: action.spell
       ? action.freeCast
-        ? { level: action.spell.level, slotLevels: [], noSlot: true }
+        ? { level: action.spell.level, slotLevels: [], noSlot: true, ...spellMarks(action.spell) }
         : {
             level: action.spell.level,
             slotLevels: Object.keys(slots).map(Number).filter((level) => action.spell!.level > 0 && level >= action.spell!.level),
+            ...spellMarks(action.spell),
           }
       : null,
     save: action.save
@@ -292,7 +305,7 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
           ability: action.save.ability,
           dc: action.save.dc,
           halfOnSuccess: action.save.halfOnSuccess,
-          damage: (action.save.damage ?? []).map(damageLine).filter(Boolean).join(' + '),
+          damage: zoneRow && !zoneSaveDeals(zoneRow) ? '' : (action.save.damage ?? []).map(damageLine).filter(Boolean).join(' + '),
           rangeFeet: action.rangeFeet,
           area: action.area,
           ...(action.maxTargets !== undefined ? { maxTargets: action.maxTargets } : {}),
@@ -312,7 +325,7 @@ function summarizeAction(action: CombatAction, index: number, slots: Record<numb
     ...(action.areaHeal ? { areaHeal: `${action.areaHeal.count}d${action.areaHeal.sides}` } : {}),
     ...(action.darts ? { darts: { count: action.darts.count, damage: damageLine(action.darts.damage), rangeFeet: action.rangeFeet ?? 120 } } : {}),
     ...(() => {
-      const row = action.spell && action.source === 'spell' ? zoneSpellOf(action.spell) : null;
+      const row = zoneRow;
       if (!row) return {};
       return {
         zone: {
@@ -360,7 +373,7 @@ function actionsOf(token: Token, sheet: Record<string, unknown> | null): CombatA
   const base = form
     ? actionsFromStatBlock(form.statBlock as unknown as Parameters<typeof actionsFromStatBlock>[0])
     : sheet
-    ? [...actionsFromSheet({ attacks: (sheet.attacks ?? []) as SheetAttack[] }), ...withPotentSpellcasting(sheet, withInvocations(sheet, spellActionsFromSheet(sheet as SheetSpellcasting))), ...channelDivinityActions(sheet), ...paladinChannelActions(sheet), ...intimidatingPresenceActions(sheet)]
+    ? [...actionsFromSheet({ attacks: attacksWithPactWeapon(sheet) }), ...withPotentSpellcasting(sheet, withInvocations(sheet, spellActionsFromSheet(sheet as SheetSpellcasting))), ...channelDivinityActions(sheet), ...paladinChannelActions(sheet), ...intimidatingPresenceActions(sheet)]
     : token.statBlock
       ? [...actionsFromStatBlock(token.statBlock as Parameters<typeof actionsFromStatBlock>[0]), ...statBlockSpellActions(token.statBlock as Parameters<typeof statBlockSpellActions>[0])]
       : [];
@@ -517,7 +530,7 @@ async function applyDealt(
         const saves = deathSavesAfterDamage(readDeathSaves(sheet.deathSaves), before, change.hp.current, hit.critical === true);
         const data = saves ? { ...counted, deathSaves: saves } : counted;
         const updated = await tx.character.update({ where: { id: characterId }, data: { data: toJson(data) } });
-        return { hp: change.hp, sheetChanged: saves || relentlessRage ? updated : null, endured: false };
+        return { hp: extractCharacterHp(DND, data) ?? change.hp, sheetChanged: saves || relentlessRage ? updated : null, endured: false };
       });
       if (relentlessRage) {
         notes.push(`${relentlessRage.line}${applied && 'raged' in applied && applied.raged !== undefined ? `, ${applied.raged} Hit Points` : ''}`);
@@ -584,6 +597,7 @@ async function relentlessRageSave(
     token,
     text: `${token.name} drops to 0 Hit Points while raging (${dealt} damage). Relentless Rage is a DC ${dc} Constitution save.`,
     options: ['Relentless Rage'],
+    standing: 'part',
   });
   if (choice !== 'Relentless Rage') return null;
   const exhaustion = typeof sheet.exhaustionLevel === 'number' ? sheet.exhaustionLevel : undefined;
@@ -634,6 +648,7 @@ async function offerRetaliation(
     token: damaged,
     text: `${source.name} deals ${dealt} damage to ${damaged.name} from within 5 feet.`,
     options: ['Retaliation'],
+    standing: 'yes',
   });
   if (choice !== 'Retaliation') return;
   const combat = getCombatState(campaignId);
@@ -1007,6 +1022,7 @@ async function offerHellishRebuke(
     token: damaged,
     text: `${source.name} deals ${dealt} damage to ${damaged.name} from within ${REACTION_SPELL_FEET} feet.`,
     options: casts.map((cast) => cast.option),
+    standing: 'yes',
   });
   const cast = casts.find((way) => way.option === choice);
   if (!cast) return;
@@ -2153,10 +2169,10 @@ async function spendHitDieOf(io: Server, campaignId: string, characterId: string
   return `${name} spends a Hit Point Die (d${die.sides} rolled ${die.rolled}) and regains ${die.regained} Hit Points`;
 }
 
-const readiedAttacks = new Map<string, Map<string, { targetId: string; action: number; name: string; trigger: string }>>();
+const readiedAttacks = new Map<string, Map<string, ReadiedAttack>>();
 
 /** Who has used Stunning Strike on the current turn of each campaign's combat. */
-const stunningStrikes = new Map<string, { turn: string; tokens: Set<string> }>();
+const stunningStrikes = new Map<string, TurnTokens>();
 
 function stunUsed(campaignId: string, tokenId: string): boolean {
   const turn = sneakTurnOf(campaignId);
@@ -2173,7 +2189,7 @@ function useStun(campaignId: string, tokenId: string): void {
 }
 
 /** Who has dealt its Frenzy damage on the current turn of each campaign's combat. */
-const frenzies = new Map<string, { turn: string; tokens: Set<string> }>();
+const frenzies = new Map<string, TurnTokens>();
 
 function frenzyUsed(campaignId: string, tokenId: string): boolean {
   const turn = sneakTurnOf(campaignId);
@@ -2190,8 +2206,8 @@ function useFrenzy(campaignId: string, tokenId: string): void {
 }
 
 /** Who has used Primal Strike, and who Wild Resurgence's spell slot for a use, on the current turn of each campaign's combat. */
-const primalStrikes = new Map<string, { turn: string; tokens: Set<string> }>();
-const resurgences = new Map<string, { turn: string; tokens: Set<string> }>();
+const primalStrikes = new Map<string, TurnTokens>();
+const resurgences = new Map<string, TurnTokens>();
 
 function usedThisTurn(kept: Map<string, { turn: string; tokens: Set<string> }>, campaignId: string, tokenId: string): boolean {
   const turn = sneakTurnOf(campaignId);
@@ -2208,10 +2224,10 @@ function useThisTurn(kept: Map<string, { turn: string; tokens: Set<string> }>, c
 }
 
 /** Who has had damage taken off by the Resistance spell on the current turn of each campaign's combat. */
-const spellResistances = new Map<string, { turn: string; tokens: Set<string> }>();
+const spellResistances = new Map<string, TurnTokens>();
 
 /** Who has used Brutal Strike on the current turn of each campaign's combat. */
-const brutalStrikes = new Map<string, { turn: string; tokens: Set<string> }>();
+const brutalStrikes = new Map<string, TurnTokens>();
 
 function brutalUsed(campaignId: string, tokenId: string): boolean {
   const turn = sneakTurnOf(campaignId);
@@ -2228,7 +2244,7 @@ function useBrutal(campaignId: string, tokenId: string): void {
 }
 
 /** Who has used Savage Attacker on the current turn of each campaign's combat. */
-const savageAttacks = new Map<string, { turn: string; tokens: Set<string> }>();
+const savageAttacks = new Map<string, TurnTokens>();
 
 function savageUsed(campaignId: string, tokenId: string): boolean {
   const turn = sneakTurnOf(campaignId);
@@ -2245,17 +2261,6 @@ function useSavage(campaignId: string, tokenId: string): void {
 }
 
 /** What each attacker has done this turn that a weapon's extra attack follows from. */
-interface TurnAttacks {
-  turn: string;
-  /** Hits with a weapon whose Cleave mastery the attacker uses. */
-  cleaveHits: Array<{ attackerId: string; targetId: string }>;
-  /** The Light weapons each attacker has attacked with, and whether one has Nick. */
-  lightWeapons: Map<string, Array<{ name: string; nick: boolean }>>;
-  cleaved: Set<string>;
-  lightExtra: Set<string>;
-  /** The Unarmed Strikes each Monk has left from Flurry of Blows this turn. */
-  flurry: Map<string, number>;
-}
 const turnAttacks = new Map<string, TurnAttacks>();
 
 /** This turn's record for a campaign, fresh when the turn has moved on; null outside combat. */
@@ -2270,18 +2275,6 @@ function turnAttacksOf(campaignId: string): TurnAttacks | null {
 }
 
 /** What a turn remembers for a Hunter: the attacks made on it, and the once-per-turn features used. */
-interface HunterTurn {
-  turn: string;
-  /** Each attack made this turn, and the weapon it was made with (null for a spell or an Unarmed Strike). */
-  attacked: Array<{ attackerId: string; targetId: string; weapon: string | null }>;
-  /** Each attack roll that hit this turn: Multiattack Defense answers the attacker's others. */
-  hits: Array<{ attackerId: string; targetId: string }>;
-  colossus: Set<string>;
-  hordeBroken: Set<string>;
-  superiorPrey: Set<string>;
-  /** Superior Hunter's Defense: the damage types each Hunter resists until the turn ends. */
-  resisting: Map<string, DamageType[]>;
-}
 const hunterTurns = new Map<string, HunterTurn>();
 
 /** This turn's record for a campaign, fresh when the turn has moved on; null outside combat. */
@@ -2372,7 +2365,7 @@ function attackAbilityModifier(action: CombatAction, token: Token, sheet: Record
 }
 
 /** The turn in each campaign whose Sneak Attacks have been dealt, and by whom: once on each turn. */
-const sneakAttacks = new Map<string, { turn: string; tokens: Set<string> }>();
+const sneakAttacks = new Map<string, TurnTokens>();
 
 /** The turn a Sneak Attack now would be dealt on; null outside combat, where nothing counts turns. */
 function sneakTurnOf(campaignId: string): string | null {
@@ -2395,7 +2388,7 @@ function useSneakAttack(campaignId: string, tokenId: string): void {
 }
 
 /** The turn in each campaign whose Divine Strikes have been dealt, and by whom: once on each of the Cleric's turns. */
-const divineStrikes = new Map<string, { turn: string; tokens: Set<string> }>();
+const divineStrikes = new Map<string, TurnTokens>();
 
 function divineStrikeUsed(campaignId: string, tokenId: string): boolean {
   const turn = sneakTurnOf(campaignId);
@@ -2995,18 +2988,18 @@ async function setHeroicInspiration(campaignId: string, characterId: string | nu
 }
 
 /** Who has used Punch and Grab (Grappler) on the current turn of each campaign's combat. */
-const punchGrabs = new Map<string, { turn: string; tokens: Set<string> }>();
+const punchGrabs = new Map<string, TurnTokens>();
 
-/** Who has turned a miss into a hit with Peerless Aim (Boon of Combat Prowess), until the start of its next turn: "campaign:token". */
-const peerlessAims = new Set<string>();
+/** Who has turned a miss into a hit with Peerless Aim (Boon of Combat Prowess), until the start of its next turn. */
+const peerlessAims = new Map<string, Set<string>>();
 
 /** Whether a creature's Peerless Aim is spent. Outside a fight nothing counts turns, and the limit is the table's. */
 function peerlessAimUsed(campaignId: string, tokenId: string): boolean {
   if (!getCombatState(campaignId).active) {
-    peerlessAims.delete(`${campaignId}:${tokenId}`);
+    peerlessAims.delete(campaignId);
     return false;
   }
-  return peerlessAims.has(`${campaignId}:${tokenId}`);
+  return peerlessAims.get(campaignId)?.has(tokenId) ?? false;
 }
 
 /** The creature a token is Grappled by, when an Unarmed Strike's Grapple gave it the condition it still has; null otherwise. */
@@ -3418,7 +3411,7 @@ onTurnStart(heroicRallyAtTurnStart);
  * Peerless Aim (Boon of Combat Prowess) is back as its holder's turn starts.
  */
 async function heroicWarriorAtTurnStart(_io: Server, _socket: AuthenticatedSocket, campaignId: string, tokenId: string): Promise<void> {
-  peerlessAims.delete(`${campaignId}:${tokenId}`);
+  peerlessAims.get(campaignId)?.delete(tokenId);
   const mapId = getCombatState(campaignId).combatants.find((entry) => entry.tokenId === tokenId)?.mapId;
   const map = mapId ? await prisma.map.findUnique({ where: { id: mapId } }) : null;
   const token = map ? readTokens(map.tokens).find((t) => t.id === tokenId) : undefined;
@@ -3997,17 +3990,28 @@ async function spendAfterSave(io: Server, campaignId: string, targetTokens: read
 // ============================================
 
 /** The creatures that have made a zone's save on the current turn, by zone: "a creature makes this save only once per turn". */
-const zoneSaves = new Map<string, { serial: number; ids: Set<string> }>();
+const zoneSaves = new Map<string, { turn: string; zones: Map<string, Set<string>> }>();
+
+/** The creatures whose zone save is being resolved now, waiting on an answer perhaps, as "turn:zone:creature": not made twice. */
+const zoneSavesOpen = new Set<string>();
 
 function savedThisTurn(campaignId: string, zoneId: string): Set<string> {
-  const key = `${campaignId}:${zoneId}`;
-  const serial = turnSerial(campaignId);
-  const kept = zoneSaves.get(key);
-  if (kept && kept.serial === serial) return kept.ids;
-  const fresh = { serial, ids: new Set<string>() };
-  zoneSaves.set(key, fresh);
-  return fresh.ids;
+  const turn = `${turnSerial(campaignId)}`;
+  let kept = zoneSaves.get(campaignId);
+  if (kept?.turn !== turn) {
+    kept = { turn, zones: new Map() };
+    zoneSaves.set(campaignId, kept);
+  }
+  const saved = kept.zones.get(zoneId) ?? new Set<string>();
+  kept.zones.set(zoneId, saved);
+  return saved;
 }
+
+// What the turns have used goes with the fight across a restart of the server.
+keepTurnMemory({
+  tokens: { stunningStrikes, frenzies, primalStrikes, resurgences, spellResistances, brutalStrikes, savageAttacks, sneakAttacks, divineStrikes, punchGrabs },
+  warlockTurnUses, turnAttacks, hunterTurns, zoneSaves, readiedAttacks, actionSurges, peerlessAims, endedSpells,
+});
 
 const zoneBoard = (map: { feetPerSquare: number; diagonalRule: string }): ZoneBoard => ({
   feetPerSquare: map.feetPerSquare,
@@ -4084,6 +4088,8 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
   const row = zoneSpellOf(spell);
   if (!spell || !row || !zone.save || row.visual) return;
   const once = row.oncePerTurn ? savedThisTurn(campaignId, zone.id) : null;
+  const serial = turnSerial(campaignId);
+  const openSave = (tokenId: string) => `${serial}:${zone.id}:${tokenId}`;
   const map = await prisma.map.findUnique({ where: { id: zone.mapId } });
   if (!map) return;
   const tokens = readTokens(map.tokens);
@@ -4094,7 +4100,7 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
   const sheets: Array<Record<string, unknown> | null> = [];
   for (const target of targets) {
     const token = tokens.find((t) => t.id === target.id);
-    if (!token || once?.has(token.id)) continue;
+    if (!token || once?.has(token.id) || (once && zoneSavesOpen.has(openSave(token.id)))) continue;
     const sheet = await sheetOf(token, campaignId);
     // A token with nothing to save with (no sheet, no stat block) is the table's.
     if (saveBonusOf(token, sheet, ability) === null) continue;
@@ -4104,7 +4110,8 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
     sheets.push(sheet);
   }
   if (due.length === 0) return;
-  for (const token of due) once?.add(token.id);
+  // Kept as made once the save stands: a server stopped while a question about it waits has it made again.
+  if (once) for (const token of due) zoneSavesOpen.add(openSave(token.id));
   const action: CombatAction = {
     name: spell.name,
     cost: 'action',
@@ -4137,6 +4144,10 @@ async function zoneStrike(io: Server, socket: AuthenticatedSocket, campaignId: s
   // What a failed save lets a creature do (Indomitable, Heroic or Bardic Inspiration, Countercharm…), as for combat.save.
   const chain = await afterSaveChain(io, campaignId, { map, tokens, saveRequest, result: rolled, targetTokens: due, targetSheets: sheets, auras, action, ability });
   if ('error' in chain) return;
+  for (const token of due) {
+    once?.add(token.id);
+    zoneSavesOpen.delete(openSave(token.id));
+  }
   await spendAfterSave(io, campaignId, due, chain);
   const { result } = chain;
   const endured = await applyDealt(io, campaignId, map.id, result.targets.map((target, index) => ({ token: due[index], sheet: sheets[index], dealt: target.dealt, hp: target.hp })));
@@ -4310,11 +4321,7 @@ async function zonesAtTurn(io: Server, socket: AuthenticatedSocket, campaignId: 
   const combat = getCombatState(campaignId);
   if (!combat.active || (combat.zones ?? []).length === 0) return;
   if (when === 'start') {
-    const ended = combat.zones.filter((zone) => zone.casterId === tokenId && zone.endsRound !== undefined && combat.round >= zone.endsRound);
-    if (ended.length > 0) {
-      combat.zones = combat.zones.filter((zone) => !ended.includes(zone));
-      setCombatState(campaignId, combat);
-    }
+    if (endTimedZones(combat, tokenId)) setCombatState(campaignId, combat);
   }
   for (const zone of [...getCombatState(campaignId).zones]) {
     const row = zoneSpellOf(findSpell(zone.spell));
@@ -4949,6 +4956,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       let result = resolveAttack(attackRequest);
       if (!result.ok) return refuseRequest(socket, ack, result.reason);
+      // The once-a-turn features this roll uses, noted when the roll stands: every question before that may still end it.
+      const usedByRoll: Array<() => void> = [];
       // Shield, as the rules have it: asked of the target's player once the attack hits and before its damage is
       // shown, and only when +5 to its Armor Class would make the hit a miss. The same roll is decided again.
       let shieldSlot = null as ReactionCast | null;
@@ -5180,7 +5189,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           })
         );
         if (chosen) {
-          useThisTurn(primalStrikes, campaignId, attackerId);
+          usedByRoll.push(() => useThisTurn(primalStrikes, campaignId, attackerId));
           result = withExtraDamage(result, target, action.name, {
             label: `Primal Strike (${chosen.charAt(0).toUpperCase()}${chosen.slice(1)})`,
             damage: { roll: primal, type: chosen },
@@ -5311,8 +5320,10 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         const resisted = superiorDefenseType(choice);
         if (resisted) {
           result = withReaction(result, target, action.name, { kind: 'resist', type: resisted, label: SUPERIOR_DEFENSE });
-          const hunt = hunterTurnOf(campaignId);
-          hunt?.resisting.set(targetId, [...(hunt.resisting.get(targetId) ?? []), resisted]);
+          usedByRoll.push(() => {
+            const hunt = hunterTurnOf(campaignId);
+            hunt?.resisting.set(targetId, [...(hunt.resisting.get(targetId) ?? []), resisted]);
+          });
         }
       }
       // Resistance: once a turn, 1d4 off a hit's damage of the type chosen as it was cast.
@@ -5320,7 +5331,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (resisting && result.outcome.hit && result.dealt > 0 && !usedThisTurn(spellResistances, campaignId, targetId)) {
         const before = result;
         result = withReaction(result, target, action.name, { kind: 'reduce', reduction: { label: 'Resistance', roll: { count: 1, sides: 4, bonus: 0 }, types: [resisting] } });
-        if (result !== before) useThisTurn(spellResistances, campaignId, targetId);
+        if (result !== before) usedByRoll.push(() => useThisTurn(spellResistances, campaignId, targetId));
       }
       // Superior Hunter's Prey: once per turn, damage to the marked creature can spread the mark's extra damage.
       const spread =
@@ -5328,6 +5339,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           ? await superiorHuntersPrey(io, campaignId, map, tokens, attackerToken, attackerSheet, targetToken, socket.role === 'DM')
           : null;
       const undo = await prepareUndo(campaignId, map.id, [attackerToken.characterId, targetToken.characterId, ...(spread ? [spread.token.characterId] : []), ...(cutting ? [cutting.bard.characterId] : [])]);
+      for (const use of usedByRoll) use();
       // Cutting Words taken: the Bard's use of Bardic Inspiration and its Reaction. Peerless Skill that hit: the use.
       if (cutting) {
         await spendSheetUse(campaignId, cutting.bard, 'Bardic Inspiration');
@@ -5427,7 +5439,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       }
       if (luckSpent) await spendSheetUse(campaignId, attackerToken, 'Stroke of Luck');
       if (heroicSpent) await setHeroicInspiration(campaignId, attackerToken.characterId, false);
-      if (peerlessAim && getCombatState(campaignId).active) peerlessAims.add(`${campaignId}:${attackerId}`);
+      if (peerlessAim && getCombatState(campaignId).active) peerlessAims.set(campaignId, new Set(peerlessAims.get(campaignId)).add(attackerId));
       if (result.halvedBy || result.reducedBy) await spendReaction(io, campaignId, targetId);
       if (reckless && !alreadyReckless) {
         const now = getCombatState(campaignId);
@@ -5464,6 +5476,33 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         now.marks = now.marks.map((mark) => (mark === staggered || (mark.kind === 'stunning' && mark.targetId === targetId) ? { ...mark, action: 'used' } : mark));
         setCombatState(campaignId, now);
       }
+      // The attack is spent here, with its damage in and before the questions that follow it: a server stopped while one
+      // of them waits keeps an attack that is whole.
+      // An attack of the Attack action with another weapon: the pact weapon's extra attacks are not for this turn.
+      if (!extra && !readied && !offer && acting && weapon && !pactWeapon && attackerSheet && pactWeaponAttacks(attackerSheet) > 1) useWarlock(campaignId, OFF_PACT, attackerId);
+      // What the turn remembers for the extra attacks that follow.
+      if (record && !offer && turnNow.currentTokenId === attackerId) {
+        if (extra === 'flurry') record.flurry.set(attackerId, (record.flurry.get(attackerId) ?? 1) - 1);
+        else if (extra === 'cleave') record.cleaved.add(attackerId);
+        else if (extra === 'light') record.lightExtra.add(attackerId);
+        else if (weapon) {
+          if (result.outcome.hit && extrasOf(action).includes('cleave')) record.cleaveHits.push({ attackerId, targetId });
+          if (action.attack?.light) {
+            record.lightWeapons.set(attackerId, [...(record.lightWeapons.get(attackerId) ?? []), { name: action.name, nick: action.mastery === 'Nick' }]);
+          }
+        }
+      }
+      if (legendaryTaken) {
+        spendLegendary(campaignId, attackerId);
+        await resendInitiativeState(io, campaignId);
+      } else if (offer || ready) await spendReaction(io, campaignId, attackerId);
+      else if (extra === 'light' && !nicked) {
+        spendBonusAction(campaignId, attackerId);
+        await resendInitiativeState(io, campaignId);
+      } else if (meta?.quickened) {
+        spendBonusAction(campaignId, attackerId);
+        await resendInitiativeState(io, campaignId);
+      } else if (!extra) await spendAction(io, campaignId, attackerId, weapon ? 'Attack' : 'Magic', weapon);
       // Stunning Strike: once a turn, when a Monk weapon or an Unarmed Strike hits, the Monk's player is asked;
       // it spends a Focus Point, and the target makes a Constitution save.
       const stunLines: string[] = [];
@@ -5482,6 +5521,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           token: attackerToken,
           text: `${attackerToken.name} hits ${targetToken.name} with ${action.name}.`,
           options: ['Stunning Strike'],
+          standing: 'yes',
         })) === 'Stunning Strike';
       if (stun && attackerSheet) {
         useStun(campaignId, attackerId);
@@ -5531,6 +5571,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           token: attackerToken,
           text: `${attackerToken.name} hits ${targetToken.name} with an Unarmed Strike. Punch and Grab also grapples it.`,
           options: ['Punch and Grab'],
+          standing: 'yes',
         })) === 'Punch and Grab'
       ) {
         useThisTurn(punchGrabs, campaignId, attackerId);
@@ -5551,6 +5592,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           token: attackerToken,
           text: `${attackerToken.name} hits ${targetToken.name} with a Flurry of Blows strike. Open Hand Technique:`,
           options: OPEN_HAND_OPTIONS,
+          standing: 'yes',
         });
         const dc = monkSaveDC(attackerSheet);
         // A Stunned creature fails Strength and Dexterity saves: the Stunning Strike just before counts.
@@ -5650,6 +5692,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           token: attackerToken,
           text: `${attackerToken.name}'s ${action.name} hits ${targetToken.name}.`,
           options: ['Repelling Blast'],
+          standing: 'yes',
         })) === 'Repelling Blast'
       ) {
         const squares = Math.max(1, Math.round(10 / (map.feetPerSquare || 5)));
@@ -5665,6 +5708,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           token: attackerToken,
           text: `${attackerToken.name} hits ${targetToken.name} with ${action.name}.`,
           options,
+          standing: 'yes',
         });
         const paid =
           choice === HURL_THROUGH_HELL
@@ -5723,31 +5767,6 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           brutalLines.push(`Hamstring Blow: ${targetToken.name}'s Speed is ${HAMSTRING_FEET} ft lower until ${attackerToken.name}'s next turn`);
         }
       }
-      // An attack of the Attack action with another weapon: the pact weapon's extra attacks are not for this turn.
-      if (!extra && !readied && !offer && acting && weapon && !pactWeapon && attackerSheet && pactWeaponAttacks(attackerSheet) > 1) useWarlock(campaignId, OFF_PACT, attackerId);
-      // What the turn remembers for the extra attacks that follow.
-      if (record && !offer && turnNow.currentTokenId === attackerId) {
-        if (extra === 'flurry') record.flurry.set(attackerId, (record.flurry.get(attackerId) ?? 1) - 1);
-        else if (extra === 'cleave') record.cleaved.add(attackerId);
-        else if (extra === 'light') record.lightExtra.add(attackerId);
-        else if (weapon) {
-          if (result.outcome.hit && extrasOf(action).includes('cleave')) record.cleaveHits.push({ attackerId, targetId });
-          if (action.attack?.light) {
-            record.lightWeapons.set(attackerId, [...(record.lightWeapons.get(attackerId) ?? []), { name: action.name, nick: action.mastery === 'Nick' }]);
-          }
-        }
-      }
-      if (legendaryTaken) {
-        spendLegendary(campaignId, attackerId);
-        await resendInitiativeState(io, campaignId);
-      } else if (offer || ready) await spendReaction(io, campaignId, attackerId);
-      else if (extra === 'light' && !nicked) {
-        spendBonusAction(campaignId, attackerId);
-        await resendInitiativeState(io, campaignId);
-      } else if (meta?.quickened) {
-        spendBonusAction(campaignId, attackerId);
-        await resendInitiativeState(io, campaignId);
-      } else if (!extra) await spendAction(io, campaignId, attackerId, weapon ? 'Attack' : 'Magic', weapon);
       // An attack by or on a token the players are not shown goes to the DM alone.
       const secret = hiddenFromPlayers(attackerToken) || hiddenFromPlayers(targetToken);
       const extraLabel = offer?.reason
@@ -6070,7 +6089,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.REST — A D&D 5e character of the campaign rests. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends. A `long` rest with `tokenId` instead of `characterId` is a stat-block creature's (a token with no character sheet on the current map), and with `allTokens: true` every such token's on that map: Hit Points back to the maximum, Temporary Hit Points ended, the uses a day in `metadata.dailyUses` given back and its Recharge and Legendary marks cleared; the DM only, undone with `combat.undo`.
+   * COMBAT.REST — A D&D 5e character of the campaign rests. While a fight is on, a player's `short` and `shortFinish` are refused; the DM's are not. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends. A `long` rest with `tokenId` instead of `characterId` is a stat-block creature's (a token with no character sheet on the current map), and with `allTokens: true` every such token's on that map: Hit Points back to the maximum, Temporary Hit Points ended, the uses a day in `metadata.dailyUses` given back and its Recharge and Legendary marks cleared; the DM only, undone with `combat.undo`.
    */
   socket.on('combat.rest', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6083,6 +6102,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       const { characterId: named, tokenId, allTokens, kind, recover, restore } = parsed.data;
       const isDM = socket.role === 'DM';
       if (kind === 'long' && !isDM) return refuseRequest(socket, ack, 'A Long Rest is the DM’s to give');
+      if (!isDM && (kind === 'short' || kind === 'shortFinish') && getCombatState(campaignId).active) {
+        return refuseRequest(socket, ack, 'A Short Rest takes an hour, not one for the middle of a fight. The DM can give one');
+      }
       // A stat-block creature's token, or all of them on the map on screen.
       if (tokenId || allTokens) {
         const map = await currentMap(campaignId);
@@ -7061,7 +7083,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (zoneOptions?.spared?.some((id) => !tokens.some((t) => t.id === id))) return refuseRequest(socket, ack, 'A spared creature is not on the map');
       if (zoneOptions?.wall && !zoneRow?.wall) return refuseRequest(socket, ack, `${action.name} makes no wall`);
       if (zoneRow?.wall && !zoneOptions?.wall) return refuseRequest(socket, ack, `Say where ${action.name} goes: a line to a square, or a ring`);
-      const zoneCenter = zoneRow && zoneRow.area.shape !== 'emanation' ? (point ?? (targetTokens[0] ? standing(targetTokens[0]).cell : null)) : null;
+      const zoneCenter = zoneRow && zoneRow.area.shape !== 'emanation' ? (point ?? (targetTokens[0] ? middleSquare(standing(targetTokens[0])) : null)) : null;
       if (zoneRow && zoneRow.area.shape !== 'emanation') {
         if (!zoneCenter) return refuseRequest(socket, ack, `Aim ${action.name} at a square`);
         // A wall's both ends are within range.
@@ -7567,7 +7589,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         const revived = outcome.result === 'revived';
         const next = { ...sheet, deathSaves: outcome.saves, ...(revived ? { hp: { ...(sheet.hp as object), current: 1 } } : {}) };
         const updated = await tx.character.update({ where: { id: characterId }, data: { data: toJson(next) } });
-        return { outcome, updated, hp: revived ? { current: 1, max: hp.max, temp: hp.temp } : null };
+        return { outcome, updated, hp: extractCharacterHp(DND, next) };
       });
       if ('refusal' in rolled) return refuseRequest(socket, ack, rolled.refusal!);
 

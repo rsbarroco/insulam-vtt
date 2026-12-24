@@ -5,9 +5,10 @@ import { BRAND } from '@/config/brand';
 // Includes password strength validation and confirmation
 // ============================================
 
-import { useState, FormEvent } from 'react';
+import { useEffect, useState, FormEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
+import { api } from '@/services/api';
 import {
   isValidEmail,
   isStrongPassword,
@@ -37,6 +38,21 @@ export default function RegisterPage() {
     password?: string;
     confirmPassword?: string;
   }>({});
+
+  // Whether the site takes no new accounts, asked as the page opens, so nobody
+  // fills the form in for nothing. A failed read leaves the form: the server
+  // says no to it all the same.
+  const [closed, setClosed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    api
+      .getRegistrationStatus()
+      .then((status) => current && setClosed(!status.allowRegistration))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, []);
 
   // Password strength
   const passwordStrength = password ? getPasswordStrength(password) : null;
@@ -167,6 +183,15 @@ export default function RegisterPage() {
           </p>
         </div>
 
+        {closed && (
+          <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-4 text-center">
+            <p className="text-sm font-medium text-ink">Registration is closed.</p>
+            <p className="mt-1 text-sm text-ink-muted">
+              This site takes no new accounts now. Ask its administrator for one.
+            </p>
+          </div>
+        )}
+
         {/* Error Alert */}
         {error && (
           <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
@@ -175,7 +200,7 @@ export default function RegisterPage() {
         )}
 
         {/* Register Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {!closed && <form onSubmit={handleSubmit} className="space-y-4">
           {/* Display Name Input */}
           <div>
             <label
@@ -352,7 +377,7 @@ export default function RegisterPage() {
               'Create Account'
             )}
           </Button>
-        </form>
+        </form>}
 
         {/* Login Link */}
         <div className="text-center">

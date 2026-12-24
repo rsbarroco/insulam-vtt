@@ -16,11 +16,11 @@
  *
  * A square counts when any square under the creature's footprint is in the
  * area. The server keeps what each zone does (`difficult`, `halvesSpeed`,
- * `blocks`); the squares are zoneCells.ts's.
+ * `blocks`); the squares are utils/areaSquares.ts's.
  */
 
 import type { SpellZone, Token } from '@/types';
-import { zoneCells, type Cell, type Footprint, type ZoneBoard } from './zoneCells';
+import { areaSquares, type Cell, type Footprint, type ZoneBoard } from '@/utils/areaSquares';
 
 /** What moving into a footprint at a cell costs or forbids, from the spell areas. */
 export interface ZoneStep {
@@ -64,7 +64,7 @@ export function zoneTerrain(
   for (const zone of zones) {
     if (!zone.difficult && !zone.halvesSpeed && !zone.blocks) continue;
     const affected = !zone.spared.includes(mover.id) && zone.casterId !== mover.id;
-    for (const cell of zoneCells(zone, casterOf(zone), board)) {
+    for (const cell of areaSquares(zone, casterOf(zone), board)) {
       const key = `${cell.x},${cell.y}`;
       if (zone.blocks) blocked.add(key);
       if (zone.difficult) extra.set(key, Math.max(extra.get(key) ?? 0, zone.difficult));

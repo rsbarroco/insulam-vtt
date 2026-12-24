@@ -16,7 +16,7 @@ import type socketService from '@/services/socket';
 import type { CombatPrompt } from '@/types';
 
 interface ReactionPromptProps {
-  socket: Pick<typeof socketService, 'onCombatPrompt' | 'onCombatPromptClosed' | 'react' | 'off'>;
+  socket: Pick<typeof socketService, 'onCombatPrompt' | 'onCombatPromptClosed' | 'react' | 'on' | 'off'>;
 }
 
 export default function ReactionPrompt({ socket }: ReactionPromptProps) {
@@ -28,9 +28,14 @@ export default function ReactionPrompt({ socket }: ReactionPromptProps) {
       setPrompts((open) => [...open.filter((p) => p.promptId !== prompt.promptId), prompt]);
     const closed = ({ promptId }: { promptId: string }) =>
       setPrompts((open) => open.filter((p) => p.promptId !== promptId));
+    // Joining again (a dropped connection, a restarted server): what was asked
+    // before may have been settled meanwhile. The server asks again what is still open.
+    const rejoined = () => setPrompts([]);
+    socket.on('authenticated', rejoined);
     socket.onCombatPrompt(asked);
     socket.onCombatPromptClosed(closed);
     return () => {
+      socket.off('authenticated', rejoined);
       socket.off('combat.prompt', asked);
       socket.off('combat.promptClosed', closed);
     };

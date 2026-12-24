@@ -6,12 +6,10 @@
 // Right: Chat, dice roller, controls
 // ============================================
 
-import { useState, useEffect, useId, lazy, Suspense } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { isCampaignOwner } from '@/utils/campaignRoles';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate } from 'react-router';
-import { createPortal } from 'react-dom';
-import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { CampaignProvider, useCampaign } from '@/contexts/CampaignContext';
 import { WebSocketProvider, useWebSocket } from '@/contexts/WebSocketContext';
@@ -25,7 +23,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
-  PanelRightOpen, Settings, BookOpen, Scale } from 'lucide-react';
+  PanelRightOpen, Settings, BookOpen, Scale, MoreHorizontal, X } from 'lucide-react';
 import {
   Group,
   Panel,
@@ -66,15 +64,44 @@ import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { optionalStorage } from '@/utils/optionalStorage';
 import { useAccessRevoked } from '@/hooks/useAccessRevoked';
 
-/** Set to `yes` once this browser has chosen Continue anyway on a narrow screen. */
+/** Set to `yes` once this browser has put away the DM's note about a small screen. */
 const NARROW_SCREEN_KEY = 'cozyvtt.continueOnNarrowScreen';
 
 // ============================================
 // Campaign Page Content (inside provider)
 // ============================================
 
-/** The panels a narrow screen opens with: the map alone. */
-const NARROW_LAYOUT = { party: 0, map: 100, rail: 0 };
+/** On a narrow screen only the map is in the columns: the side panels lie over it. */
+const NARROW_LAYOUT = { map: 100 };
+
+/** A side panel of a narrow screen, over the map, which keeps its full width under it. */
+function Drawer({ side, open, label, onClose, children }: {
+  side: 'left' | 'right';
+  open: boolean;
+  label: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  // Kept on the page while hidden, so a half-written message is still there.
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      hidden={!open}
+      className={`absolute inset-y-0 z-40 w-[min(92%,22rem)] flex-col bg-surface-light shadow-2xl ${open ? 'flex' : 'hidden'} ${side === 'left' ? 'left-0' : 'right-0'}`}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+      }}
+    >
+      <div className="flex justify-end border-b border-moss-green/20 px-2 py-1">
+        <Button variant="ghost" size="sm" icon={X} onClick={onClose}>
+          Back to the map
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+    </div>
+  );
+}
 
 function CampaignPageContent() {
   const navigate = useNavigate();
@@ -149,20 +176,20 @@ function CampaignPageContent() {
     id: 'cozyvtt-session-layout',
     storage: optionalStorage,
   });
-  // Below 1024 px the page covers itself with a "Desktop Required" notice
-  // until **Continue anyway**, which this browser then remembers.
-  const [continueOnNarrowScreen, setContinueOnNarrowScreen] = useState(
+  // Below 1024 px there is no room for three columns: the side panels lie
+  // over the map, one at a time, and it opens with neither.
+  const narrowScreen = useMediaQuery('(max-width: 1023.98px)');
+  const [drawer, setDrawer] = useState<'party' | 'rail' | null>(null);
+  // A phone's header is one row; the tools are a second one behind a button.
+  const [toolsOpen, setToolsOpen] = useState(false);
+  // Preparing a map is still easier with a mouse, which the DM is told once.
+  const [noteRead, setNoteRead] = useState(
     () => optionalStorage.getItem(NARROW_SCREEN_KEY) === 'yes',
   );
-  const continueAnyway = () => {
+  const putNoteAway = () => {
     optionalStorage.setItem(NARROW_SCREEN_KEY, 'yes');
-    setContinueOnNarrowScreen(true);
+    setNoteRead(true);
   };
-  // The notice is drawn only below lg (1024 px); while it shows it holds the
-  // keyboard, over any window or side panel open under it.
-  const narrowScreen = useMediaQuery('(max-width: 1023.98px)');
-  const narrowNoticeRef = useFocusTrap(narrowScreen && !continueOnNarrowScreen);
-  const narrowNoticeTitleId = useId();
   const leftPanelRef = usePanelRef();
   const rightPanelRef = usePanelRef();
   const [leftCollapsed, setLeftCollapsed] = useState(false);
@@ -244,6 +271,19 @@ function CampaignPageContent() {
     };
   }, [socket, status, updateCampaignStatus, setActiveSession]);
 
+  const leftHidden = narrowScreen ? drawer !== 'party' : leftCollapsed;
+  const rightHidden = narrowScreen ? drawer !== 'rail' : rightCollapsed;
+  const partyPanel = (
+    <aside className="h-full overflow-y-auto p-4 space-y-4 bg-parchment/30 border-r border-moss-green/20">
+      <CampaignInfo />
+      <CampaignRoster />
+      {/* Token Roster — DM only */}
+      {userRole === 'DM' && (
+        <TokenRoster onEditToken={setQuickEditToken} />
+      )}
+    </aside>
+  );
+
   // Loading state
   if (loading) {
     return (
@@ -290,24 +330,27 @@ function CampaignPageContent() {
     <div className="h-full flex flex-col bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
       {/* Header Bar */}
       {/* Wraps onto a second row in a narrow window instead of running off its edge. */}
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 bg-moss-green/10 border-b border-moss-green/20 shadow-xs">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 max-sm:gap-x-1 max-sm:gap-y-1 max-sm:px-2 max-sm:py-1 bg-moss-green/10 border-b border-moss-green/20 shadow-xs">
+        <div className="flex min-w-0 items-center gap-3 max-sm:flex-1 max-sm:gap-2">
           <Button
             onClick={() => navigate('/dashboard')}
-            variant="secondary" className="flex items-center gap-2"
+            aria-label="Dashboard"
+            variant="secondary" className="flex items-center gap-2 max-sm:p-2!"
           >
             <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline">Dashboard</span>
           </Button>
 
-          <div className="h-6 w-px bg-moss-green/20" />
+          <div className="h-6 w-px bg-moss-green/20 max-sm:hidden" />
 
-          <h1 className="min-w-0 break-words text-xl font-bold text-brand-ink">
+          <h1 title={campaign.name} className="min-w-0 break-words text-xl font-bold text-brand-ink max-sm:truncate max-sm:text-base">
             {campaign.name}
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        {/* On a phone the groups inside are laid out by the header itself, so
+            the tools can take a row of their own under the rest. */}
+        <div className="flex flex-wrap items-center gap-3 max-sm:contents">
           {/* Connection Status */}
           <ConnectionStatus />
 
@@ -333,7 +376,7 @@ function CampaignPageContent() {
 
           {/* Vibe indicator (visible to all) */}
           {campaign?.currentVibe && (
-            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-warm-amber/10 border border-warm-amber/20">
+            <div className="max-sm:hidden flex items-center gap-1.5 px-2 py-1 rounded-lg bg-warm-amber/10 border border-warm-amber/20">
               <Sun className="w-3.5 h-3.5 text-accent-ink" />
               <span className="text-xs font-medium text-accent-ink capitalize hidden sm:inline">
                 {campaign.currentVibe}
@@ -341,10 +384,11 @@ function CampaignPageContent() {
             </div>
           )}
 
+          <div className={`flex flex-wrap items-center gap-3 max-sm:order-last max-sm:w-full max-sm:justify-center max-sm:gap-1 ${toolsOpen ? '' : 'max-sm:hidden'}`}>
           {/* DM tools — grouped icon toolbar */}
           {userRole === 'DM' && (
             <>
-              <div className="h-6 w-px bg-moss-green/20" />
+              <div className="h-6 w-px bg-moss-green/20 max-sm:hidden" />
               <SessionToolbar
                 openPanels={{
                   maps: isMapManagerOpen,
@@ -355,7 +399,10 @@ function CampaignPageContent() {
                   atmosphere: isAtmospherePanelOpen,
                   settings: isSettingsOpen,
                 }}
-                onOpen={(key) => sessionPanelOpeners[key]()}
+                onOpen={(key) => {
+                  setToolsOpen(false);
+                  sessionPanelOpeners[key]();
+                }}
                 spiritLayerEnabled={campaign?.spiritLayerEnabled}
               />
             </>
@@ -408,25 +455,44 @@ function CampaignPageContent() {
             </Tooltip>
           )}
 
+          </div>
+
           {/* Sidebar collapse toggles (all roles) */}
-          <div className="h-6 w-px bg-moss-green/20" />
-          <div className="flex items-center gap-1">
-            <Tooltip content={leftCollapsed ? 'Show party panel' : 'Hide party panel'} side="bottom">
+          <div className="h-6 w-px bg-moss-green/20 max-sm:hidden" />
+          <div className="flex items-center gap-1 max-sm:gap-0">
+            <Button
+              variant={toolsOpen ? 'secondary' : 'ghost'}
+              iconOnly
+              icon={MoreHorizontal}
+              className="sm:hidden"
+              aria-label="Campaign tools"
+              aria-expanded={toolsOpen}
+              onClick={() => setToolsOpen((open) => !open)}
+            />
+            <Tooltip content={leftHidden ? 'Show party panel' : 'Hide party panel'} side="bottom">
               <Button
                 variant="ghost"
                 iconOnly
-                icon={leftCollapsed ? PanelLeftOpen : PanelLeftClose}
-                aria-label={leftCollapsed ? 'Show party panel' : 'Hide party panel'}
-                onClick={() => togglePanel(leftPanelRef, '20%')}
+                icon={leftHidden ? PanelLeftOpen : PanelLeftClose}
+                aria-label={leftHidden ? 'Show party panel' : 'Hide party panel'}
+                onClick={() =>
+                  narrowScreen
+                    ? setDrawer((open) => (open === 'party' ? null : 'party'))
+                    : togglePanel(leftPanelRef, '20%')
+                }
               />
             </Tooltip>
-            <Tooltip content={rightCollapsed ? 'Show session panel' : 'Hide session panel'} side="bottom">
+            <Tooltip content={rightHidden ? 'Show session panel' : 'Hide session panel'} side="bottom">
               <Button
                 variant="ghost"
                 iconOnly
-                icon={rightCollapsed ? PanelRightOpen : PanelRightClose}
-                aria-label={rightCollapsed ? 'Show session panel' : 'Hide session panel'}
-                onClick={() => togglePanel(rightPanelRef, '25%')}
+                icon={rightHidden ? PanelRightOpen : PanelRightClose}
+                aria-label={rightHidden ? 'Show session panel' : 'Hide session panel'}
+                onClick={() =>
+                  narrowScreen
+                    ? setDrawer((open) => (open === 'rail' ? null : 'rail'))
+                    : togglePanel(rightPanelRef, '25%')
+                }
               />
             </Tooltip>
           </div>
@@ -446,18 +512,25 @@ function CampaignPageContent() {
       {/* Main Content - Three Resizable Panels. Relative, so it clips what is
           absolutely placed inside it too, such as the hidden names of the
           rail's icon tabs, which otherwise widened a narrow page. */}
-      <main className={`relative flex-1 min-h-0 overflow-hidden ${continueOnNarrowScreen ? 'block' : 'hidden lg:block'}`}>
+      {narrowScreen && userRole === 'DM' && !noteRead && (
+        <div role="note" className="flex items-center gap-2 px-3 py-1 text-xs text-ink-secondary bg-moss-green/10 border-b border-moss-green/20">
+          <p className="flex-1">
+            A fight can be run from this screen. Preparing a map (walls, light, scenery) is easier on a computer.
+          </p>
+          <Button variant="ghost" size="sm" onClick={putNoteAway}>Got it</Button>
+        </div>
+      )}
+
+      <main className="relative flex-1 min-h-0 overflow-hidden">
         <Group
           orientation="horizontal"
           className="h-full w-full"
-          // A narrow screen opens on the map, both side panels hidden: the
-          // party panel's least width left a phone a strip of map too thin to
-          // use. What is shown there is not kept for a wide window.
+          // What is shown on a narrow screen is not kept for a wide window.
           defaultLayout={narrowScreen ? NARROW_LAYOUT : defaultLayout}
           onLayoutChanged={narrowScreen ? undefined : onLayoutChanged}
         >
           {/* Left Panel — party & campaign info */}
-          <Panel
+          {!narrowScreen && <Panel
             id="party"
             defaultSize={20}
             minSize="260px"
@@ -466,21 +539,14 @@ function CampaignPageContent() {
             onResize={(size) => setLeftCollapsed(size.asPercentage === 0)}
             className="h-full"
           >
-            <aside className="h-full overflow-y-auto p-4 space-y-4 bg-parchment/30 border-r border-moss-green/20">
-              <CampaignInfo />
-              <CampaignRoster />
-              {/* Token Roster — DM only */}
-              {userRole === 'DM' && (
-                <TokenRoster onEditToken={setQuickEditToken} />
-              )}
-            </aside>
-          </Panel>
+            {partyPanel}
+          </Panel>}
 
-          <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
+          {!narrowScreen && <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />}
 
           {/* Center Panel — map canvas */}
           <Panel id="map" defaultSize={55} minSize={30} className="h-full">
-            <section className="h-full min-w-0 p-4">
+            <section className="h-full min-w-0 p-4 max-sm:p-1">
               <Suspense
                 fallback={
                   <div className="w-full h-full flex items-center justify-center" aria-live="polite" aria-label="Loading map">
@@ -493,10 +559,10 @@ function CampaignPageContent() {
             </section>
           </Panel>
 
-          <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
+          {!narrowScreen && <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />}
 
           {/* Right Panel — tabbed session rail (Chat / Dice / Initiative / Session) */}
-          <Panel
+          {!narrowScreen && <Panel
             id="rail"
             defaultSize={25}
             minSize="300px"
@@ -506,8 +572,18 @@ function CampaignPageContent() {
             className="h-full"
           >
             <SessionSidebar />
-          </Panel>
+          </Panel>}
         </Group>
+        {narrowScreen && (
+          <>
+            <Drawer side="left" label="Party panel" open={drawer === 'party'} onClose={() => setDrawer(null)}>
+              {partyPanel}
+            </Drawer>
+            <Drawer side="right" label="Session panel" open={drawer === 'rail'} onClose={() => setDrawer(null)}>
+              <SessionSidebar />
+            </Drawer>
+          </>
+        )}
       </main>
 
       {/* Map Manager slide-over panel (DM only) */}
@@ -602,42 +678,6 @@ function CampaignPageContent() {
 
       {/* What the server refuses, shown as a message */}
       <TableRefusals />
-
-      {/* Narrow screen notice, on <body> above every panel and window (z-60)
-          so none can cover it; toasts stay above it. */}
-      {!continueOnNarrowScreen && createPortal(
-        <div className="lg:hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-80">
-          <div
-            ref={narrowNoticeRef}
-            role={narrowScreen ? 'dialog' : undefined}
-            aria-modal={narrowScreen ? true : undefined}
-            aria-labelledby={narrowNoticeTitleId}
-            // An opaque surface: a card shows what is under it, here the black veil.
-            className="max-w-md p-6 rounded-cozy bg-surface-light shadow-2xl text-center space-y-4"
-          >
-            <h2 id={narrowNoticeTitleId} className="text-xl font-bold text-brand-ink">
-              Desktop Required
-            </h2>
-            <p className="text-ink-secondary">
-              The campaign view is optimized for desktop screens (1024px+). Mobile
-              support will be added in future updates.
-            </p>
-            <p className="text-ink-secondary">
-              On a narrow window or a tablet you can continue anyway. The page keeps
-              its desktop layout, so some panels will be cramped.
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button onClick={() => navigate('/dashboard')}>
-                Back to Dashboard
-              </Button>
-              <Button variant="secondary" onClick={continueAnyway}>
-                Continue anyway
-              </Button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
     </div>
   );
 }

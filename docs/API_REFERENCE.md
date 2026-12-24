@@ -376,7 +376,9 @@ Update campaign properties (DM only). Every field is optional and is validated w
 The campaign's roster: one entry for every member, with the characters that
 member brings to the campaign. A member with no character has an empty
 `characters` list. `hp` is `null` for a character whose sheet has no hit
-points to read.
+points to read; a D&D character at 0 also has `hp.down`: `dying`, `stable` or
+`dead`. `restFeatures` names the features its sheet uses at a rest, such as
+`Magical Cunning`.
 
 **Response:**
 ```json
@@ -395,7 +397,8 @@ points to read.
           "tokenImageUrl": null,
           "gameSystem": "DND_5E",
           "userId": "2b7e9c41-6d8a-4f3e-a5c1-9f0d2e4b6a87",
-          "hp": { "current": 24, "max": 31, "temp": 0 }
+          "hp": { "current": 24, "max": 31, "temp": 0 },
+          "restFeatures": ["Magical Cunning"]
         }
       ]
     }

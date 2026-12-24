@@ -526,7 +526,11 @@ function summarize(
   note?: string
 ): string {
   const versus = `${action} vs ${target} (AC ${outcome.armorClass})`;
-  if (!outcome.hit) return `${versus}: miss`;
+  if (!outcome.hit) {
+    const { natural, total } = outcome.roll;
+    const added = total - natural;
+    return `${versus}: miss with ${total} (d20 ${natural} ${added < 0 ? '-' : '+'} ${Math.abs(added)})`;
+  }
   const types = [...new Set(damage.map((entry) => entry.type).filter(Boolean))].join(' and ');
   const amount = `${dealt}${types ? ` ${types}` : ''} damage${note ? ` (${note})` : ''}`;
   const fate = instantDeath ? `; ${target} is killed outright` : dropped ? `; ${target} drops to 0 hit points` : '';

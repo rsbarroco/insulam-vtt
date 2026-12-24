@@ -28,7 +28,11 @@ import {
   type IsoToken,
   type LabelMemory,
 } from './drawFigures';
-import { paintBuiltScene, type BuiltScene } from './drawTerrain';
+import { drawIsoZoneNames, drawIsoZonesOn, type IsoZone } from './drawIsoZones';
+import { frontSteps, paintBuiltScene, type BuiltScene } from './drawTerrain';
+import { isKnown, type SceneSight } from './sceneSight';
+import { paintPlainBoard, paintSight } from './drawSight';
+import { paintWalls, type WallPieces } from './drawMapWalls';
 
 export type { IsoToken } from './drawFigures';
 export { footprintHeight, nearestFootprintCell } from './footprint';
@@ -48,6 +52,12 @@ export interface IsoScene {
   /** Ground and scenery built by the DM, drawn over the picture. */
   readonly built?: BuiltScene | null;
   readonly tokens: readonly IsoToken[];
+  /** What this viewer may be shown; absent or null, everything. Heights, scenery and tokens come already cut to it. */
+  readonly sight?: SceneSight | null;
+  /** The map's walls and doors this viewer is shown, cut up by wallPieces. */
+  readonly walls?: WallPieces | null;
+  /** The door pointed at. */
+  readonly pointedDoorId?: string | null;
   /** Device pixels to a CSS pixel, which names and bars are sized by. */
   readonly pixelRatio?: number;
   /** The token pointed at, whose name is shown at any zoom. */
@@ -74,16 +84,8 @@ export interface IsoScene {
   } | null;
   /** Squares an area of effect being aimed covers, as `x,y`. */
   readonly area?: ReadonlySet<string> | null;
-  /** The areas spells left on the map: the squares each covers, as `x,y`, and where its name goes. */
-  readonly zones?: ReadonlyArray<{
-    readonly spell: string;
-    readonly cells: ReadonlySet<string>;
-    readonly label: Cell | null;
-    /** The squares within 10 feet of a wall's burning side (Wall of Fire). */
-    readonly hot?: ReadonlySet<string>;
-    /** A wall nobody moves through (Wall of Force, Stone, Ice). */
-    readonly blocks?: boolean;
-  }>;
+  /** The areas spells left on the map. */
+  readonly zones?: readonly IsoZone[];
   /** Cells a token can walk to this move, and the way to the pointed one. */
   readonly reach?: {
     /** Bottom-left cells the token can stop on, as `x,y`. */
@@ -106,11 +108,6 @@ export const ISO_COLOURS = {
   reach: 'rgba(80, 150, 255, 0.3)',
   path: 'rgba(80, 150, 255, 0.6)',
   area: 'rgba(235, 95, 50, 0.42)',
-  zone: 'rgba(124, 92, 196, 0.34)',
-  zoneWall: 'rgba(70, 60, 110, 0.7)',
-  zoneHot: 'rgba(230, 110, 30, 0.3)',
-  zoneLabel: 'rgba(0, 0, 0, 0.72)',
-  zoneText: '#ffffff',
   difficult: 'rgba(92, 64, 38, 0.38)',
   impassable: 'rgba(28, 24, 30, 0.5)',
   impassableCross: 'rgba(235, 225, 210, 0.85)',
@@ -308,6 +305,18 @@ export function drawIsoScene(
     cell.x < origin.x + size.width &&
     cell.y < origin.y + size.height;
 
+  const dim = scene.sight ? paintSight(ctx, scene.sight, scene, camera, frontSteps) : null;
+  const walls = scene.walls?.size
+    ? paintWalls(ctx, scene.walls, view, camera.zoom, scene.pointedDoorId)
+    : null;
+  ctx.lineWidth = 1 / camera.zoom;
+  const outline = (diamond: Diamond) => {
+    if (!scene.showGrid) return;
+    traceDiamond(ctx, diamond);
+    ctx.lineWidth = 1 / camera.zoom;
+    ctx.strokeStyle = ISO_COLOURS.grid;
+    ctx.stroke();
+  };
   const painter = scene.built
     ? paintBuiltScene(
         ctx,
@@ -318,14 +327,23 @@ export function drawIsoScene(
           hasPicture: Boolean(scene.mapImage?.naturalWidth),
           showGrid: scene.showGrid,
           figures: ghost ? [...scene.tokens, ghost] : scene.tokens,
+          dim,
         },
         camera,
         canvas,
         (cell, height) => drawTileTop(ctx, cell, height, scene)
       )
-    : null;
+    : dim
+      ? paintPlainBoard(view, heights, dim, {
+          tile: (cell, height, diamond) => {
+            drawTileSides(ctx, diamond, height * stepH);
+            drawTileTop(ctx, cell, height, scene);
+          },
+          grid: outline,
+          onCanvas: (diamond) => onCanvas(diamond, 0, camera, canvas),
+        })
+      : null;
 
-  ctx.lineWidth = 1 / camera.zoom;
   for (const cell of drawOrder(view)) {
     const height = heightAt(heights, cell.x, cell.y);
     const diamond = cellDiamond(cell, height, view);
@@ -333,34 +351,26 @@ export function drawIsoScene(
     const tokens = standingOn.get(`${cell.x},${cell.y}`);
     // A token stands above its tile, so the tile being off the canvas does
     // not mean the token is; draw those tiles anyway.
-    if (!tokens && !painter?.holds(`${cell.x},${cell.y}`) && !onCanvas(diamond, drop, camera, canvas)) continue;
+    if (!tokens && !painter?.holds(`${cell.x},${cell.y}`) && !walls?.holds(`${cell.x},${cell.y}`) && !onCanvas(diamond, drop, camera, canvas)) continue;
 
     if (painter) painter.tile(cell, height, diamond);
     else {
       drawTileSides(ctx, diamond, drop);
       drawTileTop(ctx, cell, height, scene);
     }
-    if (scene.showGrid && !painter) {
-      traceDiamond(ctx, diamond);
-      ctx.strokeStyle = ISO_COLOURS.grid;
-      ctx.stroke();
-    }
+    if (!painter) outline(diamond);
     const key = `${cell.x},${cell.y}`;
+    const known = isKnown(scene.sight, cell);
     if (isDifficult(scene.heights, cell.x, cell.y))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.difficult, scene);
     if (isBlocked(scene.heights, cell.x, cell.y) && !painter?.closedByScenery(cell))
       drawImpassable(ctx, diamond, camera.zoom);
-    if (scene.zones?.some((zone) => zone.blocks && zone.cells.has(key)))
-      tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zoneWall, scene);
-    else if (scene.zones?.some((zone) => zone.cells.has(key)))
-      tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zone, scene);
-    else if (scene.zones?.some((zone) => zone.hot?.has(key)))
-      tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.zoneHot, scene);
+    drawIsoZonesOn(ctx, cell, scene.zones, scene, camera.zoom);
     if (scene.area?.has(key))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.area, scene);
-    else if (pathCells.has(key))
+    else if (known && pathCells.has(key))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.path, scene);
-    else if (reachCells.has(key))
+    else if (known && reachCells.has(key))
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.reach, scene);
     if (scene.drop && tinted(cell, scene.drop.cell, scene.drop.token.size)) {
       tintFootprint(
@@ -377,10 +387,15 @@ export function drawIsoScene(
     } else if (scene.hoverCell && scene.hoverCell.x === cell.x && scene.hoverCell.y === cell.y) {
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.hover, scene);
     }
+    walls?.draw(key, false);
     painter?.props(key);
     if (tokens) {
-      for (const token of tokens) drawStandingToken(ctx, token, scene, camera.zoom);
+      for (const token of tokens) {
+        if (dim) dim.token(token);
+        else drawStandingToken(ctx, token, scene, camera.zoom);
+      }
     }
+    walls?.draw(key, true);
   }
 
   painter?.finish();
@@ -391,22 +406,7 @@ export function drawIsoScene(
     memory: scene.labelMemory,
   });
 
-  // Each spell area's name, over its centre square (or its caster), above everything on the board.
-  for (const zone of scene.zones ?? []) {
-    if (!zone.label) continue;
-    const top = cellDiamond(zone.label, heightAt(heights, zone.label.x, zone.label.y), view).top;
-    const fontSize = Math.max(10, 11 / camera.zoom);
-    ctx.font = `bold ${fontSize}px 'Inter', system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const pad = 4 / camera.zoom;
-    const w = ctx.measureText(zone.spell).width;
-    const h = fontSize + pad * 2;
-    ctx.fillStyle = ISO_COLOURS.zoneLabel;
-    ctx.fillRect(top.x - w / 2 - pad, top.y - h, w + pad * 2, h);
-    ctx.fillStyle = ISO_COLOURS.zoneText;
-    ctx.fillText(zone.spell, top.x, top.y - h / 2);
-  }
+  drawIsoZoneNames(ctx, scene.zones, scene, camera.zoom);
 
   // Over everything, so the line reads even where a tile hides one end.
   if (scene.sightLine) {

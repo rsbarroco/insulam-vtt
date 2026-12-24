@@ -75,7 +75,8 @@ function renderMenu(
 describe('AttackMenu for an Evoker', () => {
   it('sends the creatures Sculpt Spells spares, never the caster', async () => {
     const socket = renderMenu();
-    fireEvent.click(await screen.findByLabelText('Fireball: Sculpt Spells spares Ally'));
+    fireEvent.click(await screen.findByText('Fireball'));
+    fireEvent.click(screen.getByLabelText('Fireball: Sculpt Spells spares Ally'));
     expect(screen.queryByLabelText('Fireball: Sculpt Spells spares Hero')).toBeNull();
     fireEvent.click(screen.getByLabelText('Cast Fireball with a level 3 slot'));
     await waitFor(() =>
@@ -91,25 +92,30 @@ describe('AttackMenu for an Evoker', () => {
 
   it('lets Sculpt Spells spare no more than 1 + the slot level', async () => {
     renderMenu([], [hands], crowd);
+    fireEvent.click(await screen.findByText('Burning Hands'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Level 2 slot' }));
     for (const name of ['Ogre', 'Ally', 'Bard']) {
-      fireEvent.click(await screen.findByLabelText(`Burning Hands: Sculpt Spells spares ${name}`));
+      fireEvent.click(screen.getByLabelText(`Burning Hands: Sculpt Spells spares ${name}`));
     }
     // Up to 3, with the level 2 slot: the fourth cannot be ticked, nor the level 1 slot used.
     expect(screen.getByLabelText('Burning Hands: Sculpt Spells spares Cleric')).toBeDisabled();
-    expect(screen.getByLabelText('Cast Burning Hands with a level 1 slot')).toBeDisabled();
     expect(screen.getByLabelText('Cast Burning Hands with a level 2 slot')).toBeEnabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Level 1 slot' }));
+    expect(screen.getByLabelText('Cast Burning Hands with a level 1 slot')).toBeDisabled();
     fireEvent.click(screen.getByLabelText('Burning Hands: Sculpt Spells spares Bard'));
-    expect(screen.getByLabelText('Burning Hands: Sculpt Spells spares Cleric')).toBeEnabled();
     expect(screen.getByLabelText('Cast Burning Hands with a level 1 slot')).toBeEnabled();
   });
 
   it('sends Overchannel with a slot of level 5 or lower only', async () => {
     const socket = renderMenu([{ name: 'Overchannel', max: 20, used: 1 }]);
-    fireEvent.click(await screen.findByLabelText(/^Overchannel/));
+    fireEvent.click(await screen.findByText('Fireball'));
+    fireEvent.click(screen.getByLabelText(/^Overchannel/));
     expect(screen.getByText('(2d12 Necrotic a slot level to you)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Level 6 slot' }));
     fireEvent.click(screen.getByLabelText('Cast Fireball with a level 6 slot'));
     await waitFor(() => expect(socket.resolveSave).toHaveBeenCalledTimes(1));
     expect(socket.resolveSave.mock.calls[0][0]).not.toHaveProperty('overchannel');
+    fireEvent.click(screen.getByRole('radio', { name: 'Level 3 slot' }));
     fireEvent.click(screen.getByLabelText('Cast Fireball with a level 3 slot'));
     await waitFor(() => expect(socket.resolveSave).toHaveBeenCalledTimes(2));
     expect(socket.resolveSave.mock.calls[1][0]).toMatchObject({ slotLevel: 3, overchannel: true });
@@ -118,6 +124,8 @@ describe('AttackMenu for an Evoker', () => {
   it('casts Magic Missile with every dart at the target, one more a slot level', async () => {
     const socket = renderMenu();
     expect(await screen.findByText(/3 darts, 1d4\+1 force each/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Magic Missile'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Level 3 slot' }));
     fireEvent.click(screen.getByLabelText('Cast Magic Missile with a level 3 slot'));
     await waitFor(() =>
       expect(socket.resolveSave).toHaveBeenCalledWith({

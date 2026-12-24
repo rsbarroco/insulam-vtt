@@ -1,0 +1,147 @@
+// ============================================
+// What is chosen in the attack menu's second step, before the action is made
+// ============================================
+
+import type {
+  AttackMode,
+  CastingMetamagic,
+  CombatActionsAck,
+  CombatActionSummary,
+  CombatExtraAttack,
+  CunningEffect,
+  PactDamageType,
+  TransmutedType,
+} from '@/types';
+import type { WallPlan } from '../WallPicker';
+import { takesSlot } from './menuModel';
+
+/** What the server says of the attacker: its actions, and the features that change them. */
+export type Listed = Extract<CombatActionsAck, { ok: true }>;
+
+export interface Choices {
+  mode: AttackMode;
+  /** The level of the slot a levelled spell is cast with; the lowest when not chosen. */
+  slot: number | null;
+  /** What a readied attack waits for. */
+  trigger: string;
+  reckless: boolean;
+  brutal: '' | 'forceful' | 'hamstring';
+  cunning: '' | CunningEffect;
+  cunningSecond: '' | CunningEffect;
+  /** Imbue the weapon with Sacred Weapon as this attack is made, and deal Radiant damage with it. */
+  imbue: boolean;
+  radiant: boolean;
+  pactDamage: '' | PactDamageType;
+  meta: '' | CastingMetamagic;
+  transmuteTo: TransmutedType;
+  overchannel: boolean;
+  /** The other creatures an action that chooses several is also aimed at. */
+  alsoAt: string[];
+  /** The condition of a spell that lets its caster choose one (Blindness/Deafness). */
+  condition: string | null;
+  /** What the caster chooses as it casts (Guidance's skill, Resistance's damage type). */
+  buffChoice: string | null;
+  /** Spirit Guardians: the creatures it spares, and Necrotic damage in place of Radiant. */
+  spared: string[];
+  necrotic: boolean;
+  /** The creatures Sculpt Spells protects. */
+  sculpted: string[];
+  /** Where a wall goes: the line's start and end, or the ring's centre and radius. */
+  wall: WallPlan | null;
+  /** A Multiattack: which action each of its steps is made with. */
+  picks: Record<number, number>;
+  /** Offer the dead among the targets too. */
+  withDead: boolean;
+}
+
+export const FRESH: Choices = {
+  mode: 'normal',
+  slot: null,
+  trigger: '',
+  reckless: false,
+  brutal: '',
+  cunning: '',
+  cunningSecond: '',
+  imbue: false,
+  radiant: false,
+  pactDamage: '',
+  meta: '',
+  transmuteTo: 'fire',
+  overchannel: false,
+  alsoAt: [],
+  condition: null,
+  buffChoice: null,
+  spared: [],
+  necrotic: false,
+  sculpted: [],
+  wall: null,
+  picks: {},
+  withDead: false,
+};
+
+/** The slot a spell is cast with: the one chosen, or the lowest the caster has; undefined when it takes none. */
+export function slotOf(action: CombatActionSummary, choices: Choices): number | undefined {
+  return takesSlot(action) ? (choices.slot ?? action.spell!.slotLevels[0]) : undefined;
+}
+
+const levelsAbove = (action: CombatActionSummary, slot: number | undefined) =>
+  Math.max(0, (slot ?? action.spell?.level ?? 0) - (action.spell?.level ?? 0));
+
+/** How many creatures besides the one aimed at a spell or a feature can choose, cast with this slot. */
+export function extraTargets(action: CombatActionSummary, slot: number | undefined): number {
+  if (action.buff) {
+    return action.buff.self
+      ? 0
+      : action.buff.maxTargets - 1 + action.buff.perSlotLevel * levelsAbove(action, slot);
+  }
+  return (
+    (action.save?.maxTargets ?? 1) -
+    1 +
+    (action.save?.targetsPerSlot ? levelsAbove(action, slot) : 0)
+  );
+}
+
+/** How many creatures Sculpt Spells can spare: 1 + the level of the slot. */
+export const sculptCap = (action: CombatActionSummary, slot: number | undefined) =>
+  1 + (slot ?? action.spell?.level ?? 0);
+
+/** Magic Missile's darts: one more for each slot level above the spell's. */
+export const dartsOf = (action: CombatActionSummary, slot: number | undefined) =>
+  (action.darts?.count ?? 0) + levelsAbove(action, slot);
+
+/** What the caster chooses as it casts, before it chooses anything else. */
+export const buffChoiceOf = (action: CombatActionSummary, choices: Choices) =>
+  choices.buffChoice ?? (action.buff?.choice === 'skill' ? 'perception' : 'fire');
+
+/** Whether this attack is, or is being made, a Sacred Weapon: a Melee weapon attack of the sheet's. */
+export const sacredFor = (action: CombatActionSummary, choices: Choices, listed: Listed) =>
+  Boolean(listed.sacredWeapon) &&
+  action.attack?.kind === 'melee' &&
+  !action.spell &&
+  (choices.imbue || listed.sacredWeapon!.imbued === action.name);
+
+/** The verb of an action's button. */
+export const verbFor = (action: CombatActionSummary) =>
+  action.spell ? 'Cast' : action.attack || action.multiattack?.length ? 'Attack with' : 'Use';
+
+export const EXTRA_LABELS: Record<CombatExtraAttack, { label: string; title: string }> = {
+  cleave: {
+    label: 'Cleave',
+    title:
+      'After a hit with this weapon this turn: attack a creature within 5 feet of the first, without your ability modifier to the damage. Once a turn.',
+  },
+  flurry: {
+    label: 'Flurry of Blows strike',
+    title: 'One of the two Unarmed Strikes your Flurry of Blows gave this turn.',
+  },
+  horde: {
+    label: 'Horde Breaker',
+    title:
+      'After an attack with this weapon this turn: attack a different creature within 5 feet of the first, in range, that you have not attacked this turn. Once on each of your turns.',
+  },
+  light: {
+    label: 'Light extra attack',
+    title:
+      'After the Attack action with another Light weapon: one more attack, without your ability modifier to the damage. A Bonus Action, or part of the action with Nick.',
+  },
+};

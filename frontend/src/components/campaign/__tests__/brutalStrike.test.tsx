@@ -37,10 +37,11 @@ function renderMenu(brutalStrike: boolean) {
 describe('AttackMenu Brutal Strike', () => {
   it('sends the effect chosen with the attack', async () => {
     const socket = renderMenu(true);
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Brutal Strike' }), {
+    fireEvent.click(await screen.findByText('Greataxe'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Brutal Strike' }), {
       target: { value: 'hamstring' },
     });
-    fireEvent.click(screen.getByText('Greataxe'));
+    fireEvent.click(screen.getByRole('button', { name: 'Attack with Greataxe' }));
     await waitFor(() =>
       expect(socket.resolveAttack).toHaveBeenCalledWith({
         attackerId: 'hero',
@@ -53,7 +54,7 @@ describe('AttackMenu Brutal Strike', () => {
 
   it('is not offered without it', async () => {
     renderMenu(false);
-    await screen.findByText('Greataxe');
+    fireEvent.click(await screen.findByText('Greataxe'));
     expect(screen.queryByRole('combobox', { name: 'Brutal Strike' })).toBeNull();
   });
 });

@@ -15,6 +15,7 @@ import { AssetType } from '@/types';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
+import { unstretched } from '@/utils/pictureSquares';
 import { withinMapLimits, feetPerSquareWithinLimits } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 
@@ -343,6 +344,21 @@ export default function CreateMapModal({
     return () => { cancelled = true; };
   }, [mapAssetId]);
 
+  // The picture's own size, to say when the squares would stretch it.
+  const [pictureSize, setPictureSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    setPictureSize(null);
+    if (!mapAssetId) return;
+    const picture = new Image();
+    picture.onload = () =>
+      setPictureSize({ width: picture.naturalWidth, height: picture.naturalHeight });
+    picture.src = api.getAssetUrl(mapAssetId, 'maps');
+    return () => {
+      picture.onload = null;
+    };
+  }, [mapAssetId]);
+  const fitting = startFrom === 'picture' && pictureSize ? unstretched(pictureSize, { width, height }) : null;
+
   const handleMapAssetSelect = (asset: Asset | null) => {
     setMapAssetId(asset?.id ?? null);
     setPreviewZoom(1); // reset zoom when switching images
@@ -525,6 +541,25 @@ export default function CreateMapModal({
                         max={MAP_LIMITS.maxGridSize}
                       />
                     </div>
+                    {fitting && (
+                      <div role="status" className="mt-2 rounded-lg border border-warning/30 bg-warning/10 p-2 text-xs text-ink">
+                        <p>
+                          The picture is {pictureSize!.width}×{pictureSize!.height} pixels: {width}×{height} squares
+                          would stretch it out of shape.
+                        </p>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setWidth(fitting.width);
+                            setHeight(fitting.height);
+                          }}
+                        >
+                          Use {fitting.width}×{fitting.height}
+                        </Button>
+                      </div>
+                    )}
                     <p className="text-xs text-stone-gray/50 mt-2">
                       Canvas will be {size.width * gridSize}×{size.height * gridSize}px
                     </p>

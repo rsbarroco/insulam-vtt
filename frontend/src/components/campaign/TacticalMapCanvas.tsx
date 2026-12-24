@@ -50,6 +50,8 @@ import TokenMenu from './TokenMenu';
 import TacticalTokenControls from './TacticalTokenControls';
 import TacticalTokenList, { type ListedToken, type TokenListHandle } from './TacticalTokenList';
 import { useTokenMenu } from './map/useTokenMenu';
+import PreviewControls from './PreviewControls';
+import { usePreviewChoice, type PreviewChoice } from './usePreviewChoice';
 import { useSpellZones } from './map/useSpellZones';
 import { footprintOf, zoneTerrain } from './map/zoneTerrain';
 import { useLongPress } from '@/hooks/useLongPress';
@@ -59,8 +61,8 @@ import { usePictures, useTokenImages } from './map/useTokenImages';
 import { cachedTokenImage, placeholderColor, DOWNED_TOKEN_ALPHA } from './map/layers/drawTokens';
 import {
   blockingTokensAt,
+  isTokenDead,
   isTokenDowned,
-  isTokenVisibleTo,
   pickMovableTokenAt,
   pickTokenAt,
   visibleTokenHp,
@@ -71,6 +73,9 @@ import { heightAt, isHeightGrid, MAX_TILE_HEIGHT } from './map/iso/heightGrid';
 import { useHeightBrush } from './map/iso/useHeightBrush';
 import { useSceneEditor, type SceneEditor } from './map/iso/useSceneEditor';
 import { usePinch } from './map/iso/usePinch';
+import { useMapSight } from './map/iso/useMapSight';
+import { cellSight, isKnown, SEEN, zonesInSight } from './map/iso/sceneSight';
+import { wallPieces } from './map/iso/drawMapWalls';
 import SceneTools from './map/iso/SceneTools';
 import { readScene } from '@/utils/mapScene';
 import { coverBetween, coverLabel, distanceFeet } from './map/iso/sight';
@@ -185,8 +190,8 @@ export function fitCamera(
   };
 }
 
-/** The attack menu's width (Tailwind w-72) and the least height it is given before it moves up. */
-const ATTACK_MENU_WIDTH = 288;
+/** The attack menu's width (Tailwind w-80) and the least height it is given before it moves up. */
+const ATTACK_MENU_WIDTH = 320;
 const ATTACK_MENU_ROOM = 360;
 
 /**
@@ -226,15 +231,20 @@ interface TacticalMapCanvasProps {
   onEditToken?: (token: Token) => void;
   /** The switch to the other view, shown as the toolbar's last control. */
   viewSwitch?: ReactNode;
+  /** The DM's choice to see the map as a player, kept by MapView for both views. */
+  preview?: PreviewChoice;
 }
 
-export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalMapCanvasProps = {}) {
+export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: TacticalMapCanvasProps = {}) {
   const { currentMap, setCurrentMap, userRole, campaign } = useCampaign();
   const { socket } = useWebSocket();
   const { user } = useAuth();
   const { showToast } = useToast();
   const tokens = useTokenList();
   const touch = useMediaQuery('(pointer: coarse)');
+  // A phone held upright: the attack menu is a sheet, and the height tools are folded.
+  const narrow = useMediaQuery('(max-width: 639px)');
+  const [heightsOpen, setHeightsOpen] = useState(false);
   const tokenImages = useTokenImages(tokens);
   const characterHpCache = useCharacterHp();
   const currentTurnTokenId = useCurrentTurnTokenId();
@@ -244,6 +254,8 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const ownPreview = usePreviewChoice();
+  const [pointedDoorId, setPointedDoorId] = useState<string | null>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [rotation, setRotation] = useState<QuarterTurn>(0);
   const [camera, setCamera] = useState<IsoCamera>({ zoom: 1, pan: { x: 0, y: 0 } });
@@ -304,7 +316,6 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
         latest && latest.id === savedMapId ? { ...latest, tileHeights } : latest
       ),
   });
-  const boardHeights = brush.heights;
   const brushMode = isDM ? brush.mode : null;
   const paintingRef = useRef(false);
 
@@ -331,7 +342,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
     cols: currentMap?.width ?? 0,
     rows: currentMap?.height ?? 0,
     stored: storedScene,
-    heights: boardHeights,
+    heights: brush.heights,
     view,
     onError: (message) => showToast(message, 'error'),
     onSaved: (savedMapId, scene, tileHeights) => {
@@ -344,9 +355,19 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
   const building = isDM && editor.open;
   // Pictures of the scene are made over a few frames; each asks for the next.
   const [sceneFrame, setSceneFrame] = useState(0);
+  // Heights, scenery, tokens, walls: all from here on as this viewer may know them.
+  const look = useMapSight({
+    map: currentMap,
+    tokens,
+    heights: brush.heights,
+    built: editor.built,
+    preview: preview ?? ownPreview,
+    editing: building || brushMode !== null,
+  });
+  const { sight: known, visibleTokens, heights: boardHeights, walkHeights } = look;
   const built = useMemo(
-    () => editor.built && { ...editor.built, onUnfinished: () => setSceneFrame((n) => n + 1) },
-    [editor.built]
+    () => look.built && { ...look.built, onUnfinished: () => setSceneFrame((n) => n + 1) },
+    [look.built]
   );
 
   // ── Map picture ────────────────────────────────────────────────────────
@@ -459,9 +480,8 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
     zoomAbout({ x: canvasSize.width / 2, y: canvasSize.height / 2 }, factor);
 
   // ── Live map changes this view depends on ──────────────────────────────
-  // MapCanvas applies these while it is on screen; this view must too, above
-  // all so that fog or lighting switched on sends a player back to the
-  // top-down view, which is the one that hides what they may not see.
+  // MapCanvas applies these while it is on screen; this view must too, so
+  // that fog or lighting switched on hides at once what it should.
   useEffect(() => {
     const io = socket?.getSocket();
     if (!io) return;
@@ -538,8 +558,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
   const tokenView = useMemo(
     () => ({
       isDM,
-      // This view is shown to players only on a map with no fog and no
-      // dynamic lighting (see MapView), so nothing here is hidden by either.
+      // Asked only of visibleTokens, which fog and lighting have been through.
       revealedCells: null,
       isOwnToken: (token: Token) => controlsToken(token, user?.id, userRole),
       dmShowSpiritTokens: true,
@@ -547,11 +566,6 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       mapHeight: currentMap?.height ?? 0,
     }),
     [isDM, user?.id, userRole, currentMap?.width, currentMap?.height]
-  );
-
-  const visibleTokens = useMemo(
-    () => tokens.filter((token) => isTokenVisibleTo(token, tokenView)),
-    [tokens, tokenView]
   );
 
   const figureAddresses = useMemo(
@@ -618,10 +632,10 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           image: cachedTokenImage(token, tokenImages),
           colour: placeholderColor(token),
           initial: (token.name || '?').charAt(0).toUpperCase(),
-          figure: loadedFigure(token.figure ?? standInFor(token, isDM), figurePictures),
+          figure: loadedFigure(token.figure ?? standInFor(token, isDM && !look.previewing), figurePictures),
           facing: token.facing,
           name: tokenDisplayName(token),
-          hp: visibleTokenHp(token, characterHpCache, isDM),
+          hp: visibleTokenHp(token, characterHpCache, isDM && !look.previewing),
           conditions: token.conditions ?? [],
           ring:
             token.id === currentTurnTokenId
@@ -632,7 +646,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           alpha,
         };
       }),
-    [visibleTokens, characterHpCache, held?.id, tokenImages, figurePictures, currentTurnTokenId, peekTokenId, focusedId, isDM]
+    [visibleTokens, characterHpCache, held?.id, tokenImages, figurePictures, currentTurnTokenId, peekTokenId, focusedId, isDM, look.previewing]
   );
 
   const hoverToken = useMemo(() => {
@@ -675,11 +689,12 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       ? movementLeft(steadiedSpeed(fullSpeed, actingTurn), actingTurn)
       : fullSpeed;
   // What the spell areas on this map do to its movement: Difficult Terrain, halved Speed, walls.
+  const { terrainInSight } = look;
   const terrain = useMemo(() => {
     if (!reachToken || !currentMap) return null;
-    return zoneTerrain(
+    const oneSquare = zoneTerrain(
       combat.zones.filter((zone) => zone.mapId === currentMap.id),
-      reachToken,
+      { id: reachToken.id, size: { width: 1, height: 1 } },
       (zone) => footprintOf(tokens.find((token) => token.id === zone.casterId)),
       {
         feetPerSquare: currentMap.feetPerSquare,
@@ -688,7 +703,8 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
         rows: currentMap.height,
       }
     );
-  }, [reachToken, currentMap, combat.zones, tokens]);
+    return terrainInSight(oneSquare, reachToken.size);
+  }, [reachToken, currentMap, combat.zones, tokens, terrainInSight]);
   const reach = useMemo(() => {
     if (!reachToken || reachSpeed === null || !currentMap) return null;
     const obstacles = reachObstacles(reachToken, visibleTokens, characterHpCache);
@@ -702,14 +718,14 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       {
         cols: currentMap.width,
         rows: currentMap.height,
-        heights: boardHeights,
+        heights: walkHeights,
         feetPerSquare: currentMap.feetPerSquare,
         diagonalRule: currentMap.diagonalRule,
         ...obstacles,
         terrain,
       }
     );
-  }, [reachToken, reachSpeed, currentMap, visibleTokens, characterHpCache, boardHeights, terrain]);
+  }, [reachToken, reachSpeed, currentMap, visibleTokens, characterHpCache, walkHeights, terrain]);
 
   const dropCell = useMemo(
     () =>
@@ -734,7 +750,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
   });
   const attacker = attacking ? (tokens.find((token) => token.id === attacking.attackerId) ?? null) : null;
   const aimTarget = attacking
-    ? (tokens.find((token) => token.id === attacking.targetId) ?? null)
+    ? (visibleTokens.find((token) => token.id === attacking.targetId) ?? null)
     : null;
   // Where an area is aimed: the token right-clicked, or the empty square.
   const aimStanding = aimTarget
@@ -748,6 +764,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           cols: currentMap.width,
           rows: currentMap.height,
           feetPerSquare: currentMap.feetPerSquare,
+          diagonalRule: currentMap.diagonalRule,
         })
       : new Set();
   const aimedCells = useMemo(
@@ -764,7 +781,11 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           token.type !== TokenType.OBJECT &&
           standsIn(standingOf(token), cells)
       )
-      .map((token) => ({ id: token.id, name: tokenDisplayName(token) }));
+      .map((token) => ({
+        id: token.id,
+        name: tokenDisplayName(token),
+        ...(isTokenDead(token, characterHpCache) ? { dead: true } : {}),
+      }));
   };
 
   const sceneReach = useMemo(
@@ -800,13 +821,13 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       .map(standing);
     return {
       feet: distanceFeet(attacker, target, {
-        heights: boardHeights,
+        heights: walkHeights,
         feetPerSquare: currentMap.feetPerSquare,
         diagonalRule: currentMap.diagonalRule,
       }),
-      cover: coverBetween(attacker, target, { heights: boardHeights, others }),
+      cover: coverBetween(attacker, target, { heights: walkHeights, others }),
     };
-  }, [sightFrom, sightTarget, currentMap, visibleTokens, characterHpCache, boardHeights]);
+  }, [sightFrom, sightTarget, currentMap, visibleTokens, characterHpCache, walkHeights]);
   const sightLine = useMemo(() => {
     if (!sight || !sightFrom || !sightTarget) return null;
     const from = sceneTokens.find((token) => token.id === sightFrom.id);
@@ -839,7 +860,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       !isDM &&
       (impassableUnder(dropCell, held.size, boardHeights) ||
         terrain?.(dropCell).blocked === true ||
-        blockingTokensAt(tokens, held, dropCell, characterHpCache).length > 0);
+        blockingTokensAt(visibleTokens, held, dropCell, characterHpCache).length > 0);
     const token = sceneTokens.find((candidate) => candidate.id === held.id);
     const from = cellOf(held.position);
     return token
@@ -851,24 +872,50 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           outOfReach: reach !== null && dropPath === null,
         }
       : null;
-  }, [held, dropCell, isDM, tokens, characterHpCache, sceneTokens, reach, dropPath, boardHeights, terrain]);
+  }, [held, dropCell, isDM, visibleTokens, characterHpCache, sceneTokens, reach, dropPath, boardHeights, terrain]);
 
   // The areas spells left on this map, drawn for everyone.
   const spellZones = useSpellZones(currentMap, tokens);
   const zoneScene = useMemo(
     () =>
-      spellZones.map((zone) => ({
+      zonesInSight(spellZones, known).map((zone) => ({
         spell: zone.spell,
         cells: new Set(zone.cells.map((cell) => `${cell.x},${cell.y}`)),
-        label: zone.label,
+        look: zone.look,
         ...(zone.hot ? { hot: new Set(zone.hot.map((cell) => `${cell.x},${cell.y}`)) } : {}),
         ...(zone.blocks ? { blocks: true } : {}),
       })),
-    [spellZones]
+    [spellZones, known]
   );
+  const walls = useMemo(
+    () => (view ? wallPieces(look.walls, view, boardHeights, known) : null),
+    [look.walls, view, boardHeights, known]
+  );
+
+  const attackerCell = attacker ? cellOf(attacker.position) : null;
+  const silenced =
+    attackerCell !== null &&
+    zoneScene.some(
+      (zone) =>
+        zone.spell === 'Silence' && zone.cells.has(`${attackerCell.x},${attackerCell.y}`)
+    );
+
+  // The attack menu of a narrow screen covers the lower half of the board: a
+  // target down there moves up while the menu is open.
+  const sheetFor = narrow ? attacking : null;
+  useEffect(() => {
+    const lift = sheetFor ? sheetFor.y - canvasSize.height * 0.3 : 0;
+    if (lift <= 0) return;
+    const before = camera;
+    const lifted = { zoom: before.zoom, pan: { x: before.pan.x, y: before.pan.y - lift } };
+    setCamera(lifted);
+    return () => setCamera((current) => (current === lifted ? before : current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moved once, as the menu opens
+  }, [sheetFor]);
 
   const labelMemoryRef = useRef<LabelMemory>({ placement: null });
 
+  const { passing } = look;
   // ── Drawing ────────────────────────────────────────────────────────────
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -892,7 +939,10 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           built,
           mapImage,
           showGrid,
-          tokens: onTheirWalks(sceneTokens, walksRef.current, performance.now(), boardHeights),
+          tokens: passing(onTheirWalks(sceneTokens, walksRef.current, performance.now(), boardHeights)),
+          sight: known,
+          walls,
+          pointedDoorId,
           pixelRatio: ratio,
           pointedId: hoverToken?.id ?? focusedId,
           labelMemory: labelMemoryRef.current,
@@ -928,6 +978,10 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
     sightLine,
     aimedCells,
     zoneScene,
+    known,
+    walls,
+    pointedDoorId,
+    passing,
     camera,
     canvasSize,
   ]);
@@ -951,7 +1005,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
     pickToken(
       at.x,
       at.y,
-      onTheirWalks(among, walksRef.current, performance.now(), boardHeights),
+      passing(onTheirWalks(among, walksRef.current, performance.now(), boardHeights)),
       boardHeights,
       view
     );
@@ -1077,7 +1131,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       // Back on its own square, a token is only put back.
       const inTheWay =
         target && cellKey(target) !== cellKey(cellOf(held.position))
-          ? blockingTokensAt(tokens, held, target, characterHpCache)
+          ? blockingTokensAt(visibleTokens, held, target, characterHpCache)
           : [];
       const refusal =
         isDM || !target
@@ -1122,12 +1176,19 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       onBody && canMoveToken(onBody)
         ? onBody
         : cell
-          ? pickMovableTokenAt(tokens, cell.x, cell.y, canMoveToken, tokenView)
+          ? pickMovableTokenAt(visibleTokens, cell.x, cell.y, canMoveToken, tokenView)
           : null;
     if (!token) {
-      // Not one to pick up: a click on it opens its menu.
+      // Not one to pick up: a click on it opens its menu, and one on a door
+      // with nobody before it opens or closes the door.
       const pointed = tokenUnder(event);
-      if (pointed) openTokenMenu(pointed, event);
+      if (pointed) {
+        openTokenMenu(pointed, event);
+        return;
+      }
+      const door = look.doorUnder(iso, view, 12 / camera.zoom);
+      if (door?.type === 'door-locked') showToast('This door is locked.', 'info');
+      else if (door) look.toggleDoor(door);
       return;
     }
     heldOnMapRef.current = currentMap.id;
@@ -1142,7 +1203,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
     const body = bodyUnder(iso, sceneTokens);
     if (body) return visibleTokens.find((token) => token.id === body.id) ?? null;
     const cell = pickCell(iso.x, iso.y, view, boardHeights);
-    return cell ? pickTokenAt(tokens, cell.x, cell.y, tokenView) : null;
+    return cell ? pickTokenAt(visibleTokens, cell.x, cell.y, tokenView) : null;
   };
 
   /**
@@ -1346,6 +1407,10 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
       previous?.x === cell?.x && previous?.y === cell?.y ? previous : cell
     );
 
+    setPointedDoorId(
+      body || held || brushMode ? null : (look.doorUnder(iso, view, 12 / camera.zoom)?.id ?? null)
+    );
+
     if (held && cell && canEmit()) {
       const now = Date.now();
       if (now - lastMoveEmitRef.current >= MOVE_THROTTLE_MS) {
@@ -1440,7 +1505,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
   const listedTokens: ListedToken[] = visibleTokens
     .filter((token) => tokenMenu.hasItems(token) || attackersOf(token).length > 0)
     .map((token) => {
-      const hp = visibleTokenHp(token, characterHpCache, isDM);
+      const hp = visibleTokenHp(token, characterHpCache, isDM && !look.previewing);
       return {
         id: token.id,
         name: tokenDisplayName(token),
@@ -1469,7 +1534,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
     >
       <canvas
         ref={canvasRef}
-        className={`absolute inset-0 h-full w-full touch-none ${held ? 'cursor-grabbing' : 'cursor-default'}`}
+        className={`absolute inset-0 h-full w-full touch-none ${held ? 'cursor-grabbing' : pointedDoorId ? 'cursor-pointer' : 'cursor-default'}`}
         data-token-board
         aria-label={`Tactical view of ${currentMap.name}`}
         onPointerDown={onPointerDown}
@@ -1487,6 +1552,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
         onPointerLeave={() => {
           setHoverCell(null);
           setHoverBodyId(null);
+          setPointedDoorId(null);
           editor.pointerLeave();
         }}
         onContextMenu={(event) => event.preventDefault()}
@@ -1511,7 +1577,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
           building ? (combat.active ? 'bottom-28' : 'bottom-4') : ''
         }`}
       >
-        <div className="glass-panel p-2 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
+        <div className="glass-panel p-2 max-sm:p-1 flex flex-wrap items-center gap-1 max-sm:gap-0 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
           <Button
             variant="ghost"
             size="sm"
@@ -1530,13 +1596,14 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
             title="Turn the view right (E)"
             onClick={() => setRotation((current) => turnCamera(current, 1))}
           />
-          {/* A touch screen has no wheel. */}
+          {/* A touch screen has no wheel. A phone, short of room, zooms with two fingers. */}
           <Button
             variant="ghost"
             size="sm"
             icon={ZoomOut}
             iconOnly
             aria-label="Zoom out"
+            className="max-sm:hidden"
             title="Zoom out"
             onClick={() => zoomBy(1 / 1.25)}
           />
@@ -1546,6 +1613,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
             icon={ZoomIn}
             iconOnly
             aria-label="Zoom in"
+            className="max-sm:hidden"
             title="Zoom in"
             onClick={() => zoomBy(1.25)}
           />
@@ -1586,6 +1654,23 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
               <span className="max-sm:hidden">Build</span>
             </Button>
           )}
+          {isDM && (
+            <Button
+              variant={heightsOpen || brushMode ? 'secondary' : 'ghost'}
+              size="sm"
+              icon={Mountain}
+              iconOnly
+              className="sm:hidden"
+              aria-label="Tile height tools"
+              aria-expanded={heightsOpen || Boolean(brushMode)}
+              title="Tile height tools"
+              onClick={() => {
+                editor.setOpen(false);
+                brush.setMode(null);
+                setHeightsOpen(!(heightsOpen || brushMode));
+              }}
+            />
+          )}
           {viewSwitch && (
             <>
               <div className="w-px h-6 bg-moss-green/20" aria-hidden="true" />
@@ -1596,8 +1681,8 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
 
         {isDM && (
           <div
-            className={`glass-panel p-2 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto ${
-              building ? 'max-sm:hidden' : ''
+            className={`glass-panel p-2 max-sm:p-1 flex flex-wrap items-center gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto ${
+              building || (!heightsOpen && !brushMode) ? 'max-sm:hidden' : ''
             }`}
             role="group"
             aria-label="Tile heights"
@@ -1693,10 +1778,26 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
             <span>
               ({hoverCell.x}, {hoverCell.y})
             </span>
-            <span> · height {heightAt(boardHeights, hoverCell.x, hoverCell.y)}</span>
+            {isKnown(known, hoverCell) ? (
+              <span> · height {heightAt(boardHeights, hoverCell.x, hoverCell.y)}</span>
+            ) : (
+              <span> · not seen yet</span>
+            )}
+            {cellSight(known, hoverCell) !== SEEN && isKnown(known, hoverCell) && (
+              <span> · out of sight</span>
+            )}
           </div>
         )}
       </div>
+
+      {look.offersPreview && !building && !brushMode && (
+        <PreviewControls
+          preview={preview ?? ownPreview}
+          choices={look.choices}
+          memberships={look.memberships}
+          tokens={tokens}
+        />
+      )}
 
       <TokenMenu
         menu={tokenMenu}
@@ -1722,7 +1823,12 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
         <AttackMenu
           key={`${attacker.id}:${attackTarget?.id ?? `${aimedSquare!.x},${aimedSquare!.y}`}`}
           socket={socket}
-          attacker={{ id: attacker.id, name: tokenDisplayName(attacker) }}
+          attacker={{
+            id: attacker.id,
+            name: tokenDisplayName(attacker),
+            usesKey: attacker.characterId ?? attacker.id,
+            silenced,
+          }}
           target={
             attackTarget
               ? { id: attackTarget.id, name: tokenDisplayName(attackTarget) }
@@ -1734,7 +1840,12 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch }: TacticalM
               ? `${formatFeet(sight.feet)} ft away, ${coverLabel(sight.cover)}`
               : null
           }
-          style={attackMenuPlacement(attacking, canvasSize)}
+          distanceFeet={
+            attackTarget && sight && sightTarget?.id === attackTarget.id ? sight.feet : null
+          }
+          sheet={narrow}
+          // Beside the target, not over it.
+          style={attackMenuPlacement({ x: attacking.x + 28, y: attacking.y + 12 }, canvasSize)}
           onResolved={(answer) => {
             if (answer.ok) showToast(answer.summary, answer.landed ? 'success' : 'info');
             else showToast(answer.error, 'error');

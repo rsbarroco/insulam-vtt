@@ -207,13 +207,14 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
         <div className="flex items-center gap-4">
           {/* Token Image Upload */}
           {allowTokenPicture && (
-          <div className="relative group">
+          <div className="relative group rounded-full has-focus-visible:ring-4 has-focus-visible:ring-brand">
             <input
               type="file"
               id="token-upload-flexible"
               accept="image/*"
+              aria-label="Token picture"
               onChange={handleTokenImageChange}
-              className="hidden"
+              className="sr-only"
             />
             <label
               htmlFor="token-upload-flexible"

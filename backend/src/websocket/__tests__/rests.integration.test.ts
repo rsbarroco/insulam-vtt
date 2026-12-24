@@ -12,7 +12,7 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
-import { clearState } from '../initiativeState';
+import { clearState, setState } from '../initiativeState';
 import * as d20 from '../../rules/dnd/d20';
 
 jest.setTimeout(20000);
@@ -170,6 +170,32 @@ describe('combat.rest', () => {
     expect(await hpSent).toMatchObject({ characterId: heroCharacterId, hp: { current: 18 } });
     expect(await logged).toMatchObject({ expression: '1d10+2', result: 9, purpose: answer.summary });
     expect(await heroData()).toMatchObject({ hp: { current: 18, temporary: 3 }, hitDice: [{ remaining: 0 }] });
+  });
+
+  it('refuses a player a rest in the middle of a fight, and lets the DM give it', async () => {
+    await tired();
+    setState(campaignId, { active: true, round: 1, currentTokenId: OGRE, combatants: [] });
+
+    expect(await ask(player, 'combat.rest', { characterId: heroCharacterId, kind: 'short' })).toMatchObject({
+      ok: false,
+      error: 'A Short Rest takes an hour, not one for the middle of a fight. The DM can give one',
+    });
+    expect(await ask(player, 'combat.rest', { characterId: heroCharacterId, kind: 'shortFinish' })).toMatchObject({ ok: false });
+    expect(await ask(dm, 'combat.rest', { characterId: heroCharacterId, kind: 'short' })).toMatchObject({ ok: true });
+  });
+
+  it('clears the death saves of a character brought back above 0, and says how one at 0 stands', async () => {
+    const at0 = { ...heroSheet(), hp: { current: 0, maximum: 30, temporary: 0 }, deathSaves: { successes: 1, failures: 2 } };
+    await prisma.character.update({ where: { id: heroCharacterId }, data: { data: toJson(at0) } });
+
+    const down = waitForEvent<{ hp: object }>(dm, 'character.hp.updated');
+    dm.emit('character.hp.update', { characterId: heroCharacterId, delta: -1 });
+    expect((await down).hp).toMatchObject({ current: 0, down: 'dying' });
+
+    const up = waitForEvent<{ hp: object }>(dm, 'character.hp.updated');
+    dm.emit('character.hp.update', { characterId: heroCharacterId, delta: 5 });
+    expect((await up).hp).toEqual({ current: 5, max: 30, temp: 0 });
+    expect(await heroData()).toMatchObject({ deathSaves: { successes: 0, failures: 0 } });
   });
 
   it('has nothing to spend once the dice are gone', async () => {
