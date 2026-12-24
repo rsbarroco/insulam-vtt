@@ -23,6 +23,7 @@ let playerId: string;
 let outsiderId: string;
 let campaignId: string;
 let otherSystemId: string;
+let dm: ReturnType<typeof request.agent>;
 let player: ReturnType<typeof request.agent>;
 let outsider: ReturnType<typeof request.agent>;
 
@@ -54,12 +55,15 @@ beforeAll(async () => {
   await prisma.campaignMembership.createMany({
     data: [
       { userId: dmId, campaignId, role: 'DM', characterIds: [] },
+      { userId: dmId, campaignId: otherSystemId, role: 'DM', characterIds: [] },
       { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] },
       { userId: playerId, campaignId: otherSystemId, role: 'PLAYER', characterIds: [] },
     ],
   });
+  dm = request.agent(app);
   player = request.agent(app);
   outsider = request.agent(app);
+  expect((await dm.post('/api/auth/login').send({ email: users[0].email, password: TEST_PASSWORD })).status).toBe(200);
   expect((await player.post('/api/auth/login').send({ email: users[1].email, password: TEST_PASSWORD })).status).toBe(200);
   expect((await outsider.post('/api/auth/login').send({ email: users[2].email, password: TEST_PASSWORD })).status).toBe(200);
 });
@@ -139,6 +143,71 @@ describe('GET /api/campaigns/:campaignId/rules/dnd/reference', () => {
     await prisma.campaign.update({ where: { id: otherSystemId }, data: { gameSystem: 'PATHFINDER_2E' } });
     expect((await player.get(`/api/campaigns/${otherSystemId}/rules/dnd/reference`)).status).toBe(404);
     await prisma.campaign.update({ where: { id: otherSystemId }, data: { gameSystem: null } });
+  });
+});
+
+describe('GET /api/campaigns/:campaignId/rules/dnd/spells/:spellId', () => {
+  it('gives the text of one spell, which the list leaves out', async () => {
+    const list = await player.get(`/api/campaigns/${campaignId}/rules/dnd`);
+    const listed = list.body.spells.find((spell: { name: string }) => spell.name === 'Detect Magic');
+    expect(listed).toMatchObject({ id: 'detect-magic', level: 1, castingTime: 'Action or Ritual', ritual: true, concentration: true });
+    expect(listed).not.toHaveProperty('description');
+
+    const res = await player.get(`/api/campaigns/${campaignId}/rules/dnd/spells/detect-magic`);
+    expect(res.status).toBe(200);
+    expect(res.body.spell).toMatchObject({ name: 'Detect Magic', range: 'Self', duration: 'Concentration, up to 10 minutes' });
+    expect(res.body.spell.description.join(' ')).toContain('you sense the presence of magical effects');
+    expect(res.body.attribution).toContain('System Reference Document 5.2.1');
+  });
+
+  it('is for members, of a campaign that uses D&D, and for spells the document has', async () => {
+    expect((await player.get(`/api/campaigns/${campaignId}/rules/dnd/spells/silvery-barbs`)).status).toBe(404);
+    expect((await player.get(`/api/campaigns/${otherSystemId}/rules/dnd/spells/detect-magic`)).status).toBe(404);
+    expect((await outsider.get(`/api/campaigns/${campaignId}/rules/dnd/spells/detect-magic`)).status).toBe(403);
+    expect((await request(app).get(`/api/campaigns/${campaignId}/rules/dnd/spells/detect-magic`)).status).toBe(401);
+  });
+});
+
+describe('POST /api/campaigns/:campaignId/rules/dnd/read-actions', () => {
+  const claw = { name: 'Claw', description: 'Melee Attack Roll: +5, reach 5 ft. Hit: 10 (2d6 + 3) Slashing damage.' };
+  const read = (who: typeof dm, id: string, body: object) => who.post(`/api/campaigns/${id}/rules/dnd/read-actions`).send(body);
+
+  it('tells the DM what combat reads of each entry', async () => {
+    const res = await read(dm, campaignId, { actions: [claw, { name: 'Glare', description: 'It glares.' }], reactions: [] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      actions: [
+        { resolved: true, summary: 'Melee attack +5, reach 5 ft, 2d6 + 3 slashing', left: [] },
+        { resolved: false, summary: 'Read as text only: the table resolves it', left: [] },
+      ],
+      bonusActions: [],
+      reactions: [],
+      legendaryActions: [],
+    });
+  });
+
+  it('is for the DM, of a campaign whose combat goes by the D&D rules', async () => {
+    expect((await read(player, campaignId, { actions: [claw] })).status).toBe(403);
+    expect((await read(outsider, campaignId, { actions: [claw] })).status).toBe(403);
+    expect((await request(app).post(`/api/campaigns/${campaignId}/rules/dnd/read-actions`).send({ actions: [claw] })).status).toBe(401);
+    // No system set: its fights go by the D&D rules.
+    expect((await read(dm, otherSystemId, { actions: [claw] })).status).toBe(200);
+    await prisma.campaign.update({ where: { id: otherSystemId }, data: { gameSystem: 'PATHFINDER_2E' } });
+    expect((await read(dm, otherSystemId, { actions: [claw] })).status).toBe(404);
+    await prisma.campaign.update({ where: { id: otherSystemId }, data: { gameSystem: null } });
+  });
+
+  it('refuses what a stat block could not hold', async () => {
+    const refused = async (body: object) => {
+      const res = await read(dm, campaignId, body);
+      expect(res.status).toBe(400);
+      return res.body.message as string;
+    };
+    expect(await refused({ actions: 'Claw' })).toContain('actions');
+    expect(await refused({ traits: [claw] })).toContain('traits');
+    expect(await refused({ actions: [{ ...claw, description: 'x'.repeat(5001) }] })).toContain('actions.0.description');
+    expect(await refused({ actions: Array.from({ length: 51 }, () => claw) })).toContain('actions');
+    expect(await refused({ actions: Array.from({ length: 14 }, () => ({ name: 'Long', description: 'x'.repeat(5000) })) })).toContain('too long');
   });
 });
 

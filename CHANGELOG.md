@@ -34,6 +34,8 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **More of the D&D 5e features players use at the table are resolved by the server.** Breath Weapon, Draconic Flight, the six Giant Ancestry boons, Large Form and Adrenaline Rush; Extended, Subtle and Twinned Spell, and two options at once with Sorcery Incarnate; the spells an invocation, Divine Intervention, Natural Recovery or Ritual Adept casts without a slot; Quivering Palm, Superior Defense, Uncanny Metabolism, Tactical Shift, Tactical Master, Improved Brutal Strike, Smite of Protection, Holy Nimbus, Archdruid, Alert's Initiative Swap and the Epic Boons. The DM guide's list says what is still the table's.
 - **Spells that go on do more by themselves.** Haste's extra action, Gust of Wind on later turns, Chromatic Orb's leap, Goodberry's berries, Healing Light, Command's Approach and Flee, and the action that ends Maze or Irresistible Dance. A creature under Banishment, Maze or Blink leaves the players' map and comes back where it was. Areas of spells ask their saves outside a fight too.
 - **Spells and features with no roll show on the tactical view:** the caster casts, and the creatures they are on are marked. Players see it only for tokens they can see.
+- **A spell browser in the D&D sheet editor.** **Browse Spells** and **Browse Cantrips** search the 339 spells of the SRD 5.2.1 by name, level and class, show each one's text, and add it to the sheet with its level, Ritual and Concentration filled in. Typing a spell by hand still works.
+- **The stat block editor says what combat reads from each action** of a D&D 5e creature, or that it is text only, as the DM types. New actions can start from a template: a melee attack, a ranged attack, or a save with an area.
 
 ### Changed
 
@@ -41,6 +43,7 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **Creatures can be placed hidden.** The Creature Library has **Place hidden from players**, and creatures, characters and token templates land on free squares near the middle of what you see on the map, not of the whole map.
 - **The guided character builder says what is still to choose** above **Create Character**, which stays off until then, and marks the Equipment step as it does the others.
 - **On a phone, a tap that could mean several creatures asks which one** in the tactical view, and the turn bar's **More** panel closes once a feature is used.
+- **A monster's breath weapon takes in everyone in its area** in D&D 5e campaigns, when its text makes every creature there save. The attack menu used to take one target for it.
 - **Walls and doors stop attacks, spells and areas, where the scenery counts in the rules.** A drawn wall and a shut or locked door give total cover to weapon attacks, targeted spells, healing, touches, Opportunity Attacks and areas of effect; a window gives three-quarters cover. Maps without **Scenery counts in the rules** play as before.
 - **The turn bar is shorter.** Class features, checks and the less used actions are behind one **More** button, and **Preview Player View** no longer lies over the bar.
 - **A Long Rest does not raise the dead by itself.** The roster asks the DM to confirm it for a dead character, and the rest for all creatures on a map leaves the dead out. A player's healing does not raise them either.

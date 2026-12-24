@@ -3876,10 +3876,16 @@ paths:
                       type: object
                   spells:
                     type: array
-                    description: The spells of the reference document, for the classes' lists.
+                    description: >
+                      The spells of the reference document, for the classes'
+                      lists, without their text (see
+                      `GET …/rules/dnd/spells/{spellId}`).
                     items:
                       type: object
                       properties:
+                        id:
+                          type: string
+                          description: The name in lower case with hyphens, `fire-bolt`.
                         name:
                           type: string
                         level:
@@ -3890,6 +3896,8 @@ paths:
                           items:
                             type: string
                         school:
+                          type: string
+                        castingTime:
                           type: string
                         ritual:
                           type: boolean
@@ -3959,6 +3967,162 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           description: The campaign is not set to D&D 5e
+  /api/campaigns/{campaignId}/rules/dnd/spells/{spellId}:
+    get:
+      tags:
+        - Rules
+      summary: One spell of the reference document, with its text
+      description: >
+        A spell of the System Reference Document 5.2.1 (CC-BY-4.0) in the
+        document's own words. `GET …/rules/dnd` lists every spell without its
+        text. 404 for a campaign that is not set to D&D 5e.
+      operationId: getDndSpell
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: spellId
+          in: path
+          required: true
+          description: The spell's `id`, `fire-bolt`. Its name does too.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The spell
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  attribution:
+                    type: string
+                    description: The attribution the document's licence asks for.
+                  spell:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+                      level:
+                        type: integer
+                        description: 0 for a cantrip.
+                      school:
+                        type: string
+                      classes:
+                        type: array
+                        items:
+                          type: string
+                      castingTime:
+                        type: string
+                      ritual:
+                        type: boolean
+                      range:
+                        type: string
+                      components:
+                        type: array
+                        items:
+                          type: string
+                      material:
+                        type: string
+                        nullable: true
+                      duration:
+                        type: string
+                      concentration:
+                        type: boolean
+                      description:
+                        type: array
+                        description: The text, a paragraph at a time.
+                        items:
+                          type: string
+                      higherLevels:
+                        type: string
+                        nullable: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The campaign is not set to D&D 5e, or the document has no such spell
+  /api/campaigns/{campaignId}/rules/dnd/read-actions:
+    post:
+      tags:
+        - Rules
+      summary: What combat resolves of a stat block's actions
+      description: >
+        For the DM writing a creature's actions: what the server reads of each
+        entry, in plain words, from the same reader combat uses. An entry it
+        reads nothing of comes back with `resolved: false`. Stores nothing.
+        DM only. 404 for a campaign set to another system than D&D 5e.
+      operationId: readDndActions
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: >
+                The action lists of a stat block, at most 50 entries each and
+                64 KB in all.
+              properties:
+                actions: &readActionEntries
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [name, description]
+                    properties:
+                      name:
+                        type: string
+                        maxLength: 200
+                      description:
+                        type: string
+                        maxLength: 5000
+                bonusActions: *readActionEntries
+                reactions: *readActionEntries
+                legendaryActions: *readActionEntries
+      responses:
+        '200':
+          description: The same four lists, a reading for each entry in the order sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  actions: &actionReadings
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        resolved:
+                          type: boolean
+                          description: Whether the server resolves anything of it.
+                        summary:
+                          type: string
+                          example: DC 13 Dexterity save, everyone in a 15 ft cone, 6d6 fire, half on a success; Recharge 5-6
+                        left:
+                          type: array
+                          description: What the text says that is left to the table, a sentence each.
+                          items:
+                            type: string
+                  bonusActions: *actionReadings
+                  reactions: *actionReadings
+                  legendaryActions: *actionReadings
+        '400':
+          description: A list is too long, or has something else in it
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The campaign is set to another system
   /api/campaigns/{campaignId}/rules/dnd/reference:
     get:
       tags:

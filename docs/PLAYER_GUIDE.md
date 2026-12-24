@@ -606,6 +606,16 @@ Nothing else on the sheet is touched: your current hit points (the maximum goes 
 
 You can also change the level by hand. Change **Level** at the top of the editor and **Proficiency Bonus** moves with it: +2 at levels 1 to 4, +3 at 5 to 8, +4 at 9 to 12, +5 at 13 to 16 and +6 at 17 to 20. Every save, skill and spell number worked out from it follows. If your table uses a different bonus, type it in the box and it stays as you set it; the sheet shows what your level gives under the box, with a button to switch back to it. Nothing else changes with the level: raise your maximum hit points, your hit dice, your spell slots and prepared spells, and add the new features, by hand in the same editor.
 
+### Adding spells to your sheet (D&D 5e)
+
+On the **Spells** tab of the Character Editor, **Browse Spells** lists the spells of the free rules (**Browse Cantrips**, beside Cantrips, opens it on the cantrips). It starts with your own classes' spells. Search by name, choose a level, or choose another class's list or **Every class**. Each row shows the spell's level, school and casting time, and whether it is a Ritual or needs Concentration; press the row to read the spell.
+
+**Add** puts a spell on your sheet, ticked as prepared with its level, Ritual and Concentration filled in, and a cantrip among your cantrips. The list stays open so you can add several, and what you already have says **On the sheet**. The list does not count how many your class lets you prepare. **Save** keeps the changes.
+
+For a spell of your own or from another book, use **+ Add Spell** and type its name, or type a cantrip in the Cantrips box. The VTT can cast only a spell whose name it knows; for any other, the table plays the text.
+
+The browser is there for a character in a D&D 5e campaign.
+
 ### Bonuses the sheet can't work out (D&D 5e)
 
 Every skill and saving throw is worked out for you from your ability scores, your proficiency bonus and the Prof and Exp boxes, so it keeps up as your character grows. Some things add to them that the sheet can't know about: a Bard's **Jack of All Trades**, a Paladin's **Aura of Protection**, a **Ring of Protection**, a feat. In **Edit**, under **Stats & Skills**, each skill and saving throw has a small box beside its total. Type the extra there, `1` for +1 or `-1` for a penalty, and the total, the sheet and the dice all include it.

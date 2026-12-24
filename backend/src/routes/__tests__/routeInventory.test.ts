@@ -155,6 +155,8 @@ const TESTED: Record<string, string> = {
   'POST /api/campaigns/:campaignId/rules/dnd/build': 'routes/__tests__/rulesDnd.e2e.test.ts',
   'POST /api/campaigns/:campaignId/rules/dnd/build/questions': 'routes/__tests__/rulesDnd.e2e.test.ts',
   'GET /api/campaigns/:campaignId/rules/dnd/reference': 'routes/__tests__/rulesDnd.e2e.test.ts',
+  'GET /api/campaigns/:campaignId/rules/dnd/spells/:spellId': 'routes/__tests__/rulesDnd.e2e.test.ts',
+  'POST /api/campaigns/:campaignId/rules/dnd/read-actions': 'routes/__tests__/rulesDnd.e2e.test.ts',
   'POST /api/characters': 'routes/__tests__/characterValidate.e2e.test.ts',
   'GET /api/characters/:id': 'routes/__tests__/memberRemovalCharacters.e2e.test.ts',
   'GET /api/characters/:id/validate': 'routes/__tests__/characterValidate.e2e.test.ts',

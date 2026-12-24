@@ -62,8 +62,9 @@ export function attackPlay(mapId: string, by: string, target: string, action: Co
 }
 
 /**
- * The area an action is shown to fill. A stat block's breath weapon names one
- * in its text only, which the rules leave to the DM; the picture reads it there.
+ * The area an action is shown to fill. One a stat block leaves someone out of
+ * ("each enemy in a 30-foot Emanation") is in its text only, since the rules
+ * leave to the DM who is in it; the picture reads it there.
  */
 export function shownArea(action: CombatAction, source: Token): AreaOfEffect | null {
   if (action.area) return action.area;

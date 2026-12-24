@@ -20,7 +20,7 @@ import {
   Palette,
 } from 'lucide-react';
 import { Character } from '../../../types';
-import type { CharacterData } from '../../../types';
+import type { CharacterData, DndSpellSummary } from '../../../types';
 import type {
   DnD5eCharacterData,
   DnD5eStats,
@@ -33,7 +33,7 @@ import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { DND5E_CONDITIONS } from '@/utils/conditions';
 import { collectSheetFeatures, readFeatureEntriesForEditing } from '@/utils/featureEntries';
 import { optionsOfFeature } from '@/utils/featureChoiceNames';
-import { useFeatureChoices } from '@/hooks/useFeatureChoices';
+import { useSheetRules } from '@/hooks/useSheetRules';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import NumberField from '../../ui/NumberField';
@@ -83,6 +83,8 @@ import {
 } from '@/constants/sheetLimits';
 import { COLOR_PRESETS } from './colorPresets';
 import Button from '@/components/ui/Button';
+import SpellBrowser from './SpellBrowser';
+import { sheetSpell } from './spellBrowsing';
 
 /**
  * The sheet as this editor holds it.
@@ -777,7 +779,9 @@ export const DnD5eCharacterEditor: React.FC<DnD5eCharacterEditorProps> = ({
     [formData.featuresAndTraits]
   );
   // The options a feature can be set to, by the names the server reads them from.
-  const featureChoices = useFeatureChoices(character.campaignId);
+  const { featureChoices, spells: catalogueSpells } = useSheetRules(character.campaignId);
+  // The spell browser, open on cantrips or on every level.
+  const [browsingSpells, setBrowsingSpells] = useState<'cantrips' | 'all' | null>(null);
 
   /**
    * Convert a character saved before `initiativeBonus` existed, and keep the
@@ -2598,8 +2602,41 @@ export const DnD5eCharacterEditor: React.FC<DnD5eCharacterEditorProps> = ({
       ? formData.spellcasting.cantrips
       : (formData.spellcasting?.cantrips || []).join(', ');
 
+  const cantripNames = parseCommaSeparated(cantripsText);
+
+  /** A spell of the browser goes where the guided builder puts it: a cantrip in its box, another in a row left without a name, or in a new one. */
+  const addCatalogueSpell = (spell: DndSpellSummary) => {
+    if (spell.level === 0) {
+      updateField('spellcasting.cantrips', [...cantripNames, spell.name].join(', '));
+      return;
+    }
+    const rows = formData.spellcasting?.spells ?? [];
+    const blank = rows.findIndex((row) => !(row.name ?? '').trim());
+    updateField(
+      'spellcasting.spells',
+      blank === -1 ? [...rows, sheetSpell(spell)] : rows.map((row, i) => (i === blank ? sheetSpell(spell) : row))
+    );
+  };
+
   const renderSpellsTab = () => (
     <div className="space-y-6">
+      {browsingSpells && character.campaignId && (
+        <SpellBrowser
+          campaignId={character.campaignId}
+          spells={catalogueSpells}
+          classText={`${formData.class ?? ''} ${formData.spellcasting?.class ?? ''}`}
+          onSheet={[...cantripNames, ...(formData.spellcasting?.spells ?? []).map((row) => row.name ?? '')]}
+          hasRoom={(spell) =>
+            spell.level === 0
+              ? cantripNames.length < SHEET_LIST_MAX
+              : !listIsFull(formData.spellcasting?.spells) ||
+                (formData.spellcasting?.spells ?? []).some((row) => !(row.name ?? '').trim())
+          }
+          onAdd={addCatalogueSpell}
+          startLevel={browsingSpells === 'cantrips' ? 0 : ''}
+          onClose={() => setBrowsingSpells(null)}
+        />
+      )}
       {/* Spellcasting class and ability */}
       <div className="grid grid-cols-2 gap-4">
         <div>
@@ -2688,7 +2725,14 @@ export const DnD5eCharacterEditor: React.FC<DnD5eCharacterEditorProps> = ({
 
       {/* Cantrips */}
       <div className="bg-ink/5 border border-ink/10 rounded-lg p-4">
-        <h3 className="text-lg font-semibold text-ink mb-3">Cantrips</h3>
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h3 className="text-lg font-semibold text-ink">Cantrips</h3>
+          {catalogueSpells.length > 0 && (
+            <Button type="button" variant="secondary" size="sm" onClick={() => setBrowsingSpells('cantrips')}>
+              Browse Cantrips
+            </Button>
+          )}
+        </div>
         <textarea
           value={cantripsText}
           onChange={(e) => {
@@ -2755,8 +2799,14 @@ export const DnD5eCharacterEditor: React.FC<DnD5eCharacterEditorProps> = ({
 
       {/* Spells List */}
       <div className="bg-ink/5 border-2 border-ink/20 rounded-lg p-4">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h3 className="text-lg font-semibold text-ink">Spells</h3>
+          <div className="flex gap-2">
+          {catalogueSpells.length > 0 && (
+            <Button type="button" variant="secondary" size="sm" onClick={() => setBrowsingSpells('all')}>
+              Browse Spells
+            </Button>
+          )}
           <Button
             variant="primary"
             size="sm"
@@ -2771,12 +2821,13 @@ export const DnD5eCharacterEditor: React.FC<DnD5eCharacterEditorProps> = ({
           >
             + Add Spell
           </Button>
+          </div>
         </div>
         <ListLimitNote full={listIsFull(formData.spellcasting?.spells)} />
         <div className="space-y-2">
           {(formData.spellcasting?.spells || []).map((spell, index) => (
             <React.Fragment key={index}>
-            <div className="bg-paper border border-ink/20 rounded-lg p-3 flex items-center space-x-3">
+            <div className="bg-paper border border-ink/20 rounded-lg p-3 flex flex-wrap items-center gap-x-3 gap-y-2">
               <NumberField
                 min={0}
                 max={9}
@@ -2795,7 +2846,7 @@ export const DnD5eCharacterEditor: React.FC<DnD5eCharacterEditorProps> = ({
                 aria-label={`Name of spell ${index + 1}`}
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 aria-invalid={!!errors[`spellcasting.spells.${index}.name`]}
-                className="flex-1 px-2 py-1 border border-ink/20 rounded-sm font-medium focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="flex-1 min-w-32 px-2 py-1 border border-ink/20 rounded-sm font-medium focus:outline-hidden focus:ring-2 focus:ring-brand"
               />
               <label className="flex items-center space-x-1 cursor-pointer" title="Prepared">
                 <input

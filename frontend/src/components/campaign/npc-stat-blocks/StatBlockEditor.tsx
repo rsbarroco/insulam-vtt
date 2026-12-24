@@ -4,7 +4,7 @@
  * all stat block fields. Used inside the NpcQuickEditor panel.
  */
 
-import { useState, useCallback } from 'react';
+import { useId, useState, useCallback } from 'react';
 import { Plus, X, ChevronDown, ChevronRight } from 'lucide-react';
 import type { NpcStatBlock } from '@/types';
 import { ABILITY_KEYS, CHALLENGE_RATINGS } from '@/utils/rules/dnd5e';
@@ -13,6 +13,8 @@ import Pf2eProficiencyEditor from './Pf2eProficiencyEditor';
 import { changeAbilitiesOrRating } from './statBlockProficiency';
 import { readAttributeModifiers, setAttributeModifier } from './pf2eStatBlock';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
+import { ActionReadingLine, ActionTemplates, ReadingHelp } from './ActionReading';
+import { READ_LISTS, useActionReadings, type EntryReading } from './useActionReadings';
 
 interface StatBlockEditorProps {
   statBlock: NpcStatBlock;
@@ -24,6 +26,11 @@ interface StatBlockEditorProps {
    * Defaults to 5e, which is the shape the stat block was designed around.
    */
   gameSystem?: string | null;
+  /**
+   * The campaign whose server is asked what combat reads of the actions. Left
+   * out, or in a campaign of another system than D&D 5e, nothing is asked.
+   */
+  campaignId?: string | null;
 }
 
 type ActionEntry = { name: string; description: string };
@@ -32,6 +39,7 @@ export default function StatBlockEditor({
   statBlock,
   onChange,
   gameSystem = 'DND_5E',
+  campaignId,
 }: StatBlockEditorProps) {
   const isPf2e = gameSystem === 'PATHFINDER_2E';
   const pf2eModifiers = readAttributeModifiers(statBlock);
@@ -78,6 +86,13 @@ export default function StatBlockEditor({
   );
 
   const isExpanded = (s: string) => expandedSections.has(s);
+
+  // Combat goes by the D&D rules in a campaign set to D&D 5e or to no system.
+  const readsActions = !!campaignId && (gameSystem === null || gameSystem === 'DND_5E');
+  const readings = useActionReadings(
+    readsActions && READ_LISTS.some(isExpanded) ? campaignId : null,
+    statBlock
+  );
 
   return (
     <div className="space-y-1 text-xs">
@@ -277,6 +292,11 @@ export default function StatBlockEditor({
               <ActionListEditor
                 items={items}
                 onChange={(updated) => updateActionList(field, updated)}
+                readings={
+                  readsActions && field !== 'traits'
+                    ? (index) => readings(field, index)
+                    : undefined
+                }
               />
             )}
           </div>
@@ -330,10 +350,15 @@ function SectionHeader({
 function ActionListEditor({
   items,
   onChange,
+  readings,
 }: {
   items: ActionEntry[];
   onChange: (updated: ActionEntry[]) => void;
+  /** What combat reads of the entry at an index. Left out where combat reads nothing. */
+  readings?: (index: number) => EntryReading;
 }) {
+  const full = items.length >= STAT_BLOCK_LIMITS.maxListEntries;
+  const readingId = useId();
   const addItem = () => onChange([...items, { name: '', description: '' }]);
 
   const updateItem = (idx: number, changes: Partial<ActionEntry>) => {
@@ -347,6 +372,7 @@ function ActionListEditor({
 
   return (
     <div className="pl-1 space-y-1.5">
+      {readings && <ReadingHelp />}
       {items.map((item, i) => (
         <div key={i} className="flex gap-1 items-start">
           <div className="flex-1 space-y-0.5">
@@ -363,9 +389,11 @@ function ActionListEditor({
               onChange={(e) => updateItem(i, { description: e.target.value })}
               placeholder="Description..."
               maxLength={STAT_BLOCK_LIMITS.maxEntryDescriptionLength}
-              rows={2}
-              className="input-cozy w-full text-xs resize-none"
+              rows={readings ? 3 : 2}
+              aria-describedby={readings ? `${readingId}-${i}` : undefined}
+              className={`input-cozy w-full text-xs ${readings ? 'resize-y' : 'resize-none'}`}
             />
+            {readings && <ActionReadingLine id={`${readingId}-${i}`} reading={readings(i)} />}
           </div>
           <button
             type="button"
@@ -380,11 +408,12 @@ function ActionListEditor({
       <button
         type="button"
         onClick={addItem}
-        disabled={items.length >= STAT_BLOCK_LIMITS.maxListEntries}
+        disabled={full}
         className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-brand-ink/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Plus className="w-3 h-3" /> Add entry
       </button>
+      {readings && <ActionTemplates disabled={full} onAdd={(entry) => onChange([...items, entry])} />}
     </div>
   );
 }

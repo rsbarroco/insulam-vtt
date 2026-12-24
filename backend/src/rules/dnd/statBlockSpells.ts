@@ -190,7 +190,7 @@ export interface StatBlockReactionCast {
 }
 
 /** The spells a reaction entry casts: "The mage casts Counterspell or Shield in response to …". */
-function spellsCastBy(entry: Entry): string[] {
+export function spellsCastBy(entry: Entry): string[] {
   const found = /\bcasts\s+(.+?)(?:\s+in response\b|\s+using\b|[.;:]|$)/i.exec(entry.description ?? '');
   if (!found) return [];
   return found[1]

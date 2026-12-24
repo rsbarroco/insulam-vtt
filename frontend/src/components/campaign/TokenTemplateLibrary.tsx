@@ -838,6 +838,7 @@ function TemplateForm({ campaignId, editingTemplate, onCreated, onEdited, onCanc
                 statBlock={statBlock}
                 onChange={setStatBlock}
                 gameSystem={campaign?.gameSystem ?? null}
+                campaignId={campaign?.id ?? null}
               />
               <button
                 type="button"

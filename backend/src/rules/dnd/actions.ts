@@ -317,15 +317,15 @@ export function actionFromSheetAttack(written: SheetAttack): CombatAction {
  * Every "N (dice) type damage" or "N type damage" in a sentence. Damage that
  * comes only on a condition ("plus 2 (1d4) Slashing damage if the attack roll
  * had Advantage") is left for the table: the engine cannot tell whether it
- * holds.
+ * holds. `all` takes it in too, to tell what was left.
  */
-function damageIn(text: string): DamageComponent[] {
+export function damageIn(text: string, all = false): DamageComponent[] {
   const found: DamageComponent[] = [];
   const pattern = /(\d{1,4})\s*(?:\(([^)]+)\)\s*)?([a-z]+)\s+damage/gi;
   for (const match of text.matchAll(pattern)) {
     const type = parseDamageType(match[3]);
     if (!type) continue;
-    if (/^\s+(if|when|while|unless)\b/i.test(text.slice(match.index + match[0].length))) continue;
+    if (!all && /^\s+(if|when|while|unless)\b/i.test(text.slice(match.index + match[0].length))) continue;
     const roll = parseDamageRoll(match[2] ?? match[1]);
     if (roll) found.push({ roll, type });
   }
@@ -350,7 +350,8 @@ function attackIn(text: string): AttackProfile | null {
   return profile;
 }
 
-function saveIn(text: string): SaveProfile | null {
+/** The saving throw a text calls for, in either wording. */
+export function saveIn(text: string): SaveProfile | null {
   const abilities = Object.keys(ABILITY_NAMES).join('|');
   // "DC 13 Dexterity saving throw" (2014) or "Dexterity Saving Throw: DC 13" (2024).
   const older = new RegExp(`DC\\s+(\\d{1,2})\\s+(${abilities})\\s+saving\\s+throw`, 'i').exec(text);
@@ -364,6 +365,45 @@ function saveIn(text: string): SaveProfile | null {
     damage: damageIn(text),
     halfOnSuccess: /half\s+(?:as\s+much\s+)?damage|success:\s*half/i.test(text),
   };
+}
+
+const SHAPES = 'Sphere|Cone|Cube|Line|Cylinder|Emanation';
+/** ", 5-foot-wide", as the document's text also has it broken: "5-footwide", "5-foot- wide". */
+const ACROSS = '(?:, \\d+-foot-?\\s?(?:wide|high))?';
+const AREA_FORMS = [`(\\d+)-foot(?:-radius)?${ACROSS} (${SHAPES})\\b`, `(\\d+)-foot-long${ACROSS} (${SHAPES})\\b`];
+
+/** The area a text names, or null. A stat block typed by hand may not capitalise the shape: `anyCase` reads it all the same. */
+export function areaOf(text: string, anyCase = false): AreaOfEffect | null {
+  const found = AREA_FORMS.map((form) => new RegExp(form, anyCase ? 'i' : '').exec(text)).find(Boolean);
+  if (!found) return null;
+  const shape = found[2].toLowerCase() as AreaOfEffect['shape'];
+  const fromCaster = shape === 'cube' && text.includes('Cube originating from you');
+  return { shape, sizeFeet: Number(found[1]), ...(fromCaster ? { fromCaster: true as const } : {}) };
+}
+
+/** What follows the area when it takes in every creature: where it starts, and nothing else. */
+const STARTS_AT = `(?: (?:originating from|centered on) (?:(a point)(?: [^.,;:]{1,60}?)? within (\\d+) feet|(?:the )?[\\w’'-]+))?`;
+const EACH_CREATURE = new RegExp(`\\beach creature in an? \\d+-foot(?:-radius|-long)?${ACROSS} (?:${SHAPES})${STARTS_AT}\\s*(?:[.,;:]|$)`, 'i');
+
+/**
+ * The area of a stat block's saving throw, with how far off it can be put (0
+ * when it starts at the creature), when the text puts every creature in it to
+ * the save: "each creature in a 15-foot Cone" (2024), or "in a 15-foot cone.
+ * Each creature in that area must …" (2014). An area with anyone left out of
+ * it ("each enemy", "each creature that isn't an Undead") is the table's to
+ * fill, and is not given.
+ */
+function areaIn(text: string): { area: AreaOfEffect; rangeFeet: number } | null {
+  const area = areaOf(text, true);
+  if (!area) return null;
+  const newer = EACH_CREATURE.exec(text);
+  const older = /\beach creature in (?:that|the) (?:area|sphere|cone|cube|line|cylinder)\s+(?:must|makes?)\b/i.test(text);
+  if (!newer && !older) return null;
+  const point = newer?.[1] ? newer[2] : older ? /\ba point [^.]{0,60}?within (\d+) (?:feet|ft)\b/i.exec(text)?.[1] : undefined;
+  if (point) return { area, rangeFeet: Number(point) };
+  // A Sphere or a Cylinder is put down somewhere, and the text has not said how far off.
+  if (area.shape === 'sphere' || area.shape === 'cylinder') return null;
+  return { area: area.shape === 'cube' ? { ...area, fromCaster: true } : area, rangeFeet: 0 };
 }
 
 /** One entry of a stat block's actions, bonus actions, reactions or legendary actions. */
@@ -381,7 +421,11 @@ export function actionFromStatBlockEntry(entry: { name: string; description?: st
   // not something the sentence says reliably.
   else {
     const save = saveIn(text);
-    if (save) action.save = save;
+    if (save) {
+      action.save = save;
+      const filled = areaIn(text);
+      if (filled) Object.assign(action, filled);
+    }
   }
   return action;
 }

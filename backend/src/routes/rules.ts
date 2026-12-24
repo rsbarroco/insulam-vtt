@@ -7,15 +7,17 @@
 // comes back is saved through POST /api/characters like any other.
 //
 // The rules of play themselves, as the document words them, are read here
-// too: the text the table looks a rule up in.
+// too: the text the table looks a rule up in. So are the text of one spell,
+// and what combat makes of the actions a stat block writes.
 // ============================================
 
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
-import { campaignMember } from '../middleware/compose';
+import { campaignDM, campaignMember } from '../middleware/compose';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { readCharacterRules } from '../utils/characterRules';
+import { ActionListsSchema } from '../validators/actionReading';
 import { BuildDraftSchema, CharacterChoicesSchema } from '../validators/characterBuild';
 import { CLASSES, improvements, type Tracks } from '../rules/dnd/advancement';
 import { allClasses } from '../rules/dnd/classes';
@@ -27,7 +29,8 @@ import { hasSpeciesSpells, speciesSpellsOf } from '../rules/dnd/grantedSpells';
 import { allRules, RULES_SOURCE } from '../rules/dnd/rulesText';
 import { backgroundEquipment, classEquipment, weaponMasteryCount } from '../rules/dnd/startingEquipment';
 import { classSpellcasting } from '../rules/dnd/spellChoices';
-import { allSpells } from '../rules/dnd/spells';
+import { readStatBlockActions } from '../rules/dnd/actionReading';
+import { allSpells, findSpell, SRD_ATTRIBUTION } from '../rules/dnd/spells';
 
 const router = Router();
 
@@ -91,14 +94,68 @@ router.get('/:campaignId/rules/dnd', campaignMember, async (req: AuthenticatedRe
         // Its cantrips, prepared spells, highest spell level and always-prepared spells by level; null for a class that casts none.
         spellcasting: classSpellcasting(entry.name),
       })),
-      // The spells of the reference document, for the classes' lists.
-      spells: allSpells().map((spell) => ({ name: spell.name, level: spell.level, classes: spell.classes, school: spell.school, ritual: spell.ritual, concentration: spell.concentration })),
+      // The spells of the reference document, for the classes' lists. Their text is asked for a spell at a time (below).
+      spells: allSpells().map((spell) => ({
+        id: spell.id,
+        name: spell.name,
+        level: spell.level,
+        classes: spell.classes,
+        school: spell.school,
+        castingTime: spell.castingTime,
+        ritual: spell.ritual,
+        concentration: spell.concentration,
+      })),
       // The options a feature or a species makes a character choose, and the name the sheet gets for each.
       featureChoices: choiceCatalogue(),
     });
   } catch (error) {
     logger.error('Error reading the D&D rules', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to read the rules' });
+  }
+});
+
+/** Whether combat in this campaign goes by the D&D rules: it is set to D&D 5e, or to no system. */
+async function fightsByDnd(campaignId: string): Promise<boolean> {
+  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { gameSystem: true } });
+  return campaign !== null && (campaign.gameSystem === null || campaign.gameSystem === 'DND_5E');
+}
+
+/**
+ * GET /api/campaigns/:campaignId/rules/dnd/spells/:spellId
+ * One spell of the reference document with its text. The catalogue above
+ * lists every spell without it, which would be a third of a megabyte.
+ * Requires: Campaign membership (any role)
+ */
+router.get('/:campaignId/rules/dnd/spells/:spellId', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!(await rulesOf(req.params.campaignId))) return res.status(404).json(NOT_DND);
+    const spell = findSpell(req.params.spellId);
+    if (!spell) return res.status(404).json({ error: 'Not Found', message: 'The reference document has no such spell' });
+    return res.status(200).json({ spell, attribution: SRD_ATTRIBUTION });
+  } catch (error) {
+    logger.error('Error reading a spell', { err: error });
+    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to read the spell' });
+  }
+});
+
+/**
+ * POST /api/campaigns/:campaignId/rules/dnd/read-actions
+ * What combat resolves of the actions a stat block writes, entry by entry,
+ * in plain words: for the DM who is writing them. Stores nothing.
+ * Requires: Campaign DM
+ */
+router.post('/:campaignId/rules/dnd/read-actions', campaignDM, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!(await fightsByDnd(req.params.campaignId))) return res.status(404).json(NOT_DND);
+    const parsed = ActionListsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return res.status(400).json({ error: 'Validation Error', message: issue ? `${issue.path.join('.') || 'actions'}: ${issue.message}` : 'Invalid actions' });
+    }
+    return res.status(200).json(readStatBlockActions(parsed.data));
+  } catch (error) {
+    logger.error('Error reading the actions of a stat block', { err: error });
+    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to read the actions' });
   }
 });
 
@@ -112,8 +169,7 @@ router.get('/:campaignId/rules/dnd', campaignMember, async (req: AuthenticatedRe
  */
 router.get('/:campaignId/rules/dnd/reference', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const campaign = await prisma.campaign.findUnique({ where: { id: req.params.campaignId }, select: { gameSystem: true } });
-    if (!campaign || (campaign.gameSystem !== null && campaign.gameSystem !== 'DND_5E')) return res.status(404).json(NOT_DND);
+    if (!(await fightsByDnd(req.params.campaignId))) return res.status(404).json(NOT_DND);
     return res.status(200).json({ source: RULES_SOURCE, license: 'CC-BY-4.0', sections: allRules() });
   } catch (error) {
     logger.error('Error reading the rules of play', { err: error });

@@ -739,6 +739,27 @@ class ApiClient {
     return response.data;
   }
 
+  /** One spell of the SRD 5.2.1 with its text, by its id. */
+  async getDndSpell(
+    campaignId: string,
+    spellId: string
+  ): Promise<{ spell: import('@/types').DndSpell; attribution: string }> {
+    const response = await this.client.get(`/api/campaigns/${campaignId}/rules/dnd/spells/${spellId}`);
+    return response.data;
+  }
+
+  /**
+   * What combat resolves of the actions a stat block writes, entry by entry.
+   * DM only. Stores nothing.
+   */
+  async readDndActions(
+    campaignId: string,
+    lists: Partial<Record<import('@/types').DndActionList, Array<{ name: string; description: string }>>>
+  ): Promise<Record<import('@/types').DndActionList, import('@/types').DndActionReading[]>> {
+    const response = await this.client.post(`/api/campaigns/${campaignId}/rules/dnd/read-actions`, lists);
+    return response.data;
+  }
+
   /**
    * The rules of play as the SRD 5.2.1 words them: every heading of "Playing
    * the Game" and of the "Rules Glossary" with what stands under it.
