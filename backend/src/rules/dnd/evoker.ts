@@ -81,7 +81,8 @@ export function potentMiss(
   result: AttackResult,
   target: Pick<Combatant, 'name' | 'hp' | 'defences'>,
   action: Pick<CombatAction, 'attack'>,
-  roll: RollDie = rollDie
+  roll: RollDie = rollDie,
+  label = 'Potent Cantrip'
 ): AttackResult {
   if (result.outcome.hit || !action.attack || action.attack.damage.length === 0) return result;
   const damage = action.attack.damage.map((component) => ({ type: component.type, rolled: rollDamage(component.roll, false, roll) }));
@@ -107,7 +108,7 @@ export function potentMiss(
     hp,
     dropped,
     instantDeath,
-    bonuses: [...result.bonuses, 'Potent Cantrip'],
+    bonuses: [...result.bonuses, label],
     summary: `${result.summary}, half damage: ${dealt}${types ? ` ${types}` : ''} damage${fate}`,
   };
 }

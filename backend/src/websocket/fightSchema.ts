@@ -41,7 +41,7 @@ const offer = z.object({ attackerId: id, targetId: id, from: cell, reason: z.lit
 const mark = z.object({
   kind: z.enum([
     'sap', 'slow', 'vex', 'rage', 'help', 'ready', 'condition', 'recharge', 'legendary', 'concentration', 'reckless',
-    'hamstring', 'stunning', 'studied', 'addle', 'innate', 'shield', 'spell',
+    'hamstring', 'stunning', 'studied', 'addle', 'innate', 'shield', 'spell', 'rider',
   ]),
   attackerId: id,
   targetId: id,

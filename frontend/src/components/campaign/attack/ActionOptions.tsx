@@ -19,7 +19,10 @@ import LandsAidPicker from '../LandsAidPicker';
 import WallPicker from '../WallPicker';
 import {
   buffChoiceOf,
+  beamsOf,
   dartsOf,
+  offeredBy,
+  sharedOut,
   EXTRA_LABELS,
   extraTargets,
   sculptCap,
@@ -252,7 +255,8 @@ export default function ActionOptions({
   const more = extraTargets(action, slot);
   const sculptable = action.sculpt ? caught.filter((creature) => creature.id !== attacker.id) : [];
   const sculpted = choices.sculpted.filter((id) => sculptable.some((who) => who.id === id));
-  const weapon = action.attack !== null && action.spell === null;
+  const weapon = action.attack !== null && action.spell === null && !action.followUp;
+  const offered = offeredBy(action);
   const multi = (action.multiattack ?? []).length > 0;
   const nameOf = (index: number) =>
     listed.actions.find((entry) => entry.index === index)?.name ?? `#${index}`;
@@ -260,7 +264,14 @@ export default function ActionOptions({
   const overchannelUses =
     (listed.resources ?? []).find((entry) => entry.name === 'Overchannel')?.used ?? 0;
   const cunning = weapon ? (listed.cunningStrike ?? []) : [];
-  const beams = action.beams ?? 1;
+  const beams = beamsOf(action, slot);
+  // Scorching Ray hurls every ray with the one slot; the beams of a cantrip can be made one at a time.
+  const rays = beams > 1 && slot !== undefined;
+  const struck = [target.name, ...others.filter((entry) => choices.alsoAt.includes(entry.id)).map((entry) => entry.name)];
+  const each = (count: number) =>
+    sharedOut(count, struck.length)
+      .map((share, index) => `${share} at ${struck[index]}`)
+      .join(', ');
   const title =
     slot === undefined
       ? `${verbFor(action)} ${action.name}`
@@ -315,7 +326,7 @@ export default function ActionOptions({
       )}
       {action.darts && (
         <p className="text-xs text-ink-muted">
-          {dartsOf(action, slot)} darts, all at {target.name}.
+          {dartsOf(action, slot)} darts: {each(dartsOf(action, slot))}.
         </p>
       )}
 
@@ -328,7 +339,7 @@ export default function ActionOptions({
       )}
       {more > 0 && !area && (
         <Picks
-          legend={`Also, up to ${more} more:`}
+          legend={action.cast?.point ? `Taking along, up to ${more}:` : `Also, up to ${more} more:`}
           creatures={others}
           picked={choices.alsoAt}
           most={more}
@@ -403,6 +414,43 @@ export default function ActionOptions({
           }
           onChange={(buffChoice) => onChange({ buffChoice })}
         />
+      )}
+      {offered && (
+        <Choice
+          label={offered.label}
+          accessible={`${action.name}: ${offered.label}`}
+          value={buffChoiceOf(action, choices)}
+          options={offered.options.map((option) => [option, option] as const)}
+          onChange={(buffChoice) => onChange({ buffChoice })}
+        />
+      )}
+      {action.cast &&
+        !point &&
+        !action.cast.self &&
+        !action.cast.others &&
+        (more === 0 || choices.onSelf) &&
+        action.cast.maxTargets === 1 &&
+        target.id !== attacker.id && (
+          <Tick
+            label={`On ${attacker.name} (yourself), not ${target.name}`}
+            checked={choices.onSelf}
+            onChange={(onSelf) => onChange({ onSelf })}
+          />
+        )}
+      {action.cast?.ritual && (
+        <Tick
+          label="As a Ritual (10 minutes more, no slot)"
+          checked={choices.ritual}
+          onChange={(ritual) => onChange({ ritual })}
+        />
+      )}
+      {action.cast && (
+        <details open={action.cast.kind === 'text'}>
+          <summary className="cursor-pointer text-xs text-ink-muted">What the spell says</summary>
+          <p className="max-h-40 overflow-y-auto text-xs whitespace-pre-line text-ink">
+            {action.cast.text}
+          </p>
+        </details>
       )}
       {multi && (
         <div className="space-y-1 text-sm text-ink">
@@ -575,25 +623,27 @@ export default function ActionOptions({
             disabled={busy || choices.meta !== ''}
             title={
               choices.meta === ''
-                ? `${action.name} makes ${beams} beams: a separate attack roll each, all at ${target.name}.`
+                ? `${action.name}: a separate attack roll each, ${each(beams)}.`
                 : 'With Metamagic, fire the beams one at a time.'
             }
             onClick={onBeams}
           >
-            All {beams} beams
+            All {beams} {rays ? 'rays' : 'beams'}
           </Button>
         )}
-        <Button
-          ref={beams > 1 ? undefined : makeRef}
-          type="button"
-          size="sm"
-          variant={beams > 1 ? 'secondary' : 'primary'}
-          disabled={busy || (action.sculpt === true && sculpted.length > sculptCap(action, slot))}
-          aria-label={title}
-          onClick={() => (multi ? onMakeAll() : onMake())}
-        >
-          {beams > 1 ? 'One beam' : slot === undefined ? title : `Cast (level ${slot} slot)`}
-        </Button>
+        {!rays && (
+          <Button
+            ref={beams > 1 ? undefined : makeRef}
+            type="button"
+            size="sm"
+            variant={beams > 1 ? 'secondary' : 'primary'}
+            disabled={busy || (action.sculpt === true && sculpted.length > sculptCap(action, slot))}
+            aria-label={title}
+            onClick={() => (multi ? onMakeAll() : onMake())}
+          >
+            {beams > 1 && !rays ? 'One beam' : slot === undefined ? title : `Cast (level ${slot} slot)`}
+          </Button>
+        )}
         {(action.extras ?? []).map((extra) => (
           <Button
             key={extra}

@@ -32,6 +32,7 @@ import type { DamageType } from './damage';
 import { rollDie, type RollDie } from './d20';
 import type { Spell } from './spells';
 import { SKILL_CHECKS, type SkillCheck } from './checks';
+import { castEffectOf, covers, resistancesOf, type CastEffect } from './castEffects';
 
 /** How a spell that helps creatures is cast: whom it may choose, and what it asks for. */
 export interface BuffProfile {
@@ -92,11 +93,29 @@ export function falseLife(slotLevel: number, roll: RollDie = rollDie): { dice: n
   return { dice, bonus, total: dice[0] + dice[1] + bonus };
 }
 
-/** A spell kept on a token's metadata: Mage Armor, Barkskin, Aid (with what it added to Hit Points). */
+/**
+ * A spell kept on a token's metadata: Mage Armor, Barkskin, Aid (with what it added to Hit Points), a concentration
+ * spell of this table cast outside a fight, and the effects of castEffects.ts.
+ */
 export interface LastingSpell {
   spell: string;
   casterId: string;
   amount?: number;
+  /** The spell's catalogue id, for the effects of castEffects.ts. */
+  id?: string;
+  /** What was chosen as it was cast. */
+  detail?: string;
+  /** The level it was cast at, which Dispel Magic asks. */
+  level?: number;
+  /** The save DC of its caster: Sanctuary's. */
+  dc?: number;
+  /** The running spell of its caster it is part of (runningSpells.ts). */
+  running?: string;
+  /** The conditions it put on the token, taken off with it. */
+  gave?: string[];
+  /** Successes and failures of the saves it repeats, for a spell the third of either settles. */
+  passed?: number;
+  failed?: number;
 }
 
 /** The lasting spells a token's metadata keeps. */
@@ -148,6 +167,8 @@ export interface SpellEffects {
   dexPenalty: number;
   /** Why attack rolls against it have Advantage or Disadvantage, as the attack engine writes it. */
   attackedWith: string[];
+  /** The effects of castEffects.ts on it, each with its name and the choice made. */
+  cast: Array<{ label: string; id: string; row: CastEffect; entry: LastingSpell }>;
 }
 
 const BY_NAME: Record<string, string> = {
@@ -181,12 +202,23 @@ export function spellEffectsOn(tokenId: string, marks: readonly SpellMark[], las
     dexAdvantage: false,
     dexPenalty: 0,
     attackedWith: [],
+    cast: [],
   };
   const seen = new Set<string>();
   const on = [
     ...marks.filter((mark) => mark.kind === 'spell' && mark.targetId === tokenId && mark.action).map((mark) => ({ name: mark.action!, detail: mark.detail })),
-    ...lasting.map((entry) => ({ name: entry.spell, detail: undefined })),
+    ...lasting.map((entry) => ({ name: entry.spell, detail: entry.detail })),
   ];
+  for (const entry of lasting) {
+    const row = castEffectOf(entry.id, entry.detail);
+    // One of each spell counts, whoever cast it; Enhance Ability and its kind count once for each choice.
+    const key = `${entry.id}:${entry.detail ?? ''}`;
+    if (!row || !entry.id || seen.has(key)) continue;
+    seen.add(key);
+    effects.cast.push({ label: entry.spell, id: entry.id, row, entry });
+    if (row.armor) effects.armorBonuses.push({ label: entry.spell, amount: row.armor });
+    if (row.attackedWith && !row.attackedWith.fromTypes) effects.attackedWith.push(`${row.attackedWith.mode}: ${entry.spell}`);
+  }
   for (const { name, detail } of on) {
     const id = BY_NAME[name];
     if (!id || seen.has(id)) continue;
@@ -277,18 +309,83 @@ export function rollSpellDice(dice: readonly SpellDie[], roll: RollDie = rollDie
 }
 
 /** What a creature's spells do to a saving throw it makes with `ability`: dice rolled, Slow's −2, Haste's Advantage. */
-export function saveWithSpells(effects: SpellEffects, ability: Ability, roll: RollDie = rollDie): { bonus: number; advantage: boolean; note: string | null } {
+export function saveWithSpells(effects: SpellEffects, ability: Ability, roll: RollDie = rollDie): { bonus: number; advantage: boolean; disadvantage?: boolean; note: string | null } {
   const dice = rollSpellDice(effects.saveDice, roll);
   const slowed = ability === 'dex' ? effects.dexPenalty : 0;
-  const notes = [...(dice.note ? [dice.note] : []), ...(slowed ? [`Slow ${slowed}`] : []), ...(ability === 'dex' && effects.dexAdvantage ? ['Advantage: Haste'] : [])];
-  return { bonus: dice.total + slowed, advantage: ability === 'dex' && effects.dexAdvantage, note: notes.length > 0 ? notes.join(', ') : null };
+  const cast = effects.cast.filter(({ row, entry }) => row.saves && covers(row.saves.abilities, ability, entry.detail));
+  const helped = cast.filter(({ row }) => row.saves!.mode === 'advantage').map(({ label }) => label);
+  const hindered = cast.filter(({ row }) => row.saves!.mode === 'disadvantage').map(({ label }) => label);
+  if (ability === 'dex' && effects.dexAdvantage) helped.push('Haste');
+  const added = effects.cast.filter(({ row }) => row.saveBonus);
+  const notes = [
+    ...(dice.note ? [dice.note] : []),
+    ...(slowed ? [`Slow ${slowed}`] : []),
+    ...added.map(({ label, row }) => `${label} +${row.saveBonus}`),
+    ...helped.map((label) => `Advantage: ${label}`),
+    ...hindered.map((label) => `Disadvantage: ${label}`),
+  ];
+  return {
+    bonus: dice.total + slowed + added.reduce((sum, { row }) => sum + row.saveBonus!, 0),
+    advantage: helped.length > 0 && hindered.length === 0,
+    ...(hindered.length > 0 && helped.length === 0 ? { disadvantage: true } : {}),
+    note: notes.length > 0 ? notes.join(', ') : null,
+  };
 }
 
 /** Guidance on an ability check: 1d4 when the check uses the skill chosen. */
 export function checkWithSpells(effects: SpellEffects, skill: string | undefined, roll: RollDie = rollDie): { bonus: number; note: string | null } {
-  if (!skill || effects.guidedSkill !== skill) return { bonus: 0, note: null };
+  const added = effects.cast.filter(({ row }) => row.skillBonus && row.skillBonus.skill === skill);
+  const flat = added.reduce((sum, { row }) => sum + row.skillBonus!.amount, 0);
+  const notes = added.map(({ label, row }) => `${label} +${row.skillBonus!.amount}`);
+  if (!skill || effects.guidedSkill !== skill) return { bonus: flat, note: notes.length > 0 ? notes.join(', ') : null };
   const rolled = rollSpellDice([{ label: 'Guidance', sign: 1 }], roll);
-  return { bonus: rolled.total, note: rolled.note };
+  return { bonus: rolled.total + flat, note: [rolled.note, ...notes].join(', ') };
+}
+
+/** What a creature's spells do to the mode of an ability check with `ability`: Enhance Ability, Foresight, Hex. */
+export function checkModeWithSpells(effects: SpellEffects, ability: Ability): string[] {
+  return effects.cast
+    .filter(({ row, entry }) => row.checks && covers(row.checks.abilities, ability, entry.detail))
+    .map(({ label, row }) => `${row.checks!.mode === 'advantage' ? 'Advantage' : 'Disadvantage'}: ${label}`);
+}
+
+/** The damage types a creature's spells give it Resistance and Immunity to, from the lasting spells on its token. */
+export function spellDefences(lasting: readonly LastingSpell[]): { resistances: DamageType[]; immunities: DamageType[] } {
+  const resistances = new Set<DamageType>();
+  const immunities = new Set<DamageType>();
+  for (const entry of lasting) {
+    if (!entry.id) continue;
+    for (const type of resistancesOf(entry.id, entry.detail)) resistances.add(type);
+    for (const type of castEffectOf(entry.id, entry.detail)?.immune ?? []) immunities.add(type);
+  }
+  return { resistances: [...resistances], immunities: [...immunities] };
+}
+
+/** Which spell keeps a condition from a creature, or null: Freedom of Movement, Mind Blank, Protection from Evil and Good. */
+export function wardedBySpell(lasting: readonly LastingSpell[], condition: string, from: { spell: boolean; creatureType?: string | null }): string | null {
+  for (const entry of lasting) {
+    const wards = castEffectOf(entry.id, entry.detail)?.wards;
+    if (!wards || !wards.conditions.some((name) => name.toLowerCase() === condition.toLowerCase())) continue;
+    if (wards.fromSpells && !from.spell) continue;
+    if (wards.fromTypes && !isOfType(from.creatureType, wards.fromTypes)) continue;
+    return entry.spell;
+  }
+  return null;
+}
+
+/** Whether a stat block's creature type ("Fiend (Demon)") is one of `types`, written in lower case. */
+export function isOfType(creatureType: string | null | undefined, types: readonly string[]): boolean {
+  const written = (creatureType ?? '').toLowerCase();
+  return types.some((type) => new RegExp(`\\b${type}\\b`).test(written));
+}
+
+/** Where a creature is that a spell took away (Banishment, Maze, Etherealness), and the spell; null when it is here. */
+export function awayBySpell(metadata: Record<string, unknown> | null | undefined): { spell: string; where: string } | null {
+  for (const entry of lastingSpellsOf(metadata)) {
+    const where = castEffectOf(entry.id, entry.detail)?.away;
+    if (where) return { spell: entry.spell, where };
+  }
+  return null;
 }
 
 /** Whether a sheet's name for a skill is one of the eighteen. */
@@ -323,17 +420,36 @@ interface ConditionMark {
  * spell left), doubled by Haste, halved by Slow (rounded down). The speed it starts from has the creature's
  * conditions and other effects already counted. With each spell that changed it, for the bar.
  */
-export function spellSpeed(speed: number, tokenId: string, marks: readonly (SpellMark | ConditionMark)[]): { speed: number; notes: string[] } {
+export function spellSpeed(
+  speed: number,
+  tokenId: string,
+  marks: readonly (SpellMark | ConditionMark)[],
+  lasting: readonly LastingSpell[] = []
+): { speed: number; notes: string[] } {
   const stopped = marks.find((mark) => mark.kind === 'condition' && mark.targetId === tokenId && mark.action && SPEED_ZERO_SPELLS.includes(mark.action));
   if (stopped) return { speed: 0, notes: [`${stopped.action}: Speed 0`] };
-  const on = new Set(marks.filter((mark) => mark.kind === 'spell' && mark.targetId === tokenId).map((mark) => mark.action));
+  const on = new Set([...marks.filter((mark) => mark.kind === 'spell' && mark.targetId === tokenId).map((mark) => mark.action), ...lasting.map((entry) => entry.spell)]);
   let feet = speed;
   const notes: string[] = [];
+  // Longstrider's 10 feet, and Fly's or Gaseous Form's Fly Speed: nothing gives a Speed back to a creature that has none.
+  const cast = lasting.flatMap((entry) => (castEffectOf(entry.id, entry.detail)?.speed ? [{ spell: entry.spell, ...castEffectOf(entry.id, entry.detail)!.speed! }] : []));
+  const stride = cast.find((entry) => entry.add);
+  if (stride && speed > 0) {
+    feet += stride.add!;
+    notes.push(`${stride.spell}: +${stride.add} ft`);
+  }
+  for (const entry of cast) {
+    if (entry.fly === undefined || speed <= 0) continue;
+    if (entry.walk !== undefined) feet = entry.fly;
+    else if (entry.fly <= feet) continue;
+    else feet = entry.fly;
+    notes.push(`${entry.spell}: Fly Speed ${entry.fly} ft`);
+  }
   if (on.has('Haste')) {
     feet *= 2;
     notes.push('Haste: Speed doubled');
   }
-  if (on.has('Slow')) {
+  if (on.has('Slow') && !lasting.some((entry) => entry.id === 'freedom-of-movement')) {
     feet = Math.floor(feet / 2);
     notes.push('Slow: Speed halved');
   }

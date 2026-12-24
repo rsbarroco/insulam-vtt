@@ -96,6 +96,18 @@ const ROWS: Readonly<Record<string, ZoneSpell>> = {
     halvesSpeed: true,
     table: 'the spirits’ appearance',
   },
+  'conjure-woodland-beings': {
+    area: { shape: 'emanation', sizeFeet: 10 },
+    castSave: false,
+    enter: true,
+    end: true,
+    movesInto: true,
+    oncePerTurn: true,
+    follows: true,
+    spares: true,
+    damage: true,
+    table: 'the Disengage action as a Bonus Action',
+  },
   moonbeam: {
     area: { shape: 'cylinder', sizeFeet: 5 },
     castSave: true,
@@ -229,6 +241,20 @@ const ROWS: Readonly<Record<string, ZoneSpell>> = {
     laterDamageType: 'slashing',
     table: 'the wall blocking line of sight (draw it with the Walls tool), and 1d8 more of each damage a slot level above 6',
   },
+  'wind-wall': {
+    area: { shape: 'wall', sizeFeet: 50 },
+    wall: { lineFeet: 50, ringFeet: 15 },
+    castSave: true,
+    table: 'what the wind keeps out: gases, Small or smaller flying creatures, ordinary projectiles',
+  },
+  'prismatic-wall': {
+    area: { shape: 'wall', sizeFeet: 90 },
+    wall: { lineFeet: 90, ringFeet: 30 },
+    castSave: false,
+    visual: true,
+    minutes: 10,
+    table: 'its seven layers and what passing through each does, the Blinded condition within 20 feet of it, the creatures it spares, and destroying it layer by layer',
+  },
   'wall-of-force': {
     area: { shape: 'wall', sizeFeet: 100 },
     wall: { lineFeet: 100, ringFeet: 20, blocks: true },
@@ -272,12 +298,10 @@ const ROWS: Readonly<Record<string, ZoneSpell>> = {
  * keep as a zone, and why. The DM guide lists them.
  */
 export const TABLE_ZONES: Readonly<Record<string, string>> = {
-  'prismatic-wall': 'a wall a creature passes through, its layers rolled apart',
   'gust-of-wind': 'a Line that pushes, aimed anew each turn',
   'conjure-animals': 'the pack moves, and its caster chooses whether to force the save',
   'conjure-celestial': 'the caster chooses healing or searing light for each creature',
   'conjure-elemental': 'the spirit’s own effect, which its caster chooses to force',
-  'conjure-woodland-beings': 'its caster chooses whether to force each save',
   'flaming-sphere': 'a sphere its caster moves and rams, an object rather than an area',
   'guardian-of-faith': 'a guardian that ends after dealing 60 damage',
   'magic-circle': 'a barrier against creature types, with no save on entering',

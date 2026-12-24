@@ -43,6 +43,7 @@ const OTHER: ZoneLook = FORCE;
 /** Every spell the server keeps an area for (its ROWS, rules/dnd/spellZones.ts); a test holds the two together. */
 export const SPELL_LOOKS: Readonly<Record<string, ZoneLook>> = {
   'spirit-guardians': RADIANT,
+  'conjure-woodland-beings': FORCE,
   moonbeam: RADIANT,
   'spike-growth': PLANTS,
   'stinking-cloud': POISON,
@@ -58,6 +59,8 @@ export const SPELL_LOOKS: Readonly<Record<string, ZoneLook>> = {
   'blade-barrier': BLADES,
   'wall-of-thorns': PLANTS,
   'wall-of-force': FORCE,
+  'prismatic-wall': RADIANT,
+  'wind-wall': FORCE,
   'wall-of-stone': STONE,
   'wall-of-ice': COLD,
   silence: HUSH,

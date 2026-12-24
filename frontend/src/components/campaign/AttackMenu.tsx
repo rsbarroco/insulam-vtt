@@ -21,7 +21,9 @@ import ActionList, { type OtherAction } from './attack/ActionList';
 import ActionOptions, { type Targets } from './attack/ActionOptions';
 import {
   buffChoiceOf,
+  beamsOf,
   dartsOf,
+  sharedOut,
   extraTargets,
   FRESH,
   sacredFor,
@@ -33,6 +35,7 @@ import {
   areaOf,
   offered,
   reachingFirst,
+  reachOf,
   rememberUse,
   unavailable,
   usesOf,
@@ -76,6 +79,15 @@ interface AttackMenuProps {
   onOther?: () => void;
   /** Put the carried attacker down on the square clicked after all, where that is allowed. */
   onPutDown?: () => void;
+}
+
+/** How long a running spell has left, in words: rounds in a fight's scale, minutes and hours above it. */
+function lastsFor(rounds: number | null): string {
+  if (rounds === null) return '';
+  if (rounds < 20) return `, ${rounds} ${rounds === 1 ? 'round' : 'rounds'} left`;
+  return rounds < 1200
+    ? `, ${Math.round(rounds / 10)} min left`
+    : `, ${Math.round(rounds / 600)} h left`;
 }
 
 export default function AttackMenu({
@@ -161,11 +173,17 @@ export default function AttackMenu({
             { ...attacker, label: `${attacker.name} (yourself)` },
             ...around(Math.max(5, action.buff.rangeFeet)).filter(notSelf),
           ].filter(notTarget)
-        : action.save?.rangeFeet
-          ? around(action.save.rangeFeet).filter(
+        : action.cast
+          ? [
+              ...(action.cast.others
+                ? []
+                : [{ ...attacker, label: `${attacker.name} (yourself)` }]),
+              // Who a teleport takes along stands beside its caster.
+              ...around(action.cast.point ? 5 : Math.max(5, action.cast.rangeFeet)).filter(notSelf),
+            ].filter(notTarget)
+          : around(action.save?.rangeFeet ?? reachOf(action) ?? 0).filter(
               (creature) => notSelf(creature) && notTarget(creature)
-            )
-          : [];
+            );
     return {
       caught: area ? caughtBy(area) : [],
       others,
@@ -186,6 +204,9 @@ export default function AttackMenu({
     }
     const near = counted(others);
     const most = extraTargets(action, slotOf(action, chosen));
+    const also = chosen.alsoAt.filter((id) => near.includes(id)).slice(0, most);
+    if (action.cast?.point) return also;
+    if (action.cast && chosen.onSelf) return [attacker.id];
     return [target.id, ...chosen.alsoAt.filter((id) => near.includes(id)).slice(0, most)];
   };
 
@@ -250,16 +271,27 @@ export default function AttackMenu({
         }))
     );
 
-  const makeBeams = (action: CombatActionSummary, chosen: Choices) =>
-    oneAfterAnother(
+  /** Eldritch Blast's beams and Scorching Ray's rays, one each in turn at the creatures chosen. The slot goes with the first ray. */
+  const makeBeams = (action: CombatActionSummary, chosen: Choices) => {
+    const slotLevel = slotOf(action, chosen);
+    const ids = idsFor(action, chosen);
+    return oneAfterAnother(
       action.name,
-      Array.from({ length: action.beams ?? 1 }, () => ({
+      Array.from({ length: beamsOf(action, slotLevel) }, (_, beam) => ({
         attackerId: attacker.id,
-        targetId: target.id,
+        targetId: ids[beam % ids.length] ?? target.id,
         action: action.index,
+        ...(action.spell?.level
+          ? beam > 0
+            ? { ray: true as const }
+            : slotLevel === undefined
+              ? {}
+              : { slotLevel }
+          : {}),
         ...(chosen.mode !== 'normal' ? { mode: chosen.mode } : {}),
       }))
     );
+  };
 
   /** Make the attack, cast the spell or call for the saves, as chosen. */
   const make = (action: CombatActionSummary, chosen: Choices, extra?: CombatExtraAttack) => {
@@ -271,15 +303,17 @@ export default function AttackMenu({
       chosen.overchannel && action.overchannel && (slotLevel ?? action.spell?.level ?? 0) <= 5
         ? { overchannel: true as const }
         : {};
-    // Magic Missile: every dart at the creature the menu is on.
+    const choice = action.choice ? { choice: buffChoiceOf(action, chosen) } : {};
+    // Magic Missile: the darts shared out among the creature the menu is on and the others ticked.
     if (action.darts) {
+      const struck = idsFor(action, chosen);
       return ask(action.name, () =>
         socket.resolveSave({
           sourceId: attacker.id,
-          targetIds: [target.id],
+          targetIds: struck,
           action: action.index,
           ...slot,
-          darts: [dartsOf(action, slotLevel)],
+          darts: sharedOut(dartsOf(action, slotLevel), struck.length),
           ...maximum,
           ...(meta === 'distant' || meta === 'quickened' ? { metamagic: { option: meta } } : {}),
         })
@@ -299,6 +333,21 @@ export default function AttackMenu({
         })
       );
     }
+    if (action.cast) {
+      const { self, maxTargets, choice, point: aimed } = action.cast;
+      const targetIds = self || maxTargets === 0 ? [] : idsFor(action, chosen);
+      return ask(action.name, () =>
+        socket.castSpell({
+          casterId: attacker.id,
+          action: action.index,
+          ...slot,
+          ...(targetIds.length > 0 ? { targetIds } : {}),
+          ...(aimed && point ? { point } : {}),
+          ...(choice ? { choice: buffChoiceOf(action, chosen) } : {}),
+          ...(chosen.ritual ? { ritual: true as const } : {}),
+        })
+      );
+    }
     if (action.heal) {
       return ask(action.name, () =>
         socket.heal({
@@ -311,7 +360,7 @@ export default function AttackMenu({
     }
     if (action.attack) {
       const { kind } = action.attack;
-      const weapon = !action.spell;
+      const weapon = !action.spell && !action.followUp;
       return ask(
         action.name,
         () =>
@@ -347,6 +396,7 @@ export default function AttackMenu({
               ? { metamagic: { option: meta, damageType: chosen.transmuteTo } }
               : {}),
             ...maximum,
+            ...choice,
           }),
         (answer) => answer.hit
       );
@@ -437,6 +487,7 @@ export default function AttackMenu({
               }
             : {}),
           ...maximum,
+          ...choice,
         }),
       failed
     );
@@ -553,7 +604,7 @@ export default function AttackMenu({
         {listed !== null && actions.length === 0 && (
           <p className="text-sm text-ink-muted">
             {point
-              ? `${attacker.name} has no area effect the VTT can aim at a square.`
+              ? `${attacker.name} has nothing the VTT can aim at a square.`
               : `${attacker.name} has no attack or saving-throw effect the VTT can roll. Add attacks to its character sheet, or actions to its stat block.`}
           </p>
         )}
@@ -567,10 +618,30 @@ export default function AttackMenu({
               disabled={busy}
               title="A Magic action: the area moves up to its spell's distance, and each creature it moves onto makes the save."
               onClick={() =>
-                void ask(null, () => socket.changeZone({ zoneId: zone.id, op: 'move', point: point! }))
+                void ask(null, () =>
+                  socket.changeZone({ zoneId: zone.id, op: 'move', point: point! })
+                )
               }
             >
               Move {zone.spell} here
+            </Button>
+          ))}
+        {!open &&
+          (listed?.running ?? []).map((spell) => (
+            <Button
+              key={spell.id}
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              title={`End ${spell.spell}: no action. What it put on the map goes with it.`}
+              onClick={() =>
+                void ask(null, () => socket.castSpell({ casterId: attacker.id, end: spell.id }))
+              }
+            >
+              End {spell.spell}
+              {spell.detail ? ` (${spell.detail})` : ''}
+              {lastsFor(spell.rounds)}
             </Button>
           ))}
         {/* Kept while the options are open, so the search and the place in the list are there on the way back. */}
@@ -583,7 +654,14 @@ export default function AttackMenu({
               uses={uses}
               busy={busy}
               onOpen={(action) => {
-                setChoices(FRESH);
+                // A creature out of the spell's reach is not the one meant: it starts on the caster.
+                const cast = action.cast;
+                const beyond =
+                  distanceFeet !== null &&
+                  distanceFeet > Math.max(5, cast?.rangeFeet ?? Infinity) &&
+                  !cast?.others &&
+                  cast?.maxTargets === 1;
+                setChoices(beyond ? { ...FRESH, onSelf: true } : FRESH);
                 setOpenIndex(action.index);
                 onAim(areaOf(action));
               }}

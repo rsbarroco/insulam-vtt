@@ -1,0 +1,1659 @@
+[
+  {
+    "of": "Barbarian",
+    "name": "Rage",
+    "in": "rules/dnd/barbarian.ts",
+    "table": "its end when the Barbarian is Incapacitated"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Unarmored Defense",
+    "in": "utils/srdArmor.ts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Weapon Mastery",
+    "in": "rules/dnd/masteries.ts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Danger Sense",
+    "in": "rules/dnd/conditions.ts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Reckless Attack",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Barbarian Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Primal Knowledge",
+    "in": "rules/dnd/barbarian.ts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Extra Attack",
+    "in": "rules/dnd/extraAttacks.ts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Fast Movement",
+    "in": "rules/dnd/characterState.ts",
+    "table": "losing it in Heavy armor put on later"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Feral Instinct",
+    "in": "utils/rules/initiative.ts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Instinctive Pounce",
+    "table": "a move of half the Speed as Rage starts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Brutal Strike",
+    "in": "rules/dnd/barbarian.ts",
+    "table": "Forceful Blow’s free move"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Relentless Rage",
+    "in": "rules/dnd/barbarian.ts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Improved Brutal Strike",
+    "in": "rules/dnd/brutalStrike.ts",
+    "table": "Staggering Blow and Sundering Blow, and two effects at once"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Persistent Rage",
+    "in": "rules/dnd/barbarian.ts",
+    "table": "that Rages come back as Initiative is rolled: its button is not tied to the roll"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Indomitable Might",
+    "in": "rules/dnd/barbarian.ts"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Barbarian",
+    "name": "Primal Champion",
+    "in": "sheet"
+  },
+  {
+    "of": "Path of the Berserker",
+    "name": "Frenzy",
+    "in": "rules/dnd/barbarian.ts"
+  },
+  {
+    "of": "Path of the Berserker",
+    "name": "Mindless Rage",
+    "in": "rules/dnd/barbarian.ts"
+  },
+  {
+    "of": "Path of the Berserker",
+    "name": "Retaliation",
+    "in": "rules/dnd/barbarian.ts"
+  },
+  {
+    "of": "Path of the Berserker",
+    "name": "Intimidating Presence",
+    "in": "rules/dnd/barbarian.ts",
+    "table": "whether it sees each creature, and ending it after a minute"
+  },
+  {
+    "of": "Bard",
+    "name": "Bardic Inspiration",
+    "in": "websocket/handlers/combat.ts",
+    "table": "a die added to a roll made by hand"
+  },
+  {
+    "of": "Bard",
+    "name": "Spellcasting",
+    "in": "rules/dnd/spells.ts"
+  },
+  {
+    "of": "Bard",
+    "name": "Expertise",
+    "in": "sheet"
+  },
+  {
+    "of": "Bard",
+    "name": "Jack of All Trades",
+    "in": "utils/rules/initiative.ts",
+    "table": "half the Proficiency Bonus on a skill without proficiency: the sheet’s bonus"
+  },
+  {
+    "of": "Bard",
+    "name": "Bard Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Bard",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Bard",
+    "name": "Font of Inspiration",
+    "in": "rules/dnd/bard.ts"
+  },
+  {
+    "of": "Bard",
+    "name": "Countercharm",
+    "in": "rules/dnd/bard.ts",
+    "table": "effects the server rolls no save for"
+  },
+  {
+    "of": "Bard",
+    "name": "Magical Secrets",
+    "in": "sheet"
+  },
+  {
+    "of": "Bard",
+    "name": "Superior Inspiration",
+    "in": "rules/dnd/bard.ts"
+  },
+  {
+    "of": "Bard",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Bard",
+    "name": "Words of Creation",
+    "table": "the second target of Power Word Heal and Power Word Kill: cast it again without a slot at the DM’s word"
+  },
+  {
+    "of": "College of Lore",
+    "name": "Bonus Proficiencies",
+    "in": "sheet"
+  },
+  {
+    "of": "College of Lore",
+    "name": "Cutting Words",
+    "in": "rules/dnd/bard.ts",
+    "table": "damage of save actions, and rolls made by hand"
+  },
+  {
+    "of": "College of Lore",
+    "name": "Magical Discoveries",
+    "in": "sheet"
+  },
+  {
+    "of": "College of Lore",
+    "name": "Peerless Skill",
+    "in": "rules/dnd/bard.ts"
+  },
+  {
+    "of": "Cleric",
+    "name": "Spellcasting",
+    "in": "rules/dnd/spells.ts"
+  },
+  {
+    "of": "Cleric",
+    "name": "Divine Order",
+    "in": "sheet",
+    "table": "Thaumaturge’s bonus to Arcana and Religion checks"
+  },
+  {
+    "of": "Cleric",
+    "name": "Channel Divinity",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Cleric",
+    "name": "Cleric Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Cleric",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Cleric",
+    "name": "Sear Undead",
+    "in": "rules/dnd/cleric.ts"
+  },
+  {
+    "of": "Cleric",
+    "name": "Blessed Strikes",
+    "in": "rules/dnd/cleric.ts"
+  },
+  {
+    "of": "Cleric",
+    "name": "Divine Intervention",
+    "table": "the spell is cast without a slot at the DM’s word"
+  },
+  {
+    "of": "Cleric",
+    "name": "Improved Blessed Strikes",
+    "in": "rules/dnd/cleric.ts",
+    "table": "the Temporary Hit Points of Potent Spellcasting"
+  },
+  {
+    "of": "Cleric",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Cleric",
+    "name": "Greater Divine Intervention",
+    "table": "Wish, at the DM’s word, and the 2d4 Long Rests before the next"
+  },
+  {
+    "of": "Life Domain",
+    "name": "Disciple of Life",
+    "in": "rules/dnd/cleric.ts",
+    "table": "healing the server does not roll"
+  },
+  {
+    "of": "Life Domain",
+    "name": "Life Domain Spells",
+    "in": "sheet"
+  },
+  {
+    "of": "Life Domain",
+    "name": "Preserve Life",
+    "in": "rules/dnd/cleric.ts"
+  },
+  {
+    "of": "Life Domain",
+    "name": "Blessed Healer",
+    "in": "rules/dnd/cleric.ts",
+    "table": "taken once for a spell that heals several creatures"
+  },
+  {
+    "of": "Life Domain",
+    "name": "Supreme Healing",
+    "in": "rules/dnd/cleric.ts"
+  },
+  {
+    "of": "Druid",
+    "name": "Spellcasting",
+    "in": "rules/dnd/spells.ts"
+  },
+  {
+    "of": "Druid",
+    "name": "Druidic",
+    "table": "a language"
+  },
+  {
+    "of": "Druid",
+    "name": "Primal Order",
+    "in": "sheet",
+    "table": "Magician’s bonus to Arcana and Nature checks"
+  },
+  {
+    "of": "Druid",
+    "name": "Wild Shape",
+    "in": "rules/dnd/wildShape.ts",
+    "table": "how long the form lasts, its end when Incapacitated, and the forms known"
+  },
+  {
+    "of": "Druid",
+    "name": "Wild Companion",
+    "in": "websocket/handlers/combat.ts",
+    "table": "the familiar is placed by casting Find Familiar without a slot, or by the DM"
+  },
+  {
+    "of": "Druid",
+    "name": "Druid Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Druid",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Druid",
+    "name": "Wild Resurgence",
+    "in": "websocket/handlers/combat.ts",
+    "table": "a level 1 slot when none is expended"
+  },
+  {
+    "of": "Druid",
+    "name": "Elemental Fury",
+    "in": "rules/dnd/druid.ts"
+  },
+  {
+    "of": "Druid",
+    "name": "Improved Elemental Fury",
+    "in": "rules/dnd/druid.ts",
+    "table": "the 300 feet of a cantrip of Potent Spellcasting"
+  },
+  {
+    "of": "Druid",
+    "name": "Beast Spells",
+    "in": "websocket/handlers/combat.ts",
+    "table": "a costly Material component"
+  },
+  {
+    "of": "Druid",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Druid",
+    "name": "Archdruid",
+    "table": "the Wild Shape use as Initiative is rolled, and turning uses into a spell slot"
+  },
+  {
+    "of": "Circle of the Land",
+    "name": "Circle of the Land Spells",
+    "in": "sheet"
+  },
+  {
+    "of": "Circle of the Land",
+    "name": "Land’s Aid",
+    "in": "rules/dnd/druid.ts"
+  },
+  {
+    "of": "Circle of the Land",
+    "name": "Natural Recovery",
+    "in": "rules/dnd/druid.ts",
+    "table": "the Circle spell cast without a slot"
+  },
+  {
+    "of": "Circle of the Land",
+    "name": "Nature’s Ward",
+    "in": "rules/dnd/druid.ts"
+  },
+  {
+    "of": "Circle of the Land",
+    "name": "Nature’s Sanctuary",
+    "table": "the trees, their Half Cover and the Resistance they give"
+  },
+  {
+    "of": "Fighter",
+    "name": "Fighting Style",
+    "in": "rules/dnd/featureChoices.ts",
+    "table": "Blessed Warrior’s and Druidic Warrior’s cantrips: add them to the sheet"
+  },
+  {
+    "of": "Fighter",
+    "name": "Second Wind",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Fighter",
+    "name": "Weapon Mastery",
+    "in": "rules/dnd/masteries.ts"
+  },
+  {
+    "of": "Fighter",
+    "name": "Action Surge",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Fighter",
+    "name": "Tactical Mind",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Fighter",
+    "name": "Fighter Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Fighter",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Fighter",
+    "name": "Extra Attack",
+    "in": "rules/dnd/extraAttacks.ts"
+  },
+  {
+    "of": "Fighter",
+    "name": "Tactical Shift",
+    "table": "the move of half the Speed without Opportunity Attacks: take Disengage first"
+  },
+  {
+    "of": "Fighter",
+    "name": "Indomitable",
+    "in": "websocket/handlers/combat.ts",
+    "table": "saves rolled by hand, concentration and repeated saves"
+  },
+  {
+    "of": "Fighter",
+    "name": "Tactical Master",
+    "table": "the mastery changed to Push, Sap or Slow for one attack"
+  },
+  {
+    "of": "Fighter",
+    "name": "Two Extra Attacks",
+    "in": "rules/dnd/featureEffects.ts"
+  },
+  {
+    "of": "Fighter",
+    "name": "Studied Attacks",
+    "in": "rules/dnd/fighter.ts"
+  },
+  {
+    "of": "Fighter",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Fighter",
+    "name": "Three Extra Attacks",
+    "in": "rules/dnd/featureEffects.ts"
+  },
+  {
+    "of": "Champion",
+    "name": "Improved Critical",
+    "in": "rules/dnd/fighter.ts"
+  },
+  {
+    "of": "Champion",
+    "name": "Remarkable Athlete",
+    "in": "websocket/handlers/combat.ts",
+    "table": "the move of half the Speed after a Critical Hit"
+  },
+  {
+    "of": "Champion",
+    "name": "Additional Fighting Style",
+    "in": "sheet"
+  },
+  {
+    "of": "Champion",
+    "name": "Heroic Warrior",
+    "in": "rules/dnd/heroicInspiration.ts"
+  },
+  {
+    "of": "Champion",
+    "name": "Superior Critical",
+    "in": "rules/dnd/fighter.ts"
+  },
+  {
+    "of": "Champion",
+    "name": "Survivor",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Monk",
+    "name": "Martial Arts",
+    "in": "rules/dnd/monk.ts"
+  },
+  {
+    "of": "Monk",
+    "name": "Unarmored Defense",
+    "in": "utils/srdArmor.ts"
+  },
+  {
+    "of": "Monk",
+    "name": "Monk’s Focus",
+    "in": "rules/dnd/bonusActions.ts",
+    "table": "the doubled jump of Step of the Wind"
+  },
+  {
+    "of": "Monk",
+    "name": "Unarmored Movement",
+    "in": "rules/dnd/characterState.ts",
+    "table": "losing it in armor put on later"
+  },
+  {
+    "of": "Monk",
+    "name": "Uncanny Metabolism",
+    "table": "the Focus Points and healing as Initiative is rolled"
+  },
+  {
+    "of": "Monk",
+    "name": "Deflect Attacks",
+    "in": "websocket/handlers/combat.ts",
+    "table": "the redirect against another creature than the attacker"
+  },
+  {
+    "of": "Monk",
+    "name": "Monk Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Monk",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Monk",
+    "name": "Slow Fall",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Monk",
+    "name": "Extra Attack",
+    "in": "rules/dnd/extraAttacks.ts"
+  },
+  {
+    "of": "Monk",
+    "name": "Stunning Strike",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Monk",
+    "name": "Empowered Strikes",
+    "table": "Force damage in place of the strike’s own: list a second Unarmed Strike on the sheet"
+  },
+  {
+    "of": "Monk",
+    "name": "Evasion",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Monk",
+    "name": "Acrobatic Movement",
+    "table": "moving along walls and over liquids"
+  },
+  {
+    "of": "Monk",
+    "name": "Heightened Focus",
+    "in": "websocket/handlers/combat.ts",
+    "table": "moving a creature along with Step of the Wind"
+  },
+  {
+    "of": "Monk",
+    "name": "Self-Restoration",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Monk",
+    "name": "Deflect Energy",
+    "in": "rules/dnd/reactions.ts"
+  },
+  {
+    "of": "Monk",
+    "name": "Disciplined Survivor",
+    "in": "websocket/handlers/combat.ts",
+    "table": "the reroll of saves outside a save action"
+  },
+  {
+    "of": "Monk",
+    "name": "Perfect Focus",
+    "table": "Focus Points up to 4 as Initiative is rolled"
+  },
+  {
+    "of": "Monk",
+    "name": "Superior Defense",
+    "table": "Resistance to all damage but Force for 3 Focus Points: halve it by hand"
+  },
+  {
+    "of": "Monk",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Monk",
+    "name": "Body and Mind",
+    "in": "sheet"
+  },
+  {
+    "of": "Warrior of the Open Hand",
+    "name": "Open Hand Technique",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Warrior of the Open Hand",
+    "name": "Wholeness of Body",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Warrior of the Open Hand",
+    "name": "Fleet Step",
+    "table": "Step of the Wind after another Bonus Action"
+  },
+  {
+    "of": "Warrior of the Open Hand",
+    "name": "Quivering Palm",
+    "table": "the vibrations, the save and the 10d12 Force damage"
+  },
+  {
+    "of": "Paladin",
+    "name": "Lay On Hands",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Paladin",
+    "name": "Spellcasting",
+    "in": "rules/dnd/spells.ts"
+  },
+  {
+    "of": "Paladin",
+    "name": "Weapon Mastery",
+    "in": "rules/dnd/masteries.ts"
+  },
+  {
+    "of": "Paladin",
+    "name": "Fighting Style",
+    "in": "rules/dnd/featureChoices.ts",
+    "table": "Blessed Warrior’s and Druidic Warrior’s cantrips: add them to the sheet"
+  },
+  {
+    "of": "Paladin",
+    "name": "Paladin’s Smite",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Paladin",
+    "name": "Channel Divinity",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Paladin",
+    "name": "Paladin Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Paladin",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Paladin",
+    "name": "Extra Attack",
+    "in": "rules/dnd/extraAttacks.ts"
+  },
+  {
+    "of": "Paladin",
+    "name": "Faithful Steed",
+    "table": "Find Steed cast once without a slot: give the slot back"
+  },
+  {
+    "of": "Paladin",
+    "name": "Aura of Protection",
+    "in": "rules/dnd/auras.ts",
+    "table": "death saves, and saves rolled by hand"
+  },
+  {
+    "of": "Paladin",
+    "name": "Abjure Foes",
+    "in": "websocket/handlers/combat.ts",
+    "table": "whether the Paladin sees each creature, and what an abjured creature may do on its turn"
+  },
+  {
+    "of": "Paladin",
+    "name": "Aura of Courage",
+    "in": "rules/dnd/auras.ts",
+    "table": "a condition put on by hand"
+  },
+  {
+    "of": "Paladin",
+    "name": "Radiant Strikes",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Paladin",
+    "name": "Restoring Touch",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Paladin",
+    "name": "Aura Expansion",
+    "in": "rules/dnd/auras.ts"
+  },
+  {
+    "of": "Paladin",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Oath of Devotion",
+    "name": "Oath of Devotion Spells",
+    "in": "sheet"
+  },
+  {
+    "of": "Oath of Devotion",
+    "name": "Sacred Weapon",
+    "in": "websocket/handlers/combat.ts",
+    "table": "its light, ending it early, and changing the damage type after the hit"
+  },
+  {
+    "of": "Oath of Devotion",
+    "name": "Aura of Devotion",
+    "in": "rules/dnd/auras.ts",
+    "table": "a condition put on by hand"
+  },
+  {
+    "of": "Oath of Devotion",
+    "name": "Smite of Protection",
+    "table": "Half Cover in the aura after a Divine Smite"
+  },
+  {
+    "of": "Oath of Devotion",
+    "name": "Holy Nimbus",
+    "table": "the ward, the Radiant damage and the sunlight of the aura"
+  },
+  {
+    "of": "Ranger",
+    "name": "Spellcasting",
+    "in": "rules/dnd/spells.ts"
+  },
+  {
+    "of": "Ranger",
+    "name": "Favored Enemy",
+    "in": "rules/dnd/resources.ts"
+  },
+  {
+    "of": "Ranger",
+    "name": "Weapon Mastery",
+    "in": "rules/dnd/masteries.ts"
+  },
+  {
+    "of": "Ranger",
+    "name": "Deft Explorer",
+    "in": "sheet"
+  },
+  {
+    "of": "Ranger",
+    "name": "Fighting Style",
+    "in": "rules/dnd/featureChoices.ts",
+    "table": "Blessed Warrior’s and Druidic Warrior’s cantrips: add them to the sheet"
+  },
+  {
+    "of": "Ranger",
+    "name": "Ranger Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Ranger",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Ranger",
+    "name": "Extra Attack",
+    "in": "rules/dnd/extraAttacks.ts"
+  },
+  {
+    "of": "Ranger",
+    "name": "Roving",
+    "in": "rules/dnd/characterState.ts",
+    "table": "the Climb and Swim Speeds"
+  },
+  {
+    "of": "Ranger",
+    "name": "Expertise",
+    "in": "sheet"
+  },
+  {
+    "of": "Ranger",
+    "name": "Tireless",
+    "in": "rules/dnd/ranger.ts"
+  },
+  {
+    "of": "Ranger",
+    "name": "Relentless Hunter",
+    "in": "rules/dnd/ranger.ts"
+  },
+  {
+    "of": "Ranger",
+    "name": "Nature’s Veil",
+    "in": "rules/dnd/ranger.ts",
+    "table": "ending it outside a fight"
+  },
+  {
+    "of": "Ranger",
+    "name": "Precise Hunter",
+    "in": "rules/dnd/ranger.ts"
+  },
+  {
+    "of": "Ranger",
+    "name": "Feral Senses",
+    "table": "Blindsight, set as the token’s sight"
+  },
+  {
+    "of": "Ranger",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Ranger",
+    "name": "Foe Slayer",
+    "in": "rules/dnd/ranger.ts"
+  },
+  {
+    "of": "Hunter",
+    "name": "Hunter’s Lore",
+    "in": "rules/dnd/ranger.ts"
+  },
+  {
+    "of": "Hunter",
+    "name": "Hunter’s Prey",
+    "in": "rules/dnd/ranger.ts",
+    "table": "swapping the option on a rest: the player edits the sheet"
+  },
+  {
+    "of": "Hunter",
+    "name": "Defensive Tactics",
+    "in": "rules/dnd/ranger.ts",
+    "table": "swapping the option on a rest: the player edits the sheet"
+  },
+  {
+    "of": "Hunter",
+    "name": "Superior Hunter’s Prey",
+    "in": "rules/dnd/ranger.ts",
+    "table": "a second creature on the Hunter’s own side"
+  },
+  {
+    "of": "Hunter",
+    "name": "Superior Hunter’s Defense",
+    "in": "rules/dnd/ranger.ts",
+    "table": "damage dealt by hand"
+  },
+  {
+    "of": "Rogue",
+    "name": "Expertise",
+    "in": "sheet"
+  },
+  {
+    "of": "Rogue",
+    "name": "Sneak Attack",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Rogue",
+    "name": "Thieves’ Cant",
+    "table": "a language"
+  },
+  {
+    "of": "Rogue",
+    "name": "Weapon Mastery",
+    "in": "rules/dnd/masteries.ts"
+  },
+  {
+    "of": "Rogue",
+    "name": "Cunning Action",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Rogue",
+    "name": "Rogue Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Rogue",
+    "name": "Steady Aim",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Rogue",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Rogue",
+    "name": "Cunning Strike",
+    "in": "websocket/handlers/combat.ts",
+    "table": "Withdraw’s move without Opportunity Attacks"
+  },
+  {
+    "of": "Rogue",
+    "name": "Uncanny Dodge",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Rogue",
+    "name": "Evasion",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Rogue",
+    "name": "Reliable Talent",
+    "in": "websocket/handlers/combat.ts",
+    "table": "tool checks"
+  },
+  {
+    "of": "Rogue",
+    "name": "Improved Cunning Strike",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Rogue",
+    "name": "Devious Strikes",
+    "in": "websocket/handlers/combat.ts",
+    "table": "what a Dazed creature may do on its next turn"
+  },
+  {
+    "of": "Rogue",
+    "name": "Slippery Mind",
+    "in": "sheet"
+  },
+  {
+    "of": "Rogue",
+    "name": "Elusive",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Rogue",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Rogue",
+    "name": "Stroke of Luck",
+    "in": "websocket/handlers/combat.ts",
+    "table": "death saves, concentration saves and saves outside a save action"
+  },
+  {
+    "of": "Thief",
+    "name": "Fast Hands",
+    "in": "websocket/handlers/combat.ts",
+    "table": "the Utilize or Magic action as a Bonus Action"
+  },
+  {
+    "of": "Thief",
+    "name": "Second-Story Work",
+    "table": "the Climb Speed, and jumping with Dexterity"
+  },
+  {
+    "of": "Thief",
+    "name": "Supreme Sneak",
+    "in": "websocket/handlers/combat.ts",
+    "table": "whether the Thief stays hidden"
+  },
+  {
+    "of": "Thief",
+    "name": "Use Magic Device",
+    "table": "attunement, charges and scrolls"
+  },
+  {
+    "of": "Thief",
+    "name": "Thief’s Reflexes",
+    "table": "the second turn of the first round: add the token to the order a second time, at Initiative minus 10"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Spellcasting",
+    "in": "rules/dnd/spells.ts"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Innate Sorcery",
+    "in": "rules/dnd/sorcery.ts"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Font of Magic",
+    "in": "rules/dnd/sorcery.ts"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Metamagic",
+    "in": "rules/dnd/metamagic.ts"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Sorcerer Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Sorcerous Restoration",
+    "in": "rules/dnd/sorcery.ts"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Sorcery Incarnate",
+    "in": "rules/dnd/sorcery.ts",
+    "table": "two Metamagic options on one spell"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Sorcerer",
+    "name": "Arcane Apotheosis",
+    "table": "the free Metamagic option: give the Sorcery Points back"
+  },
+  {
+    "of": "Draconic Sorcery",
+    "name": "Draconic Resilience",
+    "in": "rules/dnd/characterState.ts"
+  },
+  {
+    "of": "Draconic Sorcery",
+    "name": "Draconic Spells",
+    "in": "sheet"
+  },
+  {
+    "of": "Draconic Sorcery",
+    "name": "Elemental Affinity",
+    "in": "rules/dnd/sorcery.ts"
+  },
+  {
+    "of": "Draconic Sorcery",
+    "name": "Dragon Wings",
+    "table": "the Fly Speed: set it on the token"
+  },
+  {
+    "of": "Draconic Sorcery",
+    "name": "Dragon Companion",
+    "table": "Summon Dragon without its Material component, cast once without a slot: give the slot back"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Careful Spell",
+    "in": "rules/dnd/metamagic.ts"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Distant Spell",
+    "in": "rules/dnd/metamagic.ts"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Empowered Spell",
+    "in": "rules/dnd/metamagic.ts"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Extended Spell",
+    "table": "the doubled duration: spend the point with Sorcery Points"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Heightened Spell",
+    "in": "rules/dnd/metamagic.ts"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Quickened Spell",
+    "in": "rules/dnd/metamagic.ts",
+    "table": "the limit on other spells that turn"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Seeking Spell",
+    "in": "rules/dnd/metamagic.ts"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Subtle Spell",
+    "table": "a spell no Counterspell can meet: spend the point with Sorcery Points"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Transmuted Spell",
+    "in": "rules/dnd/metamagic.ts"
+  },
+  {
+    "of": "Metamagic Options",
+    "name": "Twinned Spell",
+    "table": "a second target for a spell that takes one more a slot level: spend the point with Sorcery Points"
+  },
+  {
+    "of": "Warlock",
+    "name": "Eldritch Invocations",
+    "in": "rules/dnd/featureChoices.ts"
+  },
+  {
+    "of": "Warlock",
+    "name": "Pact Magic",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Warlock",
+    "name": "Magical Cunning",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Warlock",
+    "name": "Warlock Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Warlock",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Warlock",
+    "name": "Contact Patron",
+    "table": "Contact Other Plane without a slot, its save succeeding"
+  },
+  {
+    "of": "Warlock",
+    "name": "Mystic Arcanum",
+    "in": "sheet"
+  },
+  {
+    "of": "Warlock",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Warlock",
+    "name": "Eldritch Master",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Fiend Patron",
+    "name": "Dark One’s Blessing",
+    "in": "rules/dnd/warlock.ts",
+    "table": "a creature dropped by a fall or by hand"
+  },
+  {
+    "of": "Fiend Patron",
+    "name": "Fiend Spells",
+    "in": "sheet"
+  },
+  {
+    "of": "Fiend Patron",
+    "name": "Dark One’s Own Luck",
+    "in": "rules/dnd/warlock.ts",
+    "table": "death saves, concentration saves and saves outside a save action"
+  },
+  {
+    "of": "Fiend Patron",
+    "name": "Fiendish Resilience",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Fiend Patron",
+    "name": "Hurl Through Hell",
+    "in": "rules/dnd/warlock.ts",
+    "table": "taking the token off the map meanwhile"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Agonizing Blast",
+    "in": "rules/dnd/invocations.ts"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Armor of Shadows",
+    "table": "the spell without a slot: cast it, and give the slot back"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Ascendant Step",
+    "table": "the spell without a slot: cast it, and give the slot back"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Devil’s Sight",
+    "in": "rules/dnd/warlock.ts",
+    "table": "seeing through magical Darkness"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Devouring Blade",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Eldritch Mind",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Eldritch Smite",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Eldritch Spear",
+    "table": "the longer range of a cantrip"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Fiendish Vigor",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Gaze of Two Minds",
+    "table": "seeing through another creature’s senses"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Gift of the Depths",
+    "table": "the Swim Speed and Water Breathing"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Gift of the Protectors",
+    "table": "a name in the book that drops to 1 Hit Point instead of 0"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Investment of the Chain Master",
+    "table": "the familiar’s better attacks and speeds"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Lessons of the First Ones",
+    "in": "sheet"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Lifedrinker",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Mask of Many Faces",
+    "table": "the spell without a slot: cast it, and give the slot back"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Master of Myriad Forms",
+    "table": "the spell without a slot: cast it, and give the slot back"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Misty Visions",
+    "table": "the spell without a slot: cast it, and give the slot back"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "One with Shadows",
+    "table": "Invisibility on itself in Dim Light or Darkness: cast it, and give the slot back"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Otherworldly Leap",
+    "table": "the spell without a slot: cast it, and give the slot back"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Pact of the Blade",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Pact of the Chain",
+    "table": "the familiar’s special forms, and its attack in place of the caster’s"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Pact of the Tome",
+    "in": "sheet"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Repelling Blast",
+    "in": "rules/dnd/invocations.ts"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Thirsting Blade",
+    "in": "rules/dnd/warlock.ts"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Visions of Distant Realms",
+    "table": "the spell without a slot: cast it, and give the slot back"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Whispers of the Grave",
+    "table": "the spell without a slot: cast it, and give the slot back"
+  },
+  {
+    "of": "Eldritch Invocation Options",
+    "name": "Witch Sight",
+    "table": "Truesight, set as the token’s sight"
+  },
+  {
+    "of": "Wizard",
+    "name": "Spellcasting",
+    "in": "rules/dnd/spells.ts"
+  },
+  {
+    "of": "Wizard",
+    "name": "Ritual Adept",
+    "table": "a Ritual of the spellbook that is not prepared: mark it prepared to cast it"
+  },
+  {
+    "of": "Wizard",
+    "name": "Arcane Recovery",
+    "in": "websocket/handlers/combat.ts"
+  },
+  {
+    "of": "Wizard",
+    "name": "Scholar",
+    "in": "sheet"
+  },
+  {
+    "of": "Wizard",
+    "name": "Wizard Subclass",
+    "in": "sheet"
+  },
+  {
+    "of": "Wizard",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Wizard",
+    "name": "Memorize Spell",
+    "in": "sheet"
+  },
+  {
+    "of": "Wizard",
+    "name": "Spell Mastery",
+    "table": "the casting without a slot: give the slot back"
+  },
+  {
+    "of": "Wizard",
+    "name": "Epic Boon",
+    "in": "sheet"
+  },
+  {
+    "of": "Wizard",
+    "name": "Signature Spells",
+    "table": "the casting without a slot: give the slot back"
+  },
+  {
+    "of": "Evoker",
+    "name": "Evocation Savant",
+    "in": "sheet"
+  },
+  {
+    "of": "Evoker",
+    "name": "Potent Cantrip",
+    "in": "rules/dnd/evoker.ts"
+  },
+  {
+    "of": "Evoker",
+    "name": "Sculpt Spells",
+    "in": "rules/dnd/evoker.ts"
+  },
+  {
+    "of": "Evoker",
+    "name": "Empowered Evocation",
+    "in": "rules/dnd/evoker.ts"
+  },
+  {
+    "of": "Evoker",
+    "name": "Overchannel",
+    "in": "rules/dnd/evoker.ts",
+    "table": "damage on later turns"
+  },
+  {
+    "of": "Dragonborn",
+    "name": "Draconic Ancestry",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Dragonborn",
+    "name": "Breath Weapon",
+    "table": "the exhalation in place of an attack: add it to the sheet’s attacks, or roll its damage and saves by hand"
+  },
+  {
+    "of": "Dragonborn",
+    "name": "Damage Resistance",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Dragonborn",
+    "name": "Darkvision",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Dragonborn",
+    "name": "Draconic Flight",
+    "table": "the Fly Speed for 10 minutes"
+  },
+  {
+    "of": "Dwarf",
+    "name": "Darkvision",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Dwarf",
+    "name": "Dwarven Resilience",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Dwarf",
+    "name": "Dwarven Toughness",
+    "in": "sheet"
+  },
+  {
+    "of": "Dwarf",
+    "name": "Stonecunning",
+    "table": "Tremorsense on stone"
+  },
+  {
+    "of": "Elf",
+    "name": "Darkvision",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Elf",
+    "name": "Elven Lineage",
+    "in": "rules/dnd/grantedSpells.ts",
+    "table": "the species spell and its casts gained at a later level: write them on the sheet"
+  },
+  {
+    "of": "Elf",
+    "name": "Fey Ancestry",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Elf",
+    "name": "Keen Senses",
+    "in": "sheet"
+  },
+  {
+    "of": "Elf",
+    "name": "Trance",
+    "in": "rules/dnd/species.ts",
+    "table": "the Long Rest of 4 hours"
+  },
+  {
+    "of": "Gnome",
+    "name": "Darkvision",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Gnome",
+    "name": "Gnomish Cunning",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Gnome",
+    "name": "Gnomish Lineage",
+    "in": "rules/dnd/grantedSpells.ts",
+    "table": "the species spell and its casts gained at a later level: write them on the sheet"
+  },
+  {
+    "of": "Goliath",
+    "name": "Giant Ancestry",
+    "table": "the boon chosen: its damage, push, teleport or knockdown, and its uses"
+  },
+  {
+    "of": "Goliath",
+    "name": "Large Form",
+    "table": "the token’s size, the Speed and the Advantage on Strength checks for 10 minutes"
+  },
+  {
+    "of": "Goliath",
+    "name": "Powerful Build",
+    "table": "Advantage on the check that ends a grapple, and carrying"
+  },
+  {
+    "of": "Halfling",
+    "name": "Brave",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Halfling",
+    "name": "Halfling Nimbleness",
+    "table": "moving through a larger creature’s space"
+  },
+  {
+    "of": "Halfling",
+    "name": "Luck",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Halfling",
+    "name": "Naturally Stealthy",
+    "table": "hiding behind a larger creature"
+  },
+  {
+    "of": "Human",
+    "name": "Resourceful",
+    "in": "rules/dnd/heroicInspiration.ts"
+  },
+  {
+    "of": "Human",
+    "name": "Skillful",
+    "in": "sheet"
+  },
+  {
+    "of": "Human",
+    "name": "Versatile",
+    "in": "sheet"
+  },
+  {
+    "of": "Orc",
+    "name": "Adrenaline Rush",
+    "table": "the Dash as a Bonus Action with its Temporary Hit Points, and its uses"
+  },
+  {
+    "of": "Orc",
+    "name": "Darkvision",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Orc",
+    "name": "Relentless Endurance",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Tiefling",
+    "name": "Darkvision",
+    "in": "rules/dnd/species.ts"
+  },
+  {
+    "of": "Tiefling",
+    "name": "Fiendish Legacy",
+    "in": "rules/dnd/grantedSpells.ts",
+    "table": "the species spell and its casts gained at a later level: write them on the sheet"
+  },
+  {
+    "of": "Tiefling",
+    "name": "Otherworldly Presence",
+    "in": "rules/dnd/grantedSpells.ts"
+  },
+  {
+    "of": "Alert",
+    "name": "Alert",
+    "in": "sheet",
+    "table": "Initiative Swap: set the two Initiative values in the tracker"
+  },
+  {
+    "of": "Magic Initiate",
+    "name": "Magic Initiate",
+    "in": "rules/dnd/grantedSpells.ts",
+    "table": "changing the spell on a new level: on the sheet"
+  },
+  {
+    "of": "Savage Attacker",
+    "name": "Savage Attacker",
+    "in": "rules/dnd/feats.ts"
+  },
+  {
+    "of": "Skilled",
+    "name": "Skilled",
+    "in": "sheet"
+  },
+  {
+    "of": "Ability Score Improvement",
+    "name": "Ability Score Improvement",
+    "in": "sheet"
+  },
+  {
+    "of": "Grappler",
+    "name": "Grappler",
+    "in": "rules/dnd/feats.ts",
+    "table": "Fast Wrestler"
+  },
+  {
+    "of": "Archery",
+    "name": "Archery",
+    "in": "rules/dnd/feats.ts"
+  },
+  {
+    "of": "Defense",
+    "name": "Defense",
+    "in": "utils/srdArmor.ts"
+  },
+  {
+    "of": "Great Weapon Fighting",
+    "name": "Great Weapon Fighting",
+    "in": "rules/dnd/feats.ts"
+  },
+  {
+    "of": "Two-Weapon Fighting",
+    "name": "Two-Weapon Fighting",
+    "in": "rules/dnd/extraAttacks.ts"
+  },
+  {
+    "of": "Boon of Combat Prowess",
+    "name": "Boon of Combat Prowess",
+    "in": "rules/dnd/feats.ts"
+  },
+  {
+    "of": "Boon of Dimensional Travel",
+    "name": "Boon of Dimensional Travel",
+    "table": "the teleport of 30 feet after an attack or a Magic action: move the token"
+  },
+  {
+    "of": "Boon of Fate",
+    "name": "Boon of Fate",
+    "table": "the 2d4 added to or taken off a D20 Test"
+  },
+  {
+    "of": "Boon of Irresistible Offense",
+    "name": "Boon of Irresistible Offense",
+    "in": "rules/dnd/feats.ts"
+  },
+  {
+    "of": "Boon of Spell Recall",
+    "name": "Boon of Spell Recall",
+    "table": "the d4 that keeps the slot: give it back"
+  },
+  {
+    "of": "Boon of the Night Spirit",
+    "name": "Boon of the Night Spirit",
+    "table": "the Invisible condition and the Resistances in Dim Light or Darkness"
+  },
+  {
+    "of": "Boon of Truesight",
+    "name": "Boon of Truesight",
+    "table": "Truesight, set as the token’s sight"
+  }
+]

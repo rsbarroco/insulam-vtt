@@ -1,4 +1,5 @@
 import {
+  cannotBePutToSleep,
   darkvisionFeet,
   endure,
   hasLuck,
@@ -6,8 +7,30 @@ import {
   lucky,
   speciesOf,
   speciesResistances,
+  speciesSaveAdvantage,
 } from '../species';
 import { resourcesOf, restoreResources } from '../resources';
+
+describe('speciesSaveAdvantage', () => {
+  it('Gnomish Cunning is on every mental save, whatever the effect', () => {
+    const gnome = { race: 'Gnome (Rock Gnome)' };
+    expect((['int', 'wis', 'cha'] as const).map((ability) => speciesSaveAdvantage(gnome, ability))).toEqual(Array(3).fill('Gnomish Cunning'));
+    expect(speciesSaveAdvantage(gnome, 'dex', ['Charmed', 'Poisoned', 'Frightened'])).toBeNull();
+  });
+
+  it('Dwarven Resilience, Fey Ancestry and Brave are on saves about their own condition', () => {
+    expect(speciesSaveAdvantage({ race: 'Dwarf' }, 'con', ['Poisoned'])).toBe('Dwarven Resilience');
+    expect(speciesSaveAdvantage({ race: 'Elf (Drow)' }, 'wis', ['Charmed', 'Incapacitated'])).toBe('Fey Ancestry');
+    expect(speciesSaveAdvantage({ race: 'Halfling' }, 'wis', ['frightened'])).toBe('Brave');
+    expect(speciesSaveAdvantage({ race: 'Halfling' }, 'wis', ['Charmed'])).toBeNull();
+    expect(speciesSaveAdvantage({ race: 'Human' }, 'wis', ['Charmed'])).toBeNull();
+    expect(speciesSaveAdvantage(null, 'wis', ['Charmed'])).toBeNull();
+  });
+
+  it('magic puts no Elf to sleep', () => {
+    expect([cannotBePutToSleep({ race: 'Elf (High Elf)' }), cannotBePutToSleep({ race: 'Dwarf' })]).toEqual([true, false]);
+  });
+});
 
 describe('speciesOf', () => {
   it('reads the species a sheet names, and the choice in parentheses', () => {

@@ -177,9 +177,13 @@ export interface SpellZone {
  * Temporary Hit Points in `amount`, Blur, Faerie Fire; spellEffects.ts), until
  * the caster's concentration on it ends; Slow's `save` is repeated at the end
  * of each of the target's turns.
+ * Rider: what a spell's hit or failed save leaves for a turn (`action`, the
+ * spell: Guiding Bolt, Chill Touch, Vicious Mockery, Command with its word in
+ * `detail`, Acid Arrow with its d4s in `amount`), until so many of the
+ * `attackerId` creature's turns have ended (handlers/spellAftermath.ts).
  */
 export interface WeaponMark {
-  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell';
+  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell' | 'rider';
   attackerId: string;
   targetId: string;
   turnEndsLeft: number;
@@ -229,7 +233,7 @@ export function freshTurn(): TurnState {
 }
 
 /** The marks that last until a number of their maker's turns have ended. */
-const countsEnds = (mark: WeaponMark) => mark.kind === 'vex' || mark.kind === 'rage' || mark.kind === 'studied' || mark.kind === 'innate' || (mark.kind === 'condition' && mark.ends === 'end');
+const countsEnds = (mark: WeaponMark) => mark.kind === 'vex' || mark.kind === 'rage' || mark.kind === 'studied' || mark.kind === 'innate' || mark.kind === 'rider' || (mark.kind === 'condition' && mark.ends === 'end');
 
 /** The acting combatant's turn ends: one turn less for the marks it made that count its turns. */
 function countTurnEnd(state: CombatState): void {

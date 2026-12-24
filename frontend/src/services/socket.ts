@@ -847,6 +847,15 @@ class SocketClient {
     return this.askFor<CombatHealAck>('combat.heal', cast, REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');
   }
 
+  /** Cast a spell the server lists with `cast`, on creatures or a square; or `end` one its caster keeps going. */
+  castSpell(
+    cast:
+      | { casterId: string; action: number; slotLevel?: number; targetIds?: string[]; point?: { x: number; y: number }; choice?: string; ritual?: true }
+      | { casterId: string; end: string }
+  ): Promise<CombatHealAck> {
+    return this.askFor<CombatHealAck>('combat.cast', cast, REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');
+  }
+
   /** A token's caster concentrates on one of its spells, or ends its concentration. */
   concentrate(tokenId: string, change: { spell: string; targetId?: string } | { end: true }): Promise<CombatConcentrateAck> {
     return this.askFor<CombatConcentrateAck>('combat.concentrate', { tokenId, ...change }, ROLL_ANSWER_TIMEOUT_MS, 'No answer from the server');

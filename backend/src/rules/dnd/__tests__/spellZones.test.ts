@@ -23,7 +23,7 @@ describe('the table of spell zones', () => {
         expect([id, row.area.sizeFeet]).toEqual([id, row.wall.lineFeet]);
         expect([id, text.includes(`up to ${row.wall.lineFeet} feet long`) || (row.wall.lineFeet === 100 && /ten 10-foot/.test(text))]).toEqual([id, true]);
         const across = [`${row.wall.ringFeet} feet in diameter`, `${row.wall.ringFeet}-foot diameter`, `radius of up to ${row.wall.ringFeet / 2} feet`];
-        if (id !== 'wall-of-stone') expect([id, across.some((words) => text.includes(words))]).toEqual([id, true]);
+        if (id !== 'wall-of-stone' && id !== 'wind-wall') expect([id, across.some((words) => text.includes(words))]).toEqual([id, true]);
         if (row.wall.blocks) expect([id, /(Nothing can physically pass|solid stone|wall of ice)/.test(text)]).toEqual([id, true]);
         if (row.wall.hotSide) expect([id, text]).toEqual([id, expect.stringContaining('One side of the wall, selected by you')]);
       } else expect([id, text.replace(/(\d+)foot/, '$1-foot')]).toEqual([id, expect.stringContaining(`${row.area.sizeFeet}-foot`)]);
@@ -36,14 +36,14 @@ describe('the table of spell zones', () => {
       if (row.enter) expect([id, /\benters?\b/.test(text)]).toEqual([id, true]);
       if (row.start) expect([id, /starts its turn/.test(text)]).toEqual([id, true]);
       if (row.end) expect([id, /ends (its|it) turn/.test(text)]).toEqual([id, true]);
-      if (row.movesInto) expect([id, /(enters a creature’s space|moves into its space)/.test(text)]).toEqual([id, true]);
+      if (row.movesInto) expect([id, /(enters (a creature’s space|the space of a creature)|moves into its space)/.test(text)]).toEqual([id, true]);
       if (row.oncePerTurn) expect([id, /(only once per turn|first time\b[^.]*\bon a turn)/.test(text)]).toEqual([id, true]);
-      if (row.spares) expect([id, /designate creatures to be unaffected/.test(text)]).toEqual([id, true]);
+      if (row.spares) expect([id, /designate creatures to be unaffected|you can force that creature/.test(text)]).toEqual([id, true]);
       if (row.movable) expect([id, text]).toEqual([id, expect.stringContaining(`move the Cylinder up to ${row.movable} feet`)]);
       if (row.perFiveFeet) expect([id, text]).toEqual([id, expect.stringContaining('2d4 Piercing damage for every 5 feet')]);
       if (row.effect === 'poisonedThisTurn') expect([id, text]).toEqual([id, expect.stringContaining('Poisoned condition until the end of the current turn')]);
       if (row.effect === 'loseConcentration') expect([id, text]).toEqual([id, expect.stringContaining('lose Concentration')]);
-      if (row.minutes) expect(findSpell(id)!.duration).toBe(`${row.minutes} minute`);
+      if (row.minutes) expect(findSpell(id)!.duration).toBe(`${row.minutes} minute${row.minutes === 1 ? '' : 's'}`);
       if (!row.minutes && !row.visual) expect([id, findSpell(id)!.concentration]).toEqual([id, true]);
       // A save on cast, a damaging save, or a save on a trigger: the spell names a saving throw the VTT rolls.
       const mechanics = spellMechanics(spell!);
@@ -172,7 +172,8 @@ describe('walls', () => {
     expect(zoneSpellOf({ id: 'blade-barrier' })).toMatchObject({ wall: { lineFeet: 100, ringFeet: 60 }, enter: true, end: true, oncePerTurn: true });
     expect(zoneSpellOf({ id: 'wall-of-thorns' })).toMatchObject({ laterDamageType: 'slashing' });
     for (const id of ['wall-of-force', 'wall-of-stone', 'wall-of-ice']) expect([id, zoneSpellOf({ id })?.wall?.blocks]).toEqual([id, true]);
-    expect(zoneSpellOf({ id: 'prismatic-wall' })).toBeNull();
+    // Prismatic Wall is drawn, and its layers are the table's.
+    expect(zoneSpellOf({ id: 'prismatic-wall' })).toMatchObject({ visual: true, castSave: false });
     expect(zoneDamage('wall-of-fire', 5)).toEqual([{ roll: { count: 6, sides: 8 }, type: 'fire' }]);
   });
 

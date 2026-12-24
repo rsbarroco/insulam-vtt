@@ -1,11 +1,11 @@
 // ============================================
-// useSpellZones — the spell areas of the fight on one map, with the squares
+// useSpellZones — the spell areas on one map, with the squares
 // each covers now (an Emanation follows its caster's token), ready to draw.
 // ============================================
 
 import { useMemo } from 'react';
 import { useGameStore } from '@/stores/gameStore';
-import type { Token } from '@/types';
+import type { SpellZone, Token } from '@/types';
 import type { DrawnZone } from './layers/drawZones';
 import { areaSquares } from '@/utils/areaSquares';
 import { zoneLook } from './zoneLook';
@@ -19,12 +19,29 @@ interface ZoneMap {
   diagonalRule?: string;
 }
 
+const NONE: SpellZone[] = [];
+
+/** The areas on the map: the fight's own, or outside one those kept with the spells their casters keep going. */
+export function useZonesInPlay(tokens: readonly Token[]): SpellZone[] {
+  const active = useGameStore((s) => s.combat.active);
+  const zones = useGameStore((s) => s.combat.zones);
+  return useMemo(() => {
+    if (active) return zones;
+    const kept = tokens.flatMap((token) => {
+      const running = token.metadata?.running;
+      return Array.isArray(running)
+        ? (running as Array<{ zone?: SpellZone }>).flatMap((entry) => entry.zone ?? [])
+        : [];
+    });
+    return kept.length > 0 ? kept : NONE;
+  }, [active, zones, tokens]);
+}
 
 export function useSpellZones(
   map: ZoneMap | null | undefined,
   tokens: readonly Token[]
 ): DrawnZone[] {
-  const zones = useGameStore((s) => s.combat.zones);
+  const zones = useZonesInPlay(tokens);
   return useMemo(() => {
     if (!map || zones.length === 0) return [];
     const board = {

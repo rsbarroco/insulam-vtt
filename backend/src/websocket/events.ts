@@ -22,6 +22,7 @@ import { registerAtmosphereHandlers } from './handlers/atmosphere';
 import { registerCharacterHandlers } from './handlers/characters';
 import { finishTurnStart, registerInitiativeHandlers } from './handlers/initiative';
 import { registerCombatHandlers } from './handlers/combat';
+import { registerCastHandlers } from './handlers/cast';
 import { registerWallHandlers } from './handlers/walls';
 import { registerFogHandlers } from './handlers/fog';
 import { registerExplorationHandlers } from './handlers/exploration';
@@ -277,6 +278,7 @@ export function registerEventHandlers(io: Server): void {
       registerCharacterHandlers(io, socket);
       registerInitiativeHandlers(io, socket);
       registerCombatHandlers(io, socket);
+      registerCastHandlers(io, socket);
       registerWallHandlers(io, socket);
       registerFogHandlers(io, socket);
       registerExplorationHandlers(io, socket);

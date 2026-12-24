@@ -40,7 +40,7 @@ const LONG = 8;
 
 /** An action the button of its row can make as it stands: no slot to choose, no wall to place, nobody to pick. */
 const quick = (action: CombatActionSummary) =>
-  !takesSlot(action) && !action.zone?.wall && !action.areaHeal;
+  !takesSlot(action) && !action.zone?.wall && !action.areaHeal && !action.cast?.choice && !action.choice;
 
 function Marks({ marks }: { marks: string[] }) {
   return (

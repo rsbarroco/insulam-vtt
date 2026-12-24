@@ -117,7 +117,7 @@ type CharmingAction = Pick<CombatAction, 'source' | 'text' | 'name' | 'spell' | 
  * Null for what it does not read in full (another spell's description, Turn
  * Undead's Incapacitated).
  */
-function conditionsApplied(action: CharmingAction): string[] | null {
+export function conditionsApplied(action: CharmingAction): string[] | null {
   if (action.source === 'statBlock') return conditionsOnFailure(action.text ?? '').map((rider) => rider.condition);
   if (action.untilDamaged) return action.untilDamaged;
   if (action.presence) return ['Frightened'];

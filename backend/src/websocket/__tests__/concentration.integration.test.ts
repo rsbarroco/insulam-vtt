@@ -298,6 +298,17 @@ describe('concentration', () => {
     expect(getState(campaignId).marks).toEqual([]);
   });
 
+  it('rolls a Warlock’s save with Advantage by Eldritch Mind', async () => {
+    await prisma.character.update({
+      where: { id: heroCharacterId },
+      data: { data: toJson({ ...heroSheet(), class: 'Warlock', level: 3, featuresAndTraits: [{ name: 'Eldritch Mind', description: '' }], spellcasting: { ...heroSheet().spellcasting, spells: [{ name: 'Hex', level: 1, prepared: true, ritual: false, concentration: true }] } }) },
+    });
+    fight();
+    await concentrate({ spell: 'Hex' });
+    rolls = [15, 2, 2, 3, 15];
+    expect((await ogreHits()).summary).toContain('Hero keeps concentration on Hex (17 vs DC 10, Eldritch Mind)');
+  });
+
   it('ends when asked, and refuses a spell the sheet does not have', async () => {
     await withBless();
     fight();
