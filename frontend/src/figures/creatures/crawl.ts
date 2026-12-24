@@ -2,6 +2,8 @@
 // Snakes and worms, frogs, turtles, fish, and things with tentacles
 // ============================================
 
+import { STILL, TAU } from '../motion';
+import { raised, thrust } from './moves';
 import { ellipse, jitter, tube, type Path, type Pt } from '../pen';
 import { scales } from '../parts/texture';
 import { Clay, comb, eye, far, horn, INK, lightOf, lineOf, mix, shadeOf, teeth } from './clay';
@@ -102,7 +104,7 @@ export function drawSerpent(c: Clay): void {
     w * 0.72,
   ]);
 
-  const wing = (near: boolean) => {
+  const wingAt = (near: boolean) => {
     if (wings === 'none') return;
     const [x, y] = q([[near === front ? -24 : 0, -106 * tall]])[0];
     const left = near === front;
@@ -118,6 +120,7 @@ export function drawSerpent(c: Clay): void {
       c.colour('wingTip', coat.mark)
     );
   };
+  const wing = (near: boolean) => c.winged(false, () => wingAt(near));
 
   if (front) wing(false);
   pen.solid(tube(tailTip, [w * 0.7, w * 0.56, w * 0.36, w * 0.2, 3]), hide, { shade: 5 * g });
@@ -287,7 +290,10 @@ export function drawFrog(c: Clay): void {
   const { pen, front, at, k } = c;
   const { hide } = coat;
   const warty = c.part('skin', 'smooth') === 'warty';
-  const hind = (side: 1 | -1) => {
+  // It hops: both hind legs together, and the fore legs after them.
+  const hind = (side: 1 | -1) =>
+    c.leg(0, [-6, side * 55, 0], 44, () => hindAt(side), -1, 15);
+  const hindAt = (side: 1 | -1) => {
     const s = side * 44;
     const tone = side < 0 ? far(hide) : hide;
     const u = c.spot([-6, s * 1.25, 2], 1);
@@ -343,7 +349,9 @@ export function drawFrog(c: Clay): void {
       { shade: 5 }
     );
   };
-  const fore = (side: 1 | -1) => {
+  const fore = (side: 1 | -1) =>
+    c.leg(0.4, [42, side * 35, 0], 40, () => foreAt(side), 1, 12);
+  const foreAt = (side: 1 | -1) => {
     const s = side * 32;
     const tone = side < 0 ? far(hide) : hide;
     c.mass(
@@ -489,6 +497,11 @@ export function drawFrog(c: Clay): void {
 
 /** Rings and spray where a swimming thing breaks the surface: it is seen on any tile. */
 export function water(c: Clay, rx: number, ry: number, dy = 0): void {
+  // It lies still on the board, whatever leaps from it.
+  c.pen.unbent(() => rings(c, rx, ry, dy));
+}
+
+function rings(c: Clay, rx: number, ry: number, dy: number): void {
   const { pen, k, ox, oy } = c;
   const tone = c.colour('water', '#7fb8cf');
   pen.solid(ellipse(ox, oy + dy * k, rx * k, ry * k), tone, {
@@ -819,8 +832,32 @@ export function drawSeahorse(c: Clay): void {
   drawBeastHead(pen, front, 'seahorse', coat, x, y, 1.05 * k);
 }
 
+/** A tentacle in motion: a wave runs down it, and it is drawn in and flung out to strike. */
+function writhed(c: Clay, points: Path): Path {
+  const { pose, k } = c;
+  if (pose === STILL) return points;
+  const { phase, step, act, lie, prop, flinch, t } = pose;
+  const alive = lie > 0 ? prop * 0.6 : 1;
+  const wide = (step === null ? 3.2 : 6) * k * alive;
+  const go = thrust(pose) + (act === 'cast' ? raised(pose) * 0.5 : 0);
+  const [x0, y0] = points[0];
+  const own = x0 * 0.013 + points[points.length - 1][0] * 0.021;
+  return points.map(([x, y, corner], i): Pt => {
+    const far = i / (points.length - 1);
+    const angle = (phase + own - far * 0.45) * TAU;
+    const reach = 1 + (go * 0.34 - flinch * 0.2) * far;
+    const curl = act ? Math.sin(t * TAU + own * 5) * 9 * k * far : 0;
+    const to: Pt = [
+      x0 + (x - x0) * reach + Math.cos(angle) * wide * far * 0.8 + curl,
+      y0 + (y - y0) * reach + Math.sin(angle) * wide * far - Math.max(0, go) * 26 * k * far,
+    ];
+    return corner ? [to[0], to[1], corner] : to;
+  });
+}
+
 /** A tentacle with suckers down one side. */
-function arm(c: Clay, points: Path, width: number, colour: string, sucker?: string): void {
+function arm(c: Clay, still: Path, width: number, colour: string, sucker?: string): void {
+  const points = writhed(c, still);
   const path = tube(
     points,
     points.map((_, i) => width * (1 - 0.86 * (i / (points.length - 1)) ** 1.2))

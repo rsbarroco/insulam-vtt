@@ -32,6 +32,7 @@ import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { isStrongPassword } from '@/utils/validation';
 import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { MapMotionSetting } from '@/components/campaign/map/MotionControl';
 
 // Legacy localStorage key — superseded by backend-persisted preferences.
 // We delete it on first authenticated load so it doesn't linger on devices.
@@ -928,6 +929,8 @@ export default function ProfilePage() {
               {prefsError}
             </div>
           )}
+
+          <MapMotionSetting />
 
           {!prefsLoaded ? (
             <div className="flex items-center gap-2 py-6 text-sm text-warm-gray">

@@ -20,6 +20,8 @@ import { INK, lightOf, lineOf, mix, shadeOf } from './colour';
 /** A point of a curve; a third member makes it a sharp corner. */
 export type Pt = readonly [x: number, y: number, corner?: 1];
 export type Path = readonly Pt[];
+/** Moves a point of the drawing: how a pose bends what was set out standing still. */
+export type Warp = (x: number, y: number) => readonly [x: number, y: number];
 
 export interface SolidOptions {
   /** Width of the shape's own line; 0 for none. */
@@ -41,6 +43,7 @@ interface Entry {
   layer: string;
   contours: readonly Path[];
   paint: (brush: Brush) => void;
+  warp: Warp | null;
 }
 
 const TAU = Math.PI * 2;
@@ -146,9 +149,24 @@ export const jitter = (n: number): number => {
   return v - Math.floor(v);
 };
 
+/** One warp after another, `inner` first. */
+export const after = (outer: Warp | null, inner: Warp | null): Warp | null =>
+  outer && inner ? (x, y) => outer(...inner(x, y)) : (outer ?? inner);
+
+export function turning(angle: number, cx: number, cy: number): Warp {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  return (x, y) => [
+    cx + (x - cx) * c - (y - cy) * s,
+    cy + (x - cx) * s + (y - cy) * c,
+  ];
+}
+
 // ── The brush: immediate drawing ────────────────────────────────────────────
 
 export class Brush {
+  /** Where the points it is given are drawn; null, where they say. */
+  warp: Warp | null = null;
+
   /** `lit` is 1 when the light comes from the left of the drawing's own space, -1 from its right. */
   constructor(
     readonly ctx: CanvasRenderingContext2D,
@@ -156,8 +174,14 @@ export class Brush {
   ) {}
 
   /** Adds a closed smooth curve through the points to the current path. */
-  private trace(path: Path): void {
-    const { ctx } = this;
+  private trace(given: Path): void {
+    const { ctx, warp } = this;
+    const path = warp
+      ? given.map(([x, y, corner]): Pt => {
+          const [wx, wy] = warp(x, y);
+          return corner ? [wx, wy, corner] : [wx, wy];
+        })
+      : given;
     const n = path.length;
     ctx.moveTo(path[0][0], path[0][1]);
     for (let i = 0; i < n; i++) {
@@ -347,6 +371,35 @@ const depthOf = (path: Path): number => {
 export class Pen {
   private entries: Entry[] = [];
   private current = '';
+  private warp: Warp | null = null;
+  /** How far the wings drawn next are beaten: 1 up, 0 as set out, -1 down. */
+  beat = 0;
+
+  /** Gives the warp of a whole layer, applied after those of `bent`. */
+  bend: ((layer: string) => Warp | null) | null = null;
+  /** Layers that are drawn at another's place: an arm brought across the chest. */
+  rename: Readonly<Record<string, string>> = {};
+
+  /** Draws with every point moved by `warp`, inside whatever warp is already on. */
+  bent(warp: Warp | null, draw: () => void): void {
+    const outer = this.warp;
+    if (warp) this.warp = after(outer, warp);
+    draw();
+    this.warp = outer;
+  }
+
+  /** Draws as set out, whatever warp is on: the water a fish leaps from. */
+  unbent(draw: () => void): void {
+    const outer = this.warp;
+    this.warp = null;
+    draw();
+    this.warp = outer;
+  }
+
+  /** Draws turned by `angle` about a point: an arm about its shoulder. */
+  turned(angle: number, x: number, y: number, draw: () => void): void {
+    this.bent(angle ? turning(angle, x, y) : null, draw);
+  }
 
   on(layer: string): this {
     this.current = layer;
@@ -398,7 +451,9 @@ export class Pen {
   }
 
   private add(paint: Entry['paint'], ...contours: Path[]): this {
-    this.entries.push({ layer: this.current, paint, contours });
+    const { warp } = this;
+    const layer = this.rename[this.current] ?? this.current;
+    this.entries.push({ layer, paint, contours, warp: after(this.bend?.(layer) ?? null, warp) });
     return this;
   }
 
@@ -407,8 +462,14 @@ export class Pen {
     const sorted = order
       .map((layer) => this.entries.filter((entry) => entry.layer === layer))
       .flat();
-    for (const { contours } of sorted)
+    for (const { contours, warp } of sorted) {
+      brush.warp = warp;
       for (const contour of contours) brush.outline(contour, INK, CONTOUR * 2);
-    for (const { paint } of sorted) paint(brush);
+    }
+    for (const { paint, warp } of sorted) {
+      brush.warp = warp;
+      paint(brush);
+    }
+    brush.warp = null;
   }
 }

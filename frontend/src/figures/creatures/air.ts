@@ -31,7 +31,8 @@ export function drawBird(c: Clay): void {
   const headAt: P3 = front ? [52, 0, 158 + lift] : [34, 0, 154 + lift];
   const tailKind = c.part('tail', 'fan');
 
-  const wing = (near: boolean) => {
+  const wing = (near: boolean) => c.winged(hover || c.pose.step !== null, () => wingAt(near));
+  const wingAt = (near: boolean) => {
     const root = at([14, near ? 25 : -22, 118 + lift]);
     const left = near === front;
     const r = reach * k;
@@ -48,6 +49,10 @@ export function drawBird(c: Clay): void {
 
   const short = c.part('legs', 'long') === 'short';
   const leg = (side: 1 | -1) => {
+    if (short || hover) return legAt(side);
+    c.leg(side > 0 ? 0 : 0.5, [0, side * 18, 0], 54, () => legAt(side), side, 16);
+  };
+  const legAt = (side: 1 | -1) => {
     const s = side * 17;
     if (short) {
       // Little legs tucked up under the body.
@@ -126,7 +131,8 @@ export function drawBird(c: Clay): void {
     }
   };
 
-  const tail = () => {
+  const tail = () => c.wag(0.04, at([-30, 0, 76 + lift]), tailAt);
+  const tailAt = () => {
     if (tailKind === 'none') return;
     const [x, y] = at([-40, 0, 74 + lift]);
     if (tailKind === 'lizard') {
@@ -374,7 +380,8 @@ export function drawStirge(c: Clay): void {
   const { pen, front, k, at } = c;
   const hide = c.colour('hide', '#8a4a3c');
   const up = 104;
-  const wing = (near: boolean) => {
+  const wing = (near: boolean) => c.winged(true, () => wingAt(near));
+  const wingAt = (near: boolean) => {
     const root = at([-4, near ? 18 : -16, up + 22]);
     const left = near === front;
     for (const [w, h, l] of [
@@ -393,7 +400,8 @@ export function drawStirge(c: Clay): void {
         hide
       );
   };
-  const leg = (side: 1 | -1) => {
+  const leg = (side: 1 | -1) => c.wag(0.12, at([0, side * 14, up - 14]), () => legAt(side), 0.3);
+  const legAt = (side: 1 | -1) => {
     for (const a of [-14, 14])
       c.mass(
         [
@@ -485,6 +493,7 @@ export function drawManta(c: Clay): void {
     [-86, -44],
     [-100, -74],
   ]);
+  const drawTail = () => {
   pen.solid(tube(tail, [24 * k, 15 * k, 10 * k, 7 * k, 4 * k]), hide, { shade: 3 });
   horn(
     pen,
@@ -496,6 +505,8 @@ export function drawManta(c: Clay): void {
     9 * k,
     c.colour('horn', '#e4d6b8')
   );
+  };
+  c.wag(0.09, p(-6, -74), drawTail);
   const cloak = m([
     [-14, -248],
     [20, -252],

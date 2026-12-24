@@ -587,7 +587,7 @@ class SocketClient {
   // Map Events
   // ============================================
 
-  onMapChanged(callback: EventCallback<{ mapId: string; mapData: CampaignMap; spiritVisible?: boolean }>) {
+  onMapChanged(callback: EventCallback<{ mapId: string; mapData: CampaignMap; spiritVisible?: boolean; undone?: boolean }>) {
     this.addListener('map.changed', callback);
   }
 

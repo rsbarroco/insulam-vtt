@@ -2,6 +2,7 @@
 // Spiders, scorpions, beetles, wasps, crabs and long many-legged things
 // ============================================
 
+import { STILL, TAU } from '../motion';
 import { ellipse, jitter, tube, type Path, type Pt } from '../pen';
 import { fur } from '../parts/texture';
 import { Clay, eye, far, horn, lightOf, lineOf, mix, shadeOf, teeth, type P3 } from './clay';
@@ -21,6 +22,24 @@ function coatOf(c: Clay, fallback: string): Coat {
 
 /** A jointed leg: hip, raised knee, shin to the ground. */
 function jointed(
+  c: Clay,
+  hip: P3,
+  knee: P3,
+  foot: P3,
+  widths: [number, number, number],
+  colour: string,
+  turn = legTurn(hip[0], hip[1])
+): void {
+  // The ends of the legs in front reach out at what is struck; all of them fold up in death.
+  const fore = foot[0] > 20 ? 1 : foot[0] < -20 ? -0.5 : 0.2;
+  c.leg(turn, foot, knee[2] * 1.05, () => legAt(c, hip, knee, foot, widths, colour), fore, 15);
+}
+
+/** Neighbouring legs, and those across from each other, step in turn. */
+const legTurn = (a: number, s: number): number =>
+  (Math.round((a + 60) / 12) + (s > 0 ? 1 : 0)) % 2 ? 0.5 : 0;
+
+function legAt(
   c: Clay,
   hip: P3,
   knee: P3,
@@ -204,6 +223,17 @@ function pincer(
   coat: Coat,
   side: 1 | -1,
   open = 0.5
+): void {
+  c.arm(side > 0, c.at(arm[0]), () => pincerAt(c, arm, size, coat, side, open), 0.42);
+}
+
+function pincerAt(
+  c: Clay,
+  arm: readonly P3[],
+  size: number,
+  coat: Coat,
+  side: 1 | -1,
+  open: number
 ): void {
   const colour = side < 0 ? far(coat.hide) : coat.hide;
   c.mass(
@@ -630,7 +660,8 @@ function wasp(c: Clay): void {
   const { front, pen } = c;
   const up = 92;
   const at = (a: number, s: number, h: number): P3 => [a, s, h + up];
-  const wings = (near: boolean) => {
+  const wings = (near: boolean) => c.winged(true, () => wingAt(near));
+  const wingAt = (near: boolean) => {
     const root = c.at(at(0, near ? 8 : -8, 22));
     const side = near === front ? -1 : 0.7;
     gauzeWing(
@@ -813,6 +844,11 @@ function centipede(c: Clay): void {
   const width = (t: number) =>
     thick * (0.5 + 0.5 * Math.sin(Math.PI * Math.min(0.94, t * 0.62 + 0.28)));
   const legAt = (t: number, side: 1 | -1) => {
+    const [a, s] = point(t);
+    // A ripple runs down the legs.
+    c.leg(t * 2.5 + (side > 0 ? 0.5 : 0), [a, s, 0], 46, () => legOf(t, side), 0, 9);
+  };
+  const legOf = (t: number, side: 1 | -1) => {
     const [a, s, h] = point(t);
     const raised = reared && h > 50;
     const reach = thick * 0.5 + 20;
@@ -1107,7 +1143,14 @@ const KINDS: Readonly<Record<string, (c: Clay) => void>> = {
 };
 
 export function drawBug(c: Clay): void {
-  (KINDS[c.part('kind', 'spider')] ?? spider)(c);
+  const kind = c.part('kind', 'spider');
+  // A wasp hangs in the air until it is dead.
+  if (kind === 'wasp' && c.pose !== STILL) {
+    const { phase, lie, prop } = c.pose;
+    const down = lie > 0 ? 62 * Math.min(1, lie) * (1 - prop * 0.3) : Math.sin(phase * TAU) * 5;
+    return wasp(c.with({}, {}, 1, [c.ox, c.oy + down * c.k]));
+  }
+  (KINDS[kind] ?? spider)(c);
 }
 
 /** One small insect for a swarm. */

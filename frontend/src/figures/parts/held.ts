@@ -770,7 +770,7 @@ const whip = (g: Grip): void => {
 // ── Shafts ──────────────────────────────────────────────────────────────────
 
 /** How far below the hand the ground is, in the grip's units: a shaft stands by the feet. */
-const groundOf = (g: Grip): number => (366 - g.f.near.hand[1]) / g.scale;
+const groundOf = (g: Grip): number => g.f.motion.poleFoot / g.scale;
 
 function spearhead(g: Grip, y: number, size: number): void {
   const steel = lightOf(g.metal, 0.3);
@@ -1123,14 +1123,14 @@ const wand = (g: Grip): void => {
 // ── Missiles ────────────────────────────────────────────────────────────────
 
 function bow(g: Grip, half: number): void {
-  const curve = half * 0.32;
+  // Aimed, its back is to the target and its string to the archer.
+  const curve = half * 0.32 * (g.f.motion.aimed && g.f.front ? -1 : 1);
   // The string runs behind the hand, on the archer's side.
+  const { pull } = g.f.motion;
+  const nock: Pt[] = pull === null ? [] : [[curve * 0.9 + Math.sign(curve) * pull * 40, 0, 1]];
   g.rod(
-    [
-      [curve * 0.9, -half * 0.97],
-      [curve * 0.9, half * 0.97],
-    ],
-    [1.4, 1.4],
+    [[curve * 0.9, -half * 0.97], ...nock, [curve * 0.9, half * 0.97]],
+    nock.length ? [1.4, 1.4, 1.4] : [1.4, 1.4],
     '#efe6d2',
     { shade: 0, light: 0, line: 0.6 }
   );

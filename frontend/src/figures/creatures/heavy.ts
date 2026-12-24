@@ -3,6 +3,7 @@
 // ============================================
 
 import { ellipse, jitter, tube, type Path, type Pt } from '../pen';
+import { STILL, TAU, type Pose } from '../motion';
 import { fur } from '../parts/texture';
 import { Clay, comb, eye, far, horn, INK, lightOf, lineOf, mix, shadeOf, type P3 } from './clay';
 import { speck } from './bugs';
@@ -19,6 +20,9 @@ const flat =
       const at = [c.ox + x * c.k, c.oy + y * c.k] as const;
       return corner ? [at[0], at[1], corner] : at;
     });
+
+/** A place on the ground `y` units down the drawing from the middle of the stance. */
+const foot = (y: number): P3 => [0, 0, -y];
 
 export function drawGolem(c: Clay): void {
   const { pen, front, k } = c;
@@ -54,7 +58,9 @@ export function drawGolem(c: Clay): void {
         )
       );
   };
-  const leg = (side: 1 | -1) => {
+  const leg = (side: 1 | -1) =>
+    c.leg(side < 0 ? 0 : 0.5, foot(side < 0 ? 8 : -4), 104, () => legAt(side), -side, 24);
+  const legAt = (side: 1 | -1) => {
     const tone = side < 0 ? hide : far(hide);
     const [x, y] = side < 0 ? [-36, 8] : [40, -4];
     joint(x, y - 62, 24, side < 0 ? trim : far(trim));
@@ -102,7 +108,9 @@ export function drawGolem(c: Clay): void {
       tone
     );
   };
-  const armOf = (side: 1 | -1) => {
+  const armOf = (side: 1 | -1) =>
+    c.arm(side < 0, q([side < 0 ? [-92, -206] : [92, -212]])[0], () => armAt(side), 0.9);
+  const armAt = (side: 1 | -1) => {
     const tone = side < 0 ? hide : far(hide);
     const X = side < 0 ? -1 : 1;
     const y = side < 0 ? 0 : -8;
@@ -345,7 +353,9 @@ export function drawApe(c: Clay): void {
       q(l),
       w.map((v) => v * k)
     );
-  const leg = (side: 1 | -1) => {
+  const leg = (side: 1 | -1) =>
+    c.leg(side < 0 ? 0 : 0.5, foot(side < 0 ? 6 : -6), 84 + lift, () => legAt(side), -side, 22);
+  const legAt = (side: 1 | -1) => {
     const tone = side < 0 ? hide : far(hide);
     const [x, y] = side < 0 ? [-42, 6] : [48, -6];
     pen.solid(
@@ -392,7 +402,13 @@ export function drawApe(c: Clay): void {
     );
     pen.solid(path, tone, { shade: 8, inside: (b) => fur(b, path, tone, 3) });
   };
+  // On its knuckles it walks on its arms as well.
   const arms = (side: 1 | -1) => {
+    const root = q([side < 0 ? [-64, upright ? -204 : -168] : [70, upright ? -206 : -172]])[0];
+    if (upright || c.pose.step === null) return c.arm(side < 0, root, () => armAt(side), 0.95);
+    c.leg(side < 0 ? 0.5 : 0, foot(side < 0 ? 0 : -16), 150, () => armAt(side), 1, 20);
+  };
+  const armAt = (side: 1 | -1) => {
     const tone = side < 0 ? hide : far(hide);
     const l: Path = upright
       ? side < 0
@@ -538,6 +554,14 @@ export function drawApe(c: Clay): void {
   drawHorns(pen, front, horns, coat.horn, at[0], at[1], u, true);
 }
 
+/** Each of a swarm moves in its own time. */
+const late = (pose: Pose, i: number): Pose => {
+  if (pose === STILL) return pose;
+  const by = (i * 0.37) % 1;
+  const own = { ...pose, phase: (pose.phase + by) % 1 };
+  return pose.step === null ? own : { ...own, step: (pose.step + by) % 1 };
+};
+
 // ── Swarms ──────────────────────────────────────────────────────────────────
 
 const HANDS: ReadonlyArray<P3> = [
@@ -570,9 +594,13 @@ export function drawSwarm(c: Clay): void {
       const [a, r] = [jitter(i) * Math.PI * 2, Math.sqrt(jitter(i + 100))];
       return [Math.cos(a) * r * 112, -112 + Math.sin(a) * r * 104, jitter(i + 200)] as const;
     }).sort((p, q) => p[1] - q[1]);
-    spots.forEach(([x, y, s], i) =>
-      speck(c, at(x, y), (5.4 + s * 4.4) * k, i % 5 ? hide : c.colour('mark', '#c9822b'), i)
-    );
+    const { phase, lie } = c.pose;
+    const live = c.pose === STILL || lie > 0 ? 0 : 7;
+    spots.forEach(([x0, y0, s], i) => {
+      const turn = (phase + jitter(i + 300)) * TAU;
+      const [x, y] = [x0 + Math.cos(turn) * live, y0 + Math.sin(turn * (i % 2 ? 1 : 2)) * live];
+      speck(c, at(x, y), (5.4 + s * 4.4) * k, i % 5 ? hide : c.colour('mark', '#c9822b'), i);
+    });
     return;
   }
   if (kind === 'claws') {
@@ -581,10 +609,13 @@ export function drawSwarm(c: Clay): void {
       .sort((p, q) => p[1] - q[1])
       .forEach(([x, y], i) =>
         drawLimb(
-          c.with({ stub: 'stub' }, { hide: i % 3 ? skin : shadeOf(skin, 0.2) }, 0.62, [
-            x - 12 * k,
-            y,
-          ])
+          c.with(
+            { stub: 'stub' },
+            { hide: i % 3 ? skin : shadeOf(skin, 0.2) },
+            0.62,
+            [x - 12 * k, y],
+            late(c.pose, i)
+          )
         )
       );
     return;
@@ -653,7 +684,8 @@ export function drawSwarm(c: Clay): void {
         { span: '86' },
         i % 3 === 2 ? { hide: shadeOf(c.colour('hide', '#7a6a62'), 0.2) } : {},
         s,
-        at(x, y + (flying ? 20 : 0))
+        at(x, y + (flying ? 20 : 0)),
+        late(c.pose, i)
       );
       if (flying) drawBird(own);
       else if (kind === 'fish') drawFish(own);

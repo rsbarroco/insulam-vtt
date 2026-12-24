@@ -6,6 +6,7 @@ import { moved, type Path, type Pen, type Pt } from '../pen';
 import { shadeOf } from '../colour';
 import type { GroupId } from '../catalogue';
 import type { Skeleton } from '../skeleton';
+import type { Posed } from './posing';
 
 export type ColourRole =
   | 'skin'
@@ -47,6 +48,8 @@ export interface Frame {
   look: Look;
   near: Arm;
   far: Arm;
+  /** What the pose makes of the body, beside the joints above. */
+  motion: Posed;
   /** A point given in head units from the head's centre: 42 units reach the crown. */
   h: (x: number, y: number, corner?: 1) => Pt;
   hp: (points: Path) => Path;

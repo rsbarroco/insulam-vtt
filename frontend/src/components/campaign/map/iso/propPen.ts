@@ -70,7 +70,9 @@ export class PropPen {
     readonly turn: number,
     readonly look: Look,
     readonly tint: string | undefined,
-    readonly seed: number
+    readonly seed: number,
+    /** How far through its round a piece that moves is, 0 to 1. */
+    readonly beat = 0
   ) {}
 
   /** A number from 0 to 1 at a time, the same for the same piece. */

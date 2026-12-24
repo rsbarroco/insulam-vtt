@@ -175,7 +175,11 @@ export default function AttackMenu({
       creatures
         .filter((creature) => chosen.withDead || !creature.dead)
         .map((creature) => creature.id);
-    if (action.save?.area && (point || caught.length > 0)) return counted(caught);
+    if (action.save?.area && (point || caught.length > 0)) {
+      const ids = counted(caught);
+      // The creature aimed at goes first: the board shows the area where it was aimed.
+      return ids.includes(target.id) ? [target.id, ...ids.filter((id) => id !== target.id)] : ids;
+    }
     const near = counted(others);
     const most = extraTargets(action, slotOf(action, chosen));
     return [target.id, ...chosen.alsoAt.filter((id) => near.includes(id)).slice(0, most)];

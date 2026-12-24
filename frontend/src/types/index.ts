@@ -1,6 +1,7 @@
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import type { CharacterRules } from '@/utils/characterRules';
 import type { Facing, Figure } from '@/figures/types';
+import type { CombatPlay } from './combatPlay';
 // ============================================
 // CozyVTT Frontend Type Definitions
 // Mirrors backend API models (Prisma schema)
@@ -1415,6 +1416,8 @@ export interface DiceRolledEvent {
   purpose: string | null;
   timestamp: string;
   secret?: boolean;
+  /** What the board shows of it, when the roll is a combat action's. */
+  play?: CombatPlay;
 }
 
 export interface DiceRolledSecretEvent extends DiceRolledEvent {

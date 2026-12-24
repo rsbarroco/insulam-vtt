@@ -33,6 +33,7 @@ import { frontSteps, paintBuiltScene, type BuiltScene } from './drawTerrain';
 import { isKnown, type SceneSight } from './sceneSight';
 import { paintPlainBoard, paintSight } from './drawSight';
 import { paintWalls, type WallPieces } from './drawMapWalls';
+import type { MotionPainter } from './drawMotion';
 
 export type { IsoToken } from './drawFigures';
 export { footprintHeight, nearestFootprintCell } from './footprint';
@@ -52,6 +53,8 @@ export interface IsoScene {
   /** Ground and scenery built by the DM, drawn over the picture. */
   readonly built?: BuiltScene | null;
   readonly tokens: readonly IsoToken[];
+  /** What moves on the board besides them: spells, blows, water, numbers. */
+  readonly motion?: MotionPainter | null;
   /** What this viewer may be shown; absent or null, everything. Heights, scenery and tokens come already cut to it. */
   readonly sight?: SceneSight | null;
   /** The map's walls and doors this viewer is shown, cut up by wallPieces. */
@@ -387,6 +390,7 @@ export function drawIsoScene(
     } else if (scene.hoverCell && scene.hoverCell.x === cell.x && scene.hoverCell.y === cell.y) {
       tintFootprint(ctx, cell, { width: 1, height: 1 }, ISO_COLOURS.hover, scene);
     }
+    scene.motion?.cell(ctx, cell, diamond);
     walls?.draw(key, false);
     painter?.props(key);
     if (tokens) {
@@ -399,6 +403,7 @@ export function drawIsoScene(
   }
 
   painter?.finish();
+  scene.motion?.over(ctx);
   drawTokenLabels(ctx, scene.tokens, scene, {
     zoom: camera.zoom,
     pixelRatio: scene.pixelRatio,
@@ -422,5 +427,6 @@ export function drawIsoScene(
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  scene.motion?.remarks(ctx, camera.zoom, scene.pixelRatio ?? 1);
   ctx.restore();
 }

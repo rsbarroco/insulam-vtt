@@ -361,6 +361,12 @@ export function drawTokenInShade(
     top = Math.min(top, box.y);
     right = Math.max(right, box.x + box.width);
     bottom = Math.max(bottom, box.y + box.height);
+    if (token.motion && token.motion.name !== 'idle' && token.motion.name !== 'walk') {
+      // An arm drawn back or a body on the ground reaches past the box.
+      left -= box.width * 0.75;
+      right += box.width * 0.75;
+      bottom += box.height * 0.2;
+    }
   }
   const width = Math.ceil((right - left) * zoom);
   const height = Math.ceil((bottom - top) * zoom);

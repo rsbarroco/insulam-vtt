@@ -15,8 +15,8 @@ import { footprintHeight } from './footprint';
 import type { HeightGrid } from './heightGrid';
 
 /** One square's step, and the longest a whole walk may take: a long one goes faster. */
-export const WALK_STEP_MS = 150;
-export const WALK_MAX_MS = 1500;
+export const WALK_STEP_MS = 190;
+export const WALK_MAX_MS = 1700;
 
 export interface Walk {
   /** Every square of the walk, the one it starts from first. */
@@ -35,6 +35,8 @@ export interface WalkPose {
   readonly height: number;
   /** Which way the step it is on looks. */
   readonly facing: Facing | undefined;
+  /** Squares walked so far, which says where in a stride its legs are. */
+  readonly squares: number;
 }
 
 /** How far along a walk is: the square it left, and how much of the next step is done. */
@@ -97,6 +99,7 @@ export function walkPose(
     at: { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share },
     height: low + (high - low) * lift,
     facing: facingAfterWalk(walk.squares[0], walk.squares.slice(1, index + 2), walk.facing),
+    squares: index + share,
   };
 }
 

@@ -14,6 +14,8 @@
 import { ellipse, tube, type Path, type Pen, type Pt, type SolidOptions } from '../pen';
 import { INK, isHexColour, lightOf, lineOf, mix, shadeOf } from '../colour';
 import type { FigureRecipe } from '../types';
+import { STILL, TAU, type Pose } from '../motion';
+import { armTurn, beatOf, legWarp } from './moves';
 
 export type P3 = readonly [a: number, s: number, h: number];
 
@@ -47,7 +49,8 @@ export class Clay {
     readonly ox: number,
     readonly oy: number,
     readonly k: number,
-    readonly recipe: FigureRecipe
+    readonly recipe: FigureRecipe,
+    readonly pose: Pose = STILL
   ) {
     pen.on('creature');
   }
@@ -68,14 +71,78 @@ export class Clay {
     parts: Record<string, string>,
     colours: Record<string, string> = {},
     k = 1,
-    [ox, oy]: readonly [number, number] = [this.ox, this.oy]
+    [ox, oy]: readonly [number, number] = [this.ox, this.oy],
+    pose = this.pose
   ): Clay {
     const { recipe } = this;
-    return new Clay(this.pen, this.front, ox, oy, this.k * k, {
-      v: 1,
-      parts: { ...recipe.parts, ...parts },
-      colours: { ...recipe.colours, ...colours },
+    return new Clay(
+      this.pen,
+      this.front,
+      ox,
+      oy,
+      this.k * k,
+      {
+        v: 1,
+        parts: { ...recipe.parts, ...parts },
+        colours: { ...recipe.colours, ...colours },
+      },
+      pose
+    );
+  }
+
+  /**
+   * Draws a leg, foot and all, where the walk has it. `at` is its place in the
+   * round of the legs, 0 to 1; `fore` is 1 for a leg that steps out in front
+   * of the body, -1 for one that stays behind.
+   */
+  leg<T>(at: number, foot: P3, hip: number, draw: () => T, fore = 0, stride = 20): T {
+    const { pose, front, k } = this;
+    const warp =
+      pose === STILL
+        ? null
+        : legWarp(pose, at, this.at(foot)[1], hip * k, front, stride * k, fore);
+    let made!: T;
+    this.pen.bent(warp, () => {
+      made = draw();
     });
+    return made;
+  }
+
+  /** The same for the outline of a leg that is painted as one with the body. */
+  legPath(at: number, foot: P3, hip: number, path: Path, fore = 0, stride = 20): Path {
+    const { pose, front, k } = this;
+    const warp =
+      pose === STILL
+        ? null
+        : legWarp(pose, at, this.at(foot)[1], hip * k, front, stride * k, fore);
+    return warp
+      ? path.map(([x, y, corner]): Pt => {
+          const [wx, wy] = warp(x, y);
+          return corner ? [wx, wy, corner] : [wx, wy];
+        })
+      : path;
+  }
+
+  /** Draws an arm turned about its shoulder, given on the drawing, as the pose has it. */
+  arm(near: boolean, [x, y]: Pt, draw: () => void, share = 1): void {
+    this.pen.turned(this.pose === STILL ? 0 : armTurn(this.pose, near) * share, x, y, draw);
+  }
+
+  /** Draws a tail, tentacle or plume that never quite rests, swaying about its root. */
+  wag(amount: number, [x, y]: Pt, draw: () => void, late = 0): void {
+    const { phase, lie, step, act, t } = this.pose;
+    const lively = (lie > 0 ? 0 : 1) * (step === null ? 1 : 1.7);
+    const swing =
+      this.pose === STILL ? 0 : Math.sin((phase + late) * TAU) * lively + (act ? Math.sin(t * Math.PI) * 1.6 : 0);
+    this.pen.turned(swing * amount, x, y, draw);
+  }
+
+  /** Draws the wings, beaten as the pose has them. */
+  winged(flying: boolean, draw: () => void): void {
+    const outer = this.pen.beat;
+    this.pen.beat = this.pose === STILL ? 0 : beatOf(this.pose, flying);
+    draw();
+    this.pen.beat = outer;
   }
 
   at = ([a, s, h]: P3): Pt =>

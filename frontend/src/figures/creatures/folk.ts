@@ -110,7 +110,7 @@ export function drawFolk(c: Clay): void {
   };
 
   const inner = new Pen();
-  const f = dressed(frameOf(recipe, inner, front, MONSTER_BUILDS[build]), flesh, c.part, skin);
+  const f = dressed(frameOf(recipe, inner, front, MONSTER_BUILDS[build], c.pose), flesh, c.part, skin);
   const { sk } = f;
   // Two heads share the shoulders: each moves aside for the other.
   const twin = c.part('twin', 'none') === 'twin' ? new Pen() : null;
@@ -119,7 +119,8 @@ export function drawFolk(c: Clay): void {
       { ...recipe, parts: { ...recipe.parts, hair: 'cropped', face: 'bold', beard: 'short' } },
       twin,
       front,
-      MONSTER_BUILDS[build]
+      MONSTER_BUILDS[build],
+      c.pose
     );
     other.sk.hx -= 34;
     other.sk.hy += 5;
@@ -204,7 +205,7 @@ export function drawFolk(c: Clay): void {
 
   const head = () => {
     if (beast === 'none') return;
-    const [hx, hy] = place(sk.hx, sk.hy);
+    const [hx, hy] = place(...f.motion.upper(sk.hx, sk.hy));
     const u = sk.u * k * 1.22;
     const prongs = c.part('prongs', 'none');
     const mane = c.part('mane', 'none');
@@ -249,7 +250,8 @@ export function drawFolk(c: Clay): void {
   };
 
   const wings = c.part('wings', 'none');
-  const wing = (nearSide: boolean) => {
+  const wing = (nearSide: boolean) => c.winged(false, () => wingAt(nearSide));
+  const wingAt = (nearSide: boolean) => {
     if (wings === 'none') return;
     const reach = (Number(c.part('span', '100')) / 100) * k;
     const side = nearSide === front ? -1 : 1;

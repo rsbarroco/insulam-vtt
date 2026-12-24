@@ -88,6 +88,7 @@ import { characterTokenRequest, readCharacterTokenDrag } from '@/utils/character
 import { controlsToken } from '@/utils/tokenOwnership';
 import { apiErrorMessage } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
+import { useHitRemarks } from './map/useHitRemarks';
 import api from '@/services/api';
 import TokenMenu from '@/components/campaign/TokenMenu';
 import { useTokenMenu } from './map/useTokenMenu';
@@ -386,6 +387,15 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
     currentTurnTokenId !== null && !prefersReducedMotion,
     () => markDirty('tokens')
   );
+
+  const drawHitRemarks = useHitRemarks({
+    socket,
+    map: currentMap,
+    tokens,
+    characterHp: characterHpCache,
+    isDM: isDM && !previewing,
+    onTick: () => markDirty('tokens'),
+  });
 
   // Live map pings. Transient and map-local, so they stay component state
   // rather than going in the game store — nothing outside the canvas reads them.
@@ -1405,8 +1415,22 @@ export default function MapCanvas({ onEditToken, viewSwitch, preview }: MapCanva
       peekTokenId,
     }, viewport);
 
+    drawHitRemarks(ctx, {
+      zoom: mapControls.zoom,
+      gridSize: currentMap.gridSize,
+      mapHeight: currentMap.height,
+      shown: (id) => drawn.some((token) => token.id === id && isTokenVisibleTo(token, {
+        isDM: renderIsDM,
+        revealedCells: viewerRevealed,
+        isOwnToken: viewerOwn,
+        dmShowSpiritTokens,
+        mapWidth: currentMap.width,
+        mapHeight: currentMap.height,
+      })),
+    });
+
     ctx.restore();
-  }, [currentMap, imageLoaded, mapImage, mapControls.panOffset, mapControls.zoom, campaign?.spiritLayerStyle, tokens, tokenImages, animatingTokens, heldAt, draggedToken, dragOffset, hoverCoords, hoverToken, viewerRevealed, viewerOwn, previewing, previewedPlane, ruleFor, dmShowSpiritTokens, dmViewBothPlanes, characterHpCache, currentTurnTokenId, prefersReducedMotion, peekTokenId, isDM, previewControls]);
+  }, [currentMap, imageLoaded, mapImage, mapControls.panOffset, mapControls.zoom, campaign?.spiritLayerStyle, tokens, tokenImages, animatingTokens, heldAt, draggedToken, dragOffset, hoverCoords, hoverToken, viewerRevealed, viewerOwn, previewing, previewedPlane, ruleFor, dmShowSpiritTokens, dmViewBothPlanes, characterHpCache, currentTurnTokenId, prefersReducedMotion, peekTokenId, isDM, previewControls, drawHitRemarks]);
 
   /**
    * Draw the OVERLAY layer (top canvas): dynamic-lighting darkness, DM light

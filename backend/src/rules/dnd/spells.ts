@@ -125,7 +125,8 @@ function rangeOf(range: string, text = ''): number | null {
 
 const SHAPES = 'Sphere|Cone|Cube|Line|Cylinder|Emanation';
 
-function areaOf(text: string): AreaOfEffect | null {
+/** The area a text names, or null. */
+export function areaOf(text: string): AreaOfEffect | null {
   const found =
     new RegExp(`(\\d+)-foot(?:-radius)?(?:, \\d+-foot-high)? (${SHAPES})`).exec(text) ??
     new RegExp(`(\\d+)-foot-long(?:, \\d+-foot-wide)? (${SHAPES})`).exec(text);
