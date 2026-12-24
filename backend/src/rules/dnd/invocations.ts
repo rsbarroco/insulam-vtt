@@ -7,12 +7,14 @@
 //   • Agonizing Blast: a Warlock cantrip that deals damage adds the Charisma
 //     modifier to its damage rolls. The sheet names the cantrip in brackets,
 //     "Agonizing Blast (Eldritch Blast)"; Eldritch Blast when it names none.
+//   • Eldritch Spear: a Warlock cantrip that deals damage at a range of 10 feet
+//     or more reaches 30 feet farther for each Warlock level.
 //   • Repelling Blast: a hit with a Warlock cantrip that makes an attack roll
 //     can push a Large or smaller creature up to 10 feet straight away.
 // ============================================
 
 import type { CombatAction } from './actions';
-import { abilityModifier } from './resources';
+import { abilityModifier, classLevel } from './resources';
 
 type Sheet = Record<string, unknown>;
 
@@ -49,9 +51,20 @@ export function withInvocations(sheet: Sheet, actions: readonly CombatAction[]):
   const agonizing = invocationCantrips(sheet, 'Agonizing Blast');
   const charisma = abilityModifier(sheet, 'charisma');
   const level = typeof sheet.level === 'number' ? sheet.level : 1;
+  // Eldritch Spear: a damage cantrip with a range of 10 feet or more reaches 30 feet farther for each Warlock level.
+  const spear = invocationCantrips(sheet, 'Eldritch Spear');
+  const farther = 30 * classLevel(sheet, 'Warlock');
   return actions.map((action) => {
     if (action.spell?.level !== 0) return action;
     let changed = action;
+    if (spear.includes(plain(action.name)) && (action.rangeFeet ?? 0) >= 10) {
+      const { attack } = changed;
+      changed = {
+        ...changed,
+        rangeFeet: action.rangeFeet! + farther,
+        ...(attack?.rangeFeet ? { attack: { ...attack, rangeFeet: { ...attack.rangeFeet, normal: attack.rangeFeet.normal + farther } } } : {}),
+      };
+    }
     if (plain(action.name) === plain(DEFAULT_CANTRIP)) changed = { ...changed, beams: eldritchBlastBeams(level) };
     if (agonizing.includes(plain(action.name)) && charisma !== 0) {
       const add = (damage: NonNullable<CombatAction['attack']>['damage']) =>

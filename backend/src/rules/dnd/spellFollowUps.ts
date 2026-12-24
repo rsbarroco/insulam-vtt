@@ -40,6 +40,8 @@ export const FOLLOW_UPS: Readonly<Record<string, readonly FollowUp[]>> = {
   'arcane-hand': [{ what: 'Clenched Fist', cost: 'bonusAction', kind: 'attack' }],
   'arcane-sword': [{ what: 'attack again', cost: 'bonusAction', kind: 'attack' }],
   'call-lightning': [{ what: 'another bolt', cost: 'action', kind: 'save' }],
+  // Within 30 feet of the creature it leaps from, which can stand at the end of the spell's 90 (websocket/handlers/spellTurns.ts asks both).
+  'chromatic-orb': [{ what: 'leap', cost: 'free', kind: 'attack', rangeFeet: 300 }],
   'conjure-animals': [{ what: 'the pack attacks', cost: 'free', kind: 'save', save: 'dex', half: false }],
   'conjure-celestial': [{ what: 'Searing Light', cost: 'free', kind: 'save', half: true, rangeFeet: 300 }],
   'conjure-elemental': [{ what: 'the spirit seizes', cost: 'free', kind: 'save', save: 'dex', half: false }],

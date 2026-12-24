@@ -739,7 +739,7 @@ export default function TacticalMapCanvas({ onEditToken, viewSwitch, preview }: 
       )
     : null;
   // A Slow mastery on the creature takes 10 feet off; Haste doubles it, Slow halves it.
-  const fullSpeed = ownSpeed === null || !reachToken ? ownSpeed : fightSpeed(ownSpeed, combat.marks, reachToken.id);
+  const fullSpeed = ownSpeed === null || !reachToken ? ownSpeed : fightSpeed(ownSpeed, combat.marks, reachToken.id, reachToken.metadata);
   // On its own turn in combat a token has what is left of its movement.
   const actingTurn =
     reachToken && combat.active && combat.currentTokenId === reachToken.id ? combat.turn : null;

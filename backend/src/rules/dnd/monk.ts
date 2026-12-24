@@ -31,7 +31,9 @@
 // Pure: a sheet in, numbers out.
 // ============================================
 
+import type { CombatAction } from './actions';
 import { columnAt } from './classes';
+import { hasFeature, readFeatures } from './featureEffects';
 import { abilityModifier, classLevel } from './resources';
 
 type Sheet = Record<string, unknown>;
@@ -81,4 +83,14 @@ export const OPEN_HAND_PUSH_FEET = 15;
 /** The Unarmed Strikes Flurry of Blows gives: two, or three with Heightened Focus. */
 export function flurryStrikes(heightened: boolean): number {
   return heightened ? 3 : 2;
+}
+
+/** Empowered Strikes (Monk 6): the Unarmed Strikes listed again, dealing Force damage. */
+export function empoweredStrikes(sheet: Record<string, unknown> | null, actions: readonly CombatAction[]): CombatAction[] {
+  if (!sheet || !hasFeature(readFeatures(sheet), 'Empowered Strikes')) return [];
+  return actions.flatMap((action) =>
+    action.name.trim().toLowerCase() === 'unarmed strike' && action.attack
+      ? [{ ...action, name: `${action.name} (Force)`, attack: { ...action.attack, damage: action.attack.damage.map((line) => ({ ...line, type: 'force' as const })) } }]
+      : []
+  );
 }

@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type {
-  CastingMetamagic,
+  BrutalEffect,
   CombatActionSummary,
   CombatExtraAttack,
   CunningEffect,
@@ -31,6 +31,7 @@ import {
   type Choices,
   type Listed,
 } from './choices';
+import { METAMAGIC, METAMAGIC_TITLE, optionsFor, twinned } from './metamagic';
 import {
   areaOf,
   costMarks,
@@ -69,12 +70,11 @@ const CUNNING_OPTIONS: Record<CunningEffect, string> = {
   stealth: 'Stealth Attack (−1d6)',
 };
 
-const METAMAGIC: Record<CastingMetamagic, string> = {
-  careful: 'Careful Spell (1)',
-  distant: 'Distant Spell (1)',
-  heightened: 'Heightened Spell (2)',
-  quickened: 'Quickened Spell (2)',
-  transmuted: 'Transmuted Spell (1)',
+const BRUTAL_OPTIONS: Record<BrutalEffect, string> = {
+  forceful: 'Forceful Blow (push 15 ft)',
+  hamstring: 'Hamstring Blow (−15 ft Speed)',
+  staggering: 'Staggering Blow (Disadvantage on its next save)',
+  sundering: 'Sundering Blow (+5 to another’s next attack on it)',
 };
 
 const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
@@ -252,7 +252,7 @@ export default function ActionOptions({
       .filter((creature) => creature.dead)
       .map((creature) => creature.id)
   ).size;
-  const more = extraTargets(action, slot);
+  const more = extraTargets(action, slot, twinned(choices));
   const sculptable = action.sculpt ? caught.filter((creature) => creature.id !== attacker.id) : [];
   const sculpted = choices.sculpted.filter((id) => sculptable.some((who) => who.id === id));
   const weapon = action.attack !== null && action.spell === null && !action.followUp;
@@ -260,7 +260,8 @@ export default function ActionOptions({
   const multi = (action.multiattack ?? []).length > 0;
   const nameOf = (index: number) =>
     listed.actions.find((entry) => entry.index === index)?.name ?? `#${index}`;
-  const metaOptions = action.spell ? (listed.metamagic ?? []) : [];
+  const metaOptions = optionsFor(action, listed.metamagic ?? []);
+  const brutal = listed.brutalEffects ?? (['forceful', 'hamstring'] as const);
   const overchannelUses =
     (listed.resources ?? []).find((entry) => entry.name === 'Overchannel')?.used ?? 0;
   const cunning = weapon ? (listed.cunningStrike ?? []) : [];
@@ -483,16 +484,30 @@ export default function ActionOptions({
       {metaOptions.length > 0 && (
         <Choice
           label="Metamagic"
-          title="Metamagic, with Sorcery Points, for the spell you cast: Careful protects the other creatures the area catches, Heightened gives this creature Disadvantage on its save, Distant doubles the range, Quickened casts it as a Bonus Action, Transmuted changes its Acid, Cold, Fire, Lightning, Poison or Thunder damage to another of those types."
+          title={METAMAGIC_TITLE}
           value={choices.meta}
           options={[
             ['', 'None'] as const,
             ...metaOptions.map((option) => [option, METAMAGIC[option]] as const),
           ]}
-          onChange={(meta) => onChange({ meta })}
+          onChange={(meta) => onChange({ meta, metaSecond: '' })}
         />
       )}
-      {choices.meta === 'transmuted' && (
+      {choices.meta && (listed.metamagicLimit ?? 1) > 1 && metaOptions.length > 1 && (
+        <Choice
+          label="Second option"
+          title="Sorcery Incarnate: two Metamagic options on each of your spells while Innate Sorcery is active."
+          value={choices.metaSecond}
+          options={[
+            ['', 'None'] as const,
+            ...metaOptions
+              .filter((option) => option !== choices.meta)
+              .map((option) => [option, METAMAGIC[option]] as const),
+          ]}
+          onChange={(metaSecond) => onChange({ metaSecond })}
+        />
+      )}
+      {(choices.meta === 'transmuted' || choices.metaSecond === 'transmuted') && (
         <Choice
           label="Damage becomes"
           value={choices.transmuteTo}
@@ -580,11 +595,39 @@ export default function ActionOptions({
           title="Brutal Strike, once on a turn you attack recklessly: give up Advantage on this Strength attack (it must not have Disadvantage). A hit deals an extra 1d10 and the effect."
           value={choices.brutal}
           options={[
-            ['', 'No Brutal Strike'],
-            ['forceful', 'Forceful Blow (push 15 ft)'],
-            ['hamstring', 'Hamstring Blow (−15 ft Speed)'],
+            ['', 'No Brutal Strike'] as const,
+            ...brutal.map((effect) => [effect, BRUTAL_OPTIONS[effect]] as const),
           ]}
-          onChange={(brutal) => onChange({ brutal })}
+          onChange={(effect) => onChange({ brutal: effect, brutalSecond: '' })}
+        />
+      )}
+      {choices.brutal && listed.brutalLimit === 2 && (
+        <Choice
+          label="Second effect"
+          title="Improved Brutal Strike at Barbarian level 17: two different effects on the same hit."
+          accessible="Brutal Strike: second effect"
+          value={choices.brutalSecond}
+          options={[
+            ['', 'None'] as const,
+            ...brutal
+              .filter((effect) => effect !== choices.brutal)
+              .map((effect) => [effect, BRUTAL_OPTIONS[effect]] as const),
+          ]}
+          onChange={(brutalSecond) => onChange({ brutalSecond })}
+        />
+      )}
+      {listed.tacticalMaster?.includes(action.index) && (
+        <Choice
+          label="Mastery"
+          title="Tactical Master: Push, Sap or Slow in place of this weapon's mastery, for this attack."
+          value={choices.mastery}
+          options={[
+            ['', 'The weapon’s own'],
+            ['Push', 'Push'],
+            ['Sap', 'Sap'],
+            ['Slow', 'Slow'],
+          ]}
+          onChange={(mastery) => onChange({ mastery })}
         />
       )}
       {listed.warlock?.pactWeapons.includes(action.index) && (

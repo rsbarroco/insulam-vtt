@@ -204,6 +204,14 @@ export function withInspiration(result: CheckResult, dc: number, rolled: number,
   };
 }
 
+/** A successful check with something taken off it (Boon of Fate), which may turn it into a failure. */
+export function withFatePenalty(result: CheckResult, dc: number, rolled: number, label: string): CheckResult {
+  if (result.success !== true) return result;
+  const total = result.total - rolled;
+  const success = total >= dc;
+  return { ...result, total, success, summary: `${result.summary}; ${label} -${rolled}: ${total}, ${success ? 'still a success' : 'failure'}` };
+}
+
 /**
  * A check with no DC with a die added once its player chose it (Dark One's
  * Own Luck): the table reads the new total.

@@ -16,6 +16,7 @@ import { prisma } from '../config/database';
 import { extractCharacterHp } from '../utils/characterHp';
 import { filterMapData, getSpiritVisibility, type MapData } from '../utils/spirit-layer';
 import type { Token } from '../websocket/shared';
+import { vanishedOf } from '../websocket/vanish';
 
 const DND = 'DND_5E';
 
@@ -84,8 +85,8 @@ export async function playerMoveRefusal(
   const down = dnd ? downAt(token, sheet(token)) : null;
   if (down) return down === 'dead' ? `${token.name} is dead and cannot move` : `${token.name} is at 0 Hit Points and cannot move`;
 
-  // A body holds no space, as on the page.
-  const standing = there.filter((other) => downAt(other, sheet(other)) === null);
+  // A body holds no space, as on the page, nor does a creature a spell has taken off the map.
+  const standing = there.filter((other) => downAt(other, sheet(other)) === null && !vanishedOf(other.metadata));
   if (standing.length === 0) return null;
   const sent = new Set(
     filterMapData(map, 'PLAYER', await getSpiritVisibility(map.campaignId, userId), userId).tokens.map(({ id }) => id)

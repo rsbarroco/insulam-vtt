@@ -34,6 +34,9 @@ const turn = z.object({
   disengaged: z.boolean().optional(),
   steadyAim: z.enum(['ready', 'used']).optional(),
   deathSaved: z.literal(true).optional(),
+  halfMoves: z.number().optional(),
+  hasted: z.enum(['attack', 'hide', 'used']).optional(),
+  slip: z.number().optional(),
 });
 
 const offer = z.object({ attackerId: id, targetId: id, from: cell, reason: z.literal('Retaliation').optional() });
@@ -41,7 +44,7 @@ const offer = z.object({ attackerId: id, targetId: id, from: cell, reason: z.lit
 const mark = z.object({
   kind: z.enum([
     'sap', 'slow', 'vex', 'rage', 'help', 'ready', 'condition', 'recharge', 'legendary', 'concentration', 'reckless',
-    'hamstring', 'stunning', 'studied', 'addle', 'innate', 'shield', 'spell', 'rider',
+    'hamstring', 'stunning', 'studied', 'addle', 'innate', 'shield', 'spell', 'rider', 'feature',
   ]),
   attackerId: id,
   targetId: id,

@@ -19,6 +19,7 @@ import { jsonOrNull, readJsonArray, readJsonObject, readTokens, toJson } from '.
 import { withMapsLocked } from '../utils/mapTokens';
 import { readTileHeights } from '../utils/tileHeights';
 import { readCharacterRules } from '../utils/characterRules';
+import { keenSightFeet } from '../rules/dnd/senses';
 import { darkvisionFeet, sheetSpeed } from '../rules/dnd/species';
 import { devilsSightFeet } from '../rules/dnd/warlock';
 import { readFigure } from './figures';
@@ -399,7 +400,7 @@ function characterToken(
 ): Token {
   const sheet = (character.data ?? {}) as Record<string, unknown>;
   const speed = sheetSpeed(sheet);
-  const sees = Math.max(darkvisionFeet(sheet), devilsSightFeet(sheet));
+  const sees = Math.max(darkvisionFeet(sheet), devilsSightFeet(sheet), keenSightFeet(sheet));
   return {
     id: randomUUID(),
     characterId: character.id,

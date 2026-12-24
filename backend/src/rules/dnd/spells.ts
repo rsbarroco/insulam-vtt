@@ -22,6 +22,8 @@ import {
   type CombatAction,
   type DamageComponent,
 } from './actions';
+import { castEffectOf } from './castEffects';
+import { featureCastName, featureCastsOf, type FeatureCast } from './featureCasts';
 import { resourcesOf } from './resources';
 import { castProfileOf, CASTS, castsAsRitual, castTargets, NO_SAVE_AS_CAST, takesLonger } from './spellCasts';
 import { saveTargets, SPELL_NUMBERS } from './spellNumbers';
@@ -68,6 +70,10 @@ export function allSpells(): readonly Spell[] {
 export function findSpell(name: string | null | undefined): Spell | null {
   return name ? (BY_KEY.get(name) ?? BY_KEY.get(key(name)) ?? null) : null;
 }
+
+/** Every spell of a class's list, by level and name. */
+export const spellsOfClass = (className: string): Spell[] =>
+  SPELLS.filter((spell) => spell.classes.includes(className)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 
 export interface SpellFilter {
   level?: number;
@@ -418,6 +424,26 @@ export function freeCastOf(data: SheetSpellcasting | null | undefined, name: str
   return (freeCastsLeft(data, resource)?.left ?? 0) > 0 ? { level: spell.level, resource } : null;
 }
 
+/** A spell cast without a slot by a feature's leave, as an action; null for a sheet that casts nothing. */
+export function featureCastAction(data: SheetSpellcasting | null | undefined, cast: FeatureCast): CombatAction | null {
+  const spell = findSpell(cast.spell);
+  const caster = spell ? casterFor(data, spell) : null;
+  const action = spell && caster ? actionFromSpell(spell, caster) : null;
+  if (!action) return null;
+  const resource = featureCastName(cast);
+  const { cost } = spellMechanics(spell!);
+  const made: CombatAction = { ...action, name: resource, freeCast: { resource, ...(cast.atWill ? { atWill: true as const } : {}), ...(cast.self ? { self: true as const } : {}), ...(cast.dim ? { dim: true as const } : {}) } };
+  if (cast.asAction && made.cast) {
+    const { longer: _longer, ritual: _ritual, ...rest } = made.cast;
+    return { ...made, cost: cost ?? 'action', cast: rest };
+  }
+  if (!cast.self) return made;
+  // On its caster alone: a buff or an effect of its own, and a spell that asks an unwilling creature for a save asks none.
+  if (made.buff) return { ...made, buff: { ...made.buff, maxTargets: 1, self: true } };
+  const { save: _save, maxTargets: _most, ...plain } = made;
+  return { ...plain, rangeFeet: 0, cast: { kind: castEffectOf(spell!.id) ? 'effect' : 'text', maxTargets: 1, self: true } };
+}
+
 /**
  * The spells on a sheet that the catalogue knows and that can be cast in a
  * turn: its cantrips and its prepared spells, each at its own level. A sheet
@@ -455,6 +481,11 @@ export function spellActionsFromSheet(data: SheetSpellcasting | null | undefined
     const resource = freeCastName(grant);
     if (action) actions.push({ ...action, name: resource, freeCast: { resource } });
   }
+  // What a feature or an invocation lets it cast without a slot, whether or not the sheet lists the spell.
+  for (const cast of featureCastsOf(data as Record<string, unknown>)) {
+    const action = featureCastAction(data, cast);
+    if (action) actions.push(action);
+  }
   return actions;
 }
 
@@ -488,7 +519,9 @@ export function slotsLeft(data: SheetSpellcasting | null | undefined): Record<nu
 export function castWithSlot(
   data: SheetSpellcasting | null | undefined,
   action: CombatAction,
-  slotLevel?: number
+  slotLevel?: number,
+  /** Twinned Spell: the levels added to the slot's, for one more creature. */
+  raise = 0
 ): { action: CombatAction; slotLevel: number | null } | { error: string } {
   const cast = action.spell;
   const spell = cast ? findSpell(cast.id) : null;
@@ -496,11 +529,20 @@ export function castWithSlot(
   if (!spell || !caster) {
     return slotLevel === undefined ? { action, slotLevel: null } : { error: `${action.name} is not a spell, and takes no spell slot` };
   }
+  if (raise > 0) {
+    const from = Math.max(spell.level, slotLevel ?? spell.level);
+    const most = (level: number) => {
+      const made = spell.level > 0 && level <= 9 ? actionFromSpell(spell, caster, level) : null;
+      return made?.cast?.maxTargets ?? made?.buff?.maxTargets ?? made?.maxTargets ?? 0;
+    };
+    if (most(from + raise) <= most(from)) return { error: 'Twinned Spell changes a spell that a higher slot aims at one more creature' };
+  }
   // A granted spell's cast without a slot: at its own level, while a use is left.
   if (action.freeCast) {
     if (slotLevel !== undefined && slotLevel !== spell.level) return { error: `${action.name} is cast without a spell slot, at level ${spell.level}` };
+    if (action.freeCast.atWill) return { action: raise > 0 ? { ...action, ...raisedTargets(spell, caster, spell.level + raise) } : action, slotLevel: null };
     if ((freeCastsLeft(data, action.freeCast.resource)?.left ?? 0) <= 0) return { error: `No use of ${action.name} left until a Long Rest` };
-    return { action, slotLevel: null };
+    return { action: raise > 0 ? { ...action, ...raisedTargets(spell, caster, spell.level + raise) } : action, slotLevel: null };
   }
   if (spell.level === 0) {
     return slotLevel === undefined || slotLevel === 0 ? { action, slotLevel: null } : { error: `${spell.name} is a cantrip, and takes no spell slot` };
@@ -508,7 +550,13 @@ export function castWithSlot(
   const level = slotLevel ?? spell.level;
   if (level < spell.level) return { error: `${spell.name} needs a spell slot of level ${spell.level} or higher` };
   if (!slotsLeft(data)[level]) return { error: `No level ${level} spell slot left to cast ${spell.name}` };
-  return { action: actionFromSpell(spell, caster, level) ?? action, slotLevel: level };
+  return { action: actionFromSpell(spell, caster, level + raise) ?? action, slotLevel: level };
+}
+
+/** What a cast without a slot becomes at a higher effective level. */
+function raisedTargets(spell: Spell, caster: Parameters<typeof actionFromSpell>[1], level: number): Partial<CombatAction> {
+  const made = actionFromSpell(spell, caster, level);
+  return made ? { ...(made.save ? { save: made.save } : {}), ...(made.cast ? { cast: made.cast } : {}), ...(made.buff ? { buff: made.buff } : {}), ...(made.maxTargets !== undefined ? { maxTargets: made.maxTargets } : {}) } : {};
 }
 
 /**

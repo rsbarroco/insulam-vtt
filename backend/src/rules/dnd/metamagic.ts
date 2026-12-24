@@ -5,11 +5,18 @@
 //     one) of the creatures making the spell's save succeed on it, and take
 //     no damage where they would take half.
 //   • Distant Spell (1): the spell's range doubles; Touch becomes 30 feet.
+//   • Extended Spell (1): a spell that lasts a minute or longer lasts twice as
+//     long, 24 hours at most, with Advantage on the saves that keep its
+//     Concentration.
 //   • Heightened Spell (2): one target has Disadvantage on its save.
 //   • Quickened Spell (2): a spell with a casting time of an action is cast
 //     as a Bonus Action.
+//   • Subtle Spell (1): cast with no Verbal, Somatic or (costless) Material
+//     components, so nobody sees it cast, and Counterspell cannot answer it.
 //   • Transmuted Spell (1): a spell's Acid, Cold, Fire, Lightning, Poison or
 //     Thunder damage becomes another of those types.
+//   • Twinned Spell (1): a spell that a higher slot aims at one more creature
+//     is cast one level higher than its slot.
 //
 // Chosen once a roll is known, and asked of the Sorcerer's player then:
 //
@@ -27,14 +34,17 @@ import { abilityModifier } from './resources';
 
 type Sheet = Record<string, unknown>;
 
-export type CastingMetamagic = 'careful' | 'distant' | 'heightened' | 'quickened' | 'transmuted';
+export type CastingMetamagic = 'careful' | 'distant' | 'extended' | 'heightened' | 'quickened' | 'subtle' | 'transmuted' | 'twinned';
 
 export const METAMAGIC: Readonly<Record<CastingMetamagic, { name: string; cost: number }>> = {
   careful: { name: 'Careful Spell', cost: 1 },
   distant: { name: 'Distant Spell', cost: 1 },
+  extended: { name: 'Extended Spell', cost: 1 },
   heightened: { name: 'Heightened Spell', cost: 2 },
   quickened: { name: 'Quickened Spell', cost: 2 },
+  subtle: { name: 'Subtle Spell', cost: 1 },
   transmuted: { name: 'Transmuted Spell', cost: 1 },
+  twinned: { name: 'Twinned Spell', cost: 1 },
 };
 
 /** The damage types Transmuted Spell changes between. */
@@ -90,4 +100,12 @@ export function transmutedAction(action: CombatAction, to: TransmutedType): Comb
     ...(action.attack ? { attack: { ...action.attack, damage: change(action.attack.damage) } } : {}),
     ...(action.save ? { save: { ...action.save, damage: change(action.save.damage) } } : {}),
   };
+}
+
+/** The longest Extended Spell makes a spell last: 24 hours, in rounds. */
+const LONGEST_ROUNDS = 14400;
+
+/** How long a spell of this duration lasts with Extended Spell, in rounds; null for one it does not change (under a minute, or with no end). */
+export function extendedRounds(rounds: number | null): number | null {
+  return rounds === null || rounds < 10 ? null : Math.max(rounds, Math.min(LONGEST_ROUNDS, rounds * 2));
 }

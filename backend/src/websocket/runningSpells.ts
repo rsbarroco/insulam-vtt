@@ -24,6 +24,7 @@ import { withMapsLocked } from '../utils/mapTokens';
 import { BUFF_SPELLS, lastingSpellsOf, type LastingSpell } from '../rules/dnd/spellEffects';
 import { broadcastMapData, type Token } from './shared';
 import { bestEffort } from './utils';
+import { settleVanished } from './vanish';
 import { findSpell } from '../rules/dnd/spells';
 import { getState, setState, withoutCombatants, type SpellZone, type WeaponMark } from './initiativeState';
 
@@ -42,14 +43,20 @@ export interface RunningSpell {
   /** When it ends by the clock, which counts outside a fight. */
   until: number | null;
   detail?: string;
+  /** Extended Spell: twice its time, and Advantage on the saves that keep its Concentration. */
+  extended?: true;
   /** Its caster's save DC, spell attack bonus and spellcasting modifier. */
   dc?: number;
   bonus?: number;
   modifier?: number;
   /** The area it leaves on the map, while no fight keeps it with its own (initiativeState.ts, `zones`). */
   zone?: SpellZone;
-  /** Rays still to hurl: Scorching Ray, which is over with the last. */
+  /** Rays still to hurl: Scorching Ray, which is over with the last. Leaps left to Chromatic Orb. */
   left?: number;
+  /** Chromatic Orb: the creature it leaps from, and the ones it was aimed at. */
+  leap?: { from: string; struck: string[] };
+  /** Gust of Wind: which way it blows from its caster, in squares. */
+  aim?: { x: number; y: number };
 }
 
 /** The spells a token's creature keeps going. */
@@ -72,7 +79,8 @@ export async function changeTokens(io: Server, campaignId: string, mapId: string
     const fresh = await tx.map.findUnique({ where: { id: mapId } });
     if (!fresh) return null;
     const next = change(readTokens(fresh.tokens));
-    return next ? tx.map.update({ where: { id: mapId }, data: { tokens: toJson(next) } }) : null;
+    // A creature a spell takes off the map, or lets go of (vanish.ts).
+    return next ? tx.map.update({ where: { id: mapId }, data: { tokens: toJson(settleVanished(next, fresh)) } }) : null;
   });
   if (!updated) return null;
   await bestEffort('map after a spell', () => broadcastMapData(io, campaignId, updated as unknown as Parameters<typeof broadcastMapData>[2]));
@@ -111,7 +119,8 @@ export function withoutEffects(token: Token, gone: (entry: LastingSpell) => bool
   const kept = effects.filter((entry) => !gone(entry));
   const still = new Set(kept.flatMap((entry) => entry.gave ?? []));
   const off = new Set(lost.flatMap((entry) => entry.gave ?? []).filter((name) => !still.has(name)).map((name) => name.toLowerCase()));
-  return { ...withMetadata(token, { spellEffects: kept }), conditions: (token.conditions ?? []).filter((name) => !off.has(name.toLowerCase())) };
+  const size = lost.find((entry) => entry.size)?.size;
+  return { ...withMetadata(token, { spellEffects: kept }), ...(size ? { size } : {}), conditions: (token.conditions ?? []).filter((name) => !off.has(name.toLowerCase())) };
 }
 
 export type NewRunning = Omit<RunningSpell, 'id' | 'until'>;

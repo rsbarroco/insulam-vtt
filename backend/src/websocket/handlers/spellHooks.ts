@@ -11,9 +11,11 @@ import { randomUUID } from 'crypto';
 import type { AuthenticatedFields, AuthenticatedSocket } from '../auth';
 import { bestEffort, campaignSockets, emitCharacterUpdated, sendSystemMessage, stillInCampaign } from '../utils';
 import type { Token } from '../shared';
+import { sendRollWithPlay, type CombatPlay } from '../combatPlay';
 import type { CombatAction, DamageComponent } from '../../rules/dnd/actions';
 import type { AttackResult, Combatant } from '../../rules/dnd/resolveAttack';
 import { applyDamage, rollDamage } from '../../rules/dnd/damage';
+import { keenSightFeet } from '../../rules/dnd/senses';
 import { findSpell } from '../../rules/dnd/spells';
 import { rollDie, savingThrow } from '../../rules/dnd/d20';
 import { hasLuck, lucky, speciesSaveAdvantage } from '../../rules/dnd/species';
@@ -24,6 +26,7 @@ import { prisma } from '../../config/database';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { changeTokens, countRunning, endRunning, runningOf, withMetadata, withoutEffects } from '../runningSpells';
 import { getState, setState, turnSerial, withoutCombatants } from '../initiativeState';
+import { VANISHED, vanishedOf } from '../vanish';
 import { onTurnStart } from '../turnHooks';
 import {
   ABILITY_FULL,
@@ -77,9 +80,10 @@ export function spellAttackReasons(attacker: Token, target: Token, withStrength 
   return [...new Set(reasons)];
 }
 
-/** A creature's conditions as one that sees Invisible creatures meets them (See Invisibility, True Seeing). */
-export function seenBy<T extends { conditions: readonly string[] }>(viewer: Token, creature: T): T {
+/** A creature's conditions as one that sees Invisible creatures meets them (See Invisibility, True Seeing; Blindsight or Truesight within its feet). */
+export function seenBy<T extends { conditions: readonly string[] }>(viewer: Token, creature: T, viewerSheet: Record<string, unknown> | null = null, apart = Infinity): T {
   const sees =
+    keenSightFeet(viewerSheet, viewer.statBlock) >= apart ||
     lastingSpellsOf(viewer.metadata).some((entry) => castEffectOf(entry.id, entry.detail)?.seesInvisible) ||
     lastingSpellsOf((creature as { metadata?: Record<string, unknown> }).metadata).some((entry) => castEffectOf(entry.id, entry.detail)?.lit);
   return sees ? { ...creature, conditions: creature.conditions.filter((name) => name.toLowerCase() !== 'invisible') } : creature;
@@ -195,12 +199,12 @@ export async function sayRoll(io: Server, socket: AuthenticatedSocket, campaignI
   await logRoll(io, socket, campaignId, { expression, total, breakdown: { expression, rolls: [{ type: 'modifier' as const, value: total }], total, formula: `${total} = ${total}` } }, name, summary, secret);
 }
 
-/** Tell the table what was cast, with the spell's text; the DM alone when the caster is hidden. */
-export async function tellTable(io: Server, campaignId: string, content: string, secret: boolean): Promise<void> {
-  if (!secret) return sendSystemMessage(campaignId, content);
+/** Tell the table what was cast, with the spell's text and what it looks like on the board; the DM alone when the caster is hidden. */
+export async function tellTable(io: Server, campaignId: string, content: string, secret: boolean, play?: CombatPlay): Promise<void> {
+  if (!secret) return sendSystemMessage(campaignId, content, undefined, play && ((line) => sendRollWithPlay(io, campaignId, line, play, 'chat.system')));
   for (const member of stillInCampaign(await campaignSockets(io, campaignId), campaignId)) {
     if ((member as unknown as AuthenticatedFields).role === 'DM') {
-      member.emit('chat.system', { id: randomUUID(), content, metadata: null, timestamp: new Date().toISOString() });
+      member.emit('chat.system', { id: randomUUID(), content, metadata: null, timestamp: new Date().toISOString(), ...(play ? { play } : {}) });
     }
   }
 }
@@ -227,7 +231,7 @@ export async function endEffectOn(io: Server, campaignId: string, mapId: string,
 }
 
 /** Invisibility and Sanctuary end once their creature makes an attack roll, casts a spell or deals damage. */
-export async function endedByActing(io: Server, campaignId: string, mapId: string, token: Token, did: 'attack' | 'cast' | 'damage'): Promise<string[]> {
+export async function endedByActing(io: Server, campaignId: string, mapId: string, token: Token, did: 'attack' | 'cast' | 'damage' | 'act'): Promise<string[]> {
   const ends = (entry: LastingSpell) => castEffectOf(entry.id, entry.detail)?.endsOn?.includes(did) === true;
   return lastingSpellsOf(token.metadata).some(ends) ? endEffectOn(io, campaignId, mapId, token.id, ends) : [];
 }
@@ -324,6 +328,17 @@ async function spellsAtTurnStart(io: Server, _socket: AuthenticatedSocket, campa
   const mapId = getState(campaignId).combatants.find((entry) => entry.tokenId === tokenId)?.mapId;
   if (!mapId) return;
   const over = await countRunning(io, campaignId, tokenId);
+  // Banished for the whole minute, a creature of another plane does not come back (vanish.ts): the DM has its token.
+  const banished = over.filter((entry) => entry.spellId === 'banishment').map((entry) => entry.id);
+  if (banished.length > 0) {
+    await changeTokens(io, campaignId, mapId, (list) =>
+      list.map((entry) =>
+        vanishedOf(entry.metadata) && /aberration|celestial|elemental|fey|fiend/i.test(creatureTypeOf(entry) ?? '') && lastingSpellsOf(entry.metadata).some((kept) => kept.running && banished.includes(kept.running))
+          ? withMetadata(entry, { [VANISHED]: { ...vanishedOf(entry.metadata)!, gone: true } })
+          : entry
+      )
+    );
+  }
   const lines = await endSpells(io, campaignId, tokenId, over);
   const map = await prisma.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
   const token = map ? readTokens(map.tokens).find((entry) => entry.id === tokenId) : undefined;

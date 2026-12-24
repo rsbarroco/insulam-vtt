@@ -31,6 +31,7 @@ import {
   type Choices,
   type Listed,
 } from './attack/choices';
+import { metamagicOf, twinned } from './attack/metamagic';
 import {
   areaOf,
   offered,
@@ -164,7 +165,8 @@ export default function AttackMenu({
     const notTarget = (creature: Creature) => creature.id !== target.id;
     const notSelf = (creature: Creature) => creature.id !== attacker.id;
     const highest = Math.max(0, ...(action.spell?.slotLevels ?? []));
-    const several = extraTargets(action, highest || undefined) > 0;
+    const several =
+      extraTargets(action, highest || undefined, moment.metamagic.includes('twinned') ? 1 : 0) > 0;
     const others = !several
       ? []
       : action.buff
@@ -203,7 +205,7 @@ export default function AttackMenu({
       return ids.includes(target.id) ? [target.id, ...ids.filter((id) => id !== target.id)] : ids;
     }
     const near = counted(others);
-    const most = extraTargets(action, slotOf(action, chosen));
+    const most = extraTargets(action, slotOf(action, chosen), twinned(chosen));
     const also = chosen.alsoAt.filter((id) => near.includes(id)).slice(0, most);
     if (action.cast?.point) return also;
     if (action.cast && chosen.onSelf) return [attacker.id];
@@ -295,7 +297,9 @@ export default function AttackMenu({
 
   /** Make the attack, cast the spell or call for the saves, as chosen. */
   const make = (action: CombatActionSummary, chosen: Choices, extra?: CombatExtraAttack) => {
-    const { meta } = chosen;
+    /** The Metamagic chosen, with the creatures it picks among those aimed at. */
+    const meta = (ids: readonly string[] = [target.id]) =>
+      metamagicOf(action, chosen, target.id, ids);
     const slotLevel = slotOf(action, chosen);
     const slot = slotLevel === undefined ? {} : { slotLevel };
     // Overchannel changes a spell cast with a slot of level 1 to 5.
@@ -315,7 +319,7 @@ export default function AttackMenu({
           ...slot,
           darts: sharedOut(dartsOf(action, slotLevel), struck.length),
           ...maximum,
-          ...(meta === 'distant' || meta === 'quickened' ? { metamagic: { option: meta } } : {}),
+          ...meta(struck),
         })
       );
     }
@@ -330,6 +334,7 @@ export default function AttackMenu({
           ...slot,
           ...(choice === 'skill' ? { skill: buffChoiceOf(action, chosen) } : {}),
           ...(choice === 'damageType' ? { damageType: buffChoiceOf(action, chosen) } : {}),
+          ...meta(),
         })
       );
     }
@@ -345,6 +350,7 @@ export default function AttackMenu({
           ...(aimed && point ? { point } : {}),
           ...(choice ? { choice: buffChoiceOf(action, chosen) } : {}),
           ...(chosen.ritual ? { ritual: true as const } : {}),
+          ...meta(targetIds),
         })
       );
     }
@@ -355,6 +361,7 @@ export default function AttackMenu({
           targetId: target.id,
           action: action.index,
           ...slot,
+          ...meta(),
         })
       );
     }
@@ -372,7 +379,14 @@ export default function AttackMenu({
             ...slot,
             ...(extra ? { extra } : {}),
             ...(chosen.reckless ? { reckless: true as const } : {}),
-            ...(chosen.brutal && weapon ? { brutal: chosen.brutal } : {}),
+            ...(chosen.brutal && weapon
+              ? {
+                  brutal: chosen.brutalSecond
+                    ? [chosen.brutal, chosen.brutalSecond]
+                    : chosen.brutal,
+                }
+              : {}),
+            ...(chosen.mastery && weapon ? { mastery: chosen.mastery } : {}),
             ...(chosen.cunning && weapon
               ? {
                   cunning: chosen.cunningSecond
@@ -389,12 +403,7 @@ export default function AttackMenu({
             ...(chosen.pactDamage && listed?.warlock?.pactWeapons.includes(action.index)
               ? { pactDamage: chosen.pactDamage }
               : {}),
-            ...(!weapon && (meta === 'distant' || meta === 'quickened')
-              ? { metamagic: { option: meta } }
-              : {}),
-            ...(!weapon && meta === 'transmuted'
-              ? { metamagic: { option: meta, damageType: chosen.transmuteTo } }
-              : {}),
+            ...meta(),
             ...maximum,
             ...choice,
           }),
@@ -422,6 +431,7 @@ export default function AttackMenu({
             ...slot,
             point: plan.point,
             zone: { wall: plan.wall },
+            ...meta([]),
           }),
         failed
       );
@@ -443,6 +453,7 @@ export default function AttackMenu({
             ...(chosen.spared.length > 0 || (spares && chosen.necrotic)
               ? { zone: { ...spared, ...necrotic } }
               : {}),
+            ...meta(castSave ? idsFor(action, chosen) : []),
           }),
         failed
       );
@@ -451,13 +462,6 @@ export default function AttackMenu({
     if (targetIds.length === 0) {
       return onResolved({ ok: false, error: `Nobody stands in the ${action.name}` });
     }
-    // Heightened Spell picks the creature the menu is on; Careful Spell protects the others the area catches.
-    const metaPicks =
-      meta === 'heightened'
-        ? targetIds.filter((id) => id === target.id)
-        : meta === 'careful'
-          ? targetIds.filter((id) => id !== target.id)
-          : undefined;
     // Sculpt Spells protects the creatures ticked under the spell, among those it catches.
     const sculpted = targetIds.filter((id) => chosen.sculpted.includes(id));
     return ask(
@@ -469,15 +473,7 @@ export default function AttackMenu({
           action: action.index,
           ...slot,
           ...(point ? { point } : {}),
-          ...(action.spell && meta
-            ? {
-                metamagic: {
-                  option: meta,
-                  ...(metaPicks ? { targetIds: metaPicks } : {}),
-                  ...(meta === 'transmuted' ? { damageType: chosen.transmuteTo } : {}),
-                },
-              }
-            : {}),
+          ...meta(targetIds),
           ...(action.sculpt && sculpted.length > 0 ? { sculpt: { targetIds: sculpted } } : {}),
           ...(action.save?.chooseCondition
             ? {

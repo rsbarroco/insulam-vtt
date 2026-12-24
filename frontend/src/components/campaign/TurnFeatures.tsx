@@ -41,12 +41,12 @@ export default function TurnFeatures({
     const result = await answer;
     onResult(result.ok ? result.summary : result.error, result.ok);
   };
-  const button = (label: string, title: string, action: () => void, unavailable = false) => (
+  const button = (label: string, title: string, action: () => void, unavailable = false, spentToo = false) => (
     <Button
       key={label}
       variant="secondary"
       size="sm"
-      disabled={bonusActionSpent || unavailable}
+      disabled={(bonusActionSpent && !spentToo) || unavailable}
       title={title}
       onClick={action}
     >
@@ -56,8 +56,11 @@ export default function TurnFeatures({
   const rogue = has('Cunning Action');
   const monk = has("Monk's Focus");
   const steady = has('Steady Aim');
+  const rush = has('Adrenaline Rush');
+  // Fleet Step: Step of the Wind right after another Bonus Action.
+  const fleet = has('Fleet Step');
   const fastHands = has('Fast Hands') && sleight !== undefined;
-  if (!rogue && !monk && !steady && !fastHands) return null;
+  if (!rogue && !monk && !steady && !fastHands && !rush) return null;
   return (
     <span
       className="flex flex-wrap items-center gap-1"
@@ -81,6 +84,12 @@ export default function TurnFeatures({
           () => void send(hide())
         ),
       ]}
+      {rush &&
+        button(
+          'Adrenaline Rush',
+          'Adrenaline Rush: the Dash action as a Bonus Action, and Temporary Hit Points equal to your Proficiency Bonus',
+          () => void send(use('Adrenaline Rush'))
+        )}
       {steady &&
         button(
           'Steady Aim',
@@ -113,12 +122,16 @@ export default function TurnFeatures({
         button(
           'Step of the Wind',
           'Dash as a Bonus Action; with a Focus Point, Dash and Disengage',
-          () => void send(use('Step of the Wind'))
+          () => void send(use('Step of the Wind')),
+          false,
+          fleet
         ),
         button(
           'Step of the Wind +1',
           '1 Focus Point: Dash and Disengage as a Bonus Action',
-          () => void send(use('Step of the Wind', { focus: true }))
+          () => void send(use('Step of the Wind', { focus: true })),
+          false,
+          fleet
         ),
       ]}
     </span>

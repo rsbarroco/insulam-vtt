@@ -526,6 +526,17 @@ describe('The Fiend Patron', () => {
     expect(ogre?.hp?.current).toBe(59 - 8 - 16);
     expect(ogre?.conditions).toContain('Incapacitated');
     expect((await sheetNow()).featureUses?.[HURL]).toBe(1);
+    // It is off the map until the end of the Warlock's next turn: not this one's.
+    expect(ogre).toMatchObject({ visible: false, metadata: { vanished: { visible: true } } });
+    const back = async () => {
+      dm.emit('initiative.next');
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return (await tokensNow()).find((t) => t.id === OGRE) as unknown as { visible: boolean };
+    };
+    expect((await back()).visible).toBe(false);
+    setState(campaignId, { ...getState(campaignId), currentTokenId: HERO });
+    expect((await back()).visible).toBe(true);
+    setState(campaignId, { ...getState(campaignId), currentTokenId: HERO });
     // The use is spent: on a later turn a Pact Magic slot restores it.
     setState(campaignId, { ...getState(campaignId), round: 2, turn: { movementSpent: 0, dashes: 0, action: null, bonusAction: false, attacks: 0 } });
     rolls = [15, 5, 19];

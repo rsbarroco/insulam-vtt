@@ -162,6 +162,19 @@ describe('an area of effect', () => {
     expect((await fireball({ x: 6, y: 3 })).targets).toHaveLength(2);
   });
 
+  it('is cast with Careful Spell on a creature the wall already keeps out, and not Heightened against it', async () => {
+    const sorcerer = sheet({ class: 'Sorcerer', featuresAndTraits: ['Careful Spell', 'Heightened Spell'].map((name) => ({ name })) });
+    await stage({ sheet: sorcerer });
+    const action = await actionOf('Fireball');
+    const withOption = (option: string) =>
+      ask(player, 'combat.save', { sourceId: HERO, targetIds: [NEAR, BEHIND], action, point: { x: 6, y: 4 }, metamagic: { option, targetIds: [BEHIND] } });
+    const refused = await withOption('heightened');
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toContain('Far Ogre is out of the area');
+    const careful = await withOption('careful');
+    expect(careful.targets?.map(({ tokenId }) => tokenId)).toEqual([NEAR]);
+  });
+
   it('cannot be put down behind the wall', async () => {
     await stage();
     const answer = await fireball({ x: 10, y: 3 });
@@ -223,6 +236,12 @@ describe('a player moving a token', () => {
 
   it('may end on the body of one, which holds no space', async () => {
     await stage({ walls: [], tokens: [hero(), token(BEHIND, 'Lurker', 4, 3, { ...hp(0), visible: false })] });
+    expect(await walk(4, 3)).toEqual({ x: 4, y: 3 });
+  });
+
+  it('may end where a creature stood that a spell has taken off the map', async () => {
+    const gone = { ...hp(10), visible: false, metadata: { vanished: { x: 4, y: 3, visible: true } } };
+    await stage({ walls: [], tokens: [hero(), token(BEHIND, 'Ogre', 4, 3, gone)] });
     expect(await walk(4, 3)).toEqual({ x: 4, y: 3 });
   });
 

@@ -15,6 +15,8 @@ import type { Spell } from './spells';
 import { SUMMON_CHOICES, TRANSFORMS, transformForms } from './summons';
 
 export type CastKind =
+  /** Not a spell: a feature of timedFeatures.ts. */
+  | 'feature'
   /** Its text is the table's to play. */
   | 'text'
   /** An effect kept on the creatures chosen (castEffects.ts). */
@@ -61,6 +63,7 @@ export const CASTS: Readonly<Record<string, CastProfile>> = {
   // Effects kept on creatures
   'aura-of-life': { kind: 'effect', targets: 12 },
   'beacon-of-hope': { kind: 'effect', targets: 12 },
+  blink: { kind: 'effect', targets: 1, self: true },
   'conjure-minor-elementals': { kind: 'effect', targets: 1, self: true, choice: { label: 'Damage type', options: ['Acid', 'Cold', 'Fire', 'Lightning'] } },
   'death-ward': { kind: 'effect', targets: 1 },
   'dispel-evil-and-good': { kind: 'effect', targets: 1, self: true },

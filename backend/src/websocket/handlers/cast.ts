@@ -13,19 +13,18 @@ import type { Server } from 'socket.io';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
 import { readTokens, toJson } from '../../utils/prisma-json';
-import { readTileHeights } from '../../utils/tileHeights';
-import { creatureSees } from '../../utils/spirit-layer';
-import { coverBetween, distanceFeet, type Standing } from '../../utils/boardSight';
 import { noClearPath } from '../../utils/clearPath';
-import { sceneryBefore } from '../../utils/coverOnMap';
+import { lightAt } from '../../utils/spirit-layer';
+import { distanceFeet } from '../../utils/boardSight';
 import { canControlToken } from '../../services/permissions';
 import { CombatCastSchema } from '../../validators/combat';
 import { ackFrom, refuseRequest, type SocketAck } from '../ack';
 import type { AuthenticatedSocket } from '../auth';
-import { loadFogState, withinCeiling, type Token } from '../shared';
+import { withinCeiling, type Token } from '../shared';
 import { bestEffort, emitCharacterUpdated } from '../utils';
 import { getState, setState, someoneActing } from '../initiativeState';
 import { commitUndo, prepareUndo } from '../combatUndo';
+import { castPlay } from '../combatPlay';
 import { beginRunning, changeTokens, endRunning, runningOf, summonedBy, withMetadata, type RunningSpell } from '../runningSpells';
 import type { CombatAction } from '../../rules/dnd/actions';
 import { canAct, readConditions } from '../../rules/dnd/conditions';
@@ -44,12 +43,22 @@ import { challengeNumber } from '../../rules/dnd/monsters';
 import type { ResourceName } from '../../rules/dnd/resources';
 import {
   actionsOf, applyDealt, applyRiders, combatant, currentMapOf, dailyUseRefusal, endSpells, giveTemporaryHitPointsTo, healToken, hiddenFromPlayers, keptFrom, mostHealing, offerCounterspell,
-  releaseSpellConditions, sheetOf, spendAction, spendBonusAction, spendDailyUse, spendSheetUse, spendSlot, standing, startConcentration, takeCondition, zonesAfterMove,
+  releaseSpellConditions, sheetOf, spendAction, spendBonusAction, spendDailyUse, spendSheetUse, spendSlot, standing, startConcentration, takeCondition,
 } from './combat';
 import { castingModifierOf, endedByActing, endEffectOn, killOutright, saveAgainst, spellRefusal, tellTable } from './spellHooks';
+import { fogHides } from '../../utils/fogMask';
 import { resendInitiativeState } from './initiative';
-
-type PlayedMap = NonNullable<Awaited<ReturnType<typeof currentMapOf>>>;
+import { castingMetamagic, extendCasting, quickenedAction, raisedBy, spendMetamagic } from './metamagic';
+import { arrivalRefusal, boardOf, cellsOf, moveTo, overlaps, seesSquare, type Moved, type PlayedMap } from './castPlace';
+import { changeSheet, useTableFeature } from './tableFeatures';
+import { isSpellTurn } from '../../rules/dnd/spellTurns';
+import { stoppedByWord, useSpellTurn } from './spellTurns';
+import { wordsOfCreation } from '../../rules/dnd/bard';
+import { RITUAL_ADEPT } from '../../rules/dnd/bookCasts';
+import { DIVINE_INTERVENTION } from '../../rules/dnd/divineIntervention';
+import { WISH_RESTS } from '../../rules/dnd/resources';
+import { BERRIES, BERRIES_MADE, BERRIES_MS, berriesAfter } from '../../rules/dnd/goodberries';
+import { isFeatureEffect } from '../../rules/dnd/timedFeatures';
 
 interface Casting {
   io: Server;
@@ -76,14 +85,8 @@ interface Casting {
 interface Outcome {
   lines: string[];
   created?: string[];
-  moved?: Array<{ id: string; from: { x: number; y: number }; to: { x: number; y: number } }>;
+  moved?: Moved[];
 }
-
-const boardOf = (map: PlayedMap) => ({
-  heights: readTileHeights(map.tileHeights),
-  feetPerSquare: map.feetPerSquare,
-  diagonalRule: map.diagonalRule === 'alternating' ? ('alternating' as const) : ('flat' as const),
-});
 
 /** The numbers a caster casts with: its sheet's, or the ones its action or stat block writes. */
 function numbersOf(token: Token, sheet: Record<string, unknown> | null, actions: readonly CombatAction[]): { modifier: number; dc: number; attackBonus: number } {
@@ -263,7 +266,7 @@ async function castDispel(cast: Casting): Promise<Outcome> {
   const keptBy = (casterId: string, match: (entry: RunningSpell) => boolean) => runningOf(tokens.find((entry) => entry.id === casterId)?.metadata).find(match);
   // Every ongoing spell on the creature: the effects on its token, the fight's marks, the form it was given, and the spell that called it.
   const found = new Map<string, { name: string; level: number; end: () => Promise<unknown> }>();
-  for (const entry of lastingSpellsOf(token.metadata)) {
+  for (const entry of lastingSpellsOf(token.metadata).filter((other) => !isFeatureEffect(other.id))) {
     found.set(`${entry.casterId}:${entry.spell}:${entry.detail ?? ''}`, {
       name: entry.spell,
       level: entry.level ?? findSpell(entry.spell)?.level ?? 1,
@@ -307,13 +310,22 @@ async function castDispel(cast: Casting): Promise<Outcome> {
 }
 
 async function castPowerWord(cast: Casting): Promise<Outcome> {
+  if (cast.targets.length > 1) {
+    // Words of Creation: the same word to each.
+    const lines: string[] = [];
+    for (const target of cast.targets) lines.push(...(await castPowerWord({ ...cast, targets: [target] })).lines);
+    return { lines };
+  }
   const { io, campaignId, map, caster, spell, targets, dc } = cast;
   const [token] = targets;
   const sheet = await sheetOf(token, campaignId);
   const seen = combatant(token, sheet);
   const current = seen.hp?.current ?? 0;
   if (spell.id === 'power-word-stun') {
-    if (current > 150) return { lines: [`${token.name} is not stunned: its Speed is 0 until the start of ${caster.name}'s next turn (the table keeps it)`] };
+    if (current > 150) {
+      stoppedByWord(campaignId, caster.id, token.id);
+      return { lines: [`${token.name} is not stunned: its Speed is 0 until the start of ${caster.name}'s next turn`] };
+    }
     const link = { name: spell.name, casterId: caster.id, mapId: map.id, concentration: false };
     return { lines: await applyRiders(io, campaignId, map.id, caster, token, [{ condition: 'Stunned', repeats: true }], { ability: 'con', dc }, link) };
   }
@@ -323,48 +335,6 @@ async function castPowerWord(cast: Casting): Promise<Outcome> {
   const left = seen.hp ? { ...seen.hp, temp: Math.max(0, seen.hp.temp - dealt), current: Math.max(0, seen.hp.current - Math.max(0, dealt - seen.hp.temp)) } : null;
   const notes = await applyDealt(io, campaignId, map.id, [{ token, sheet, dealt, hp: left }]);
   return { lines: [`${token.name} takes ${dealt} psychic damage (12d12 [${rolled.dice.join(', ')}])`, ...notes] };
-}
-
-const cellsOf = (token: Token) => ({ x: token.position.x, y: token.position.y, width: token.size?.width ?? 1, height: token.size?.height ?? 1 });
-const overlaps = (a: ReturnType<typeof cellsOf>, b: ReturnType<typeof cellsOf>) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-
-/** Whether the caster sees a square: the walls, the light, the ground and the scenery between, and the fog a player is under. */
-function seesSquare(cast: Pick<Casting, 'caster' | 'map' | 'socket'>, at: { x: number; y: number }, size = { width: 1, height: 1 }): boolean {
-  const { caster, map, socket } = cast;
-  if (socket.role === 'DM') return true;
-  if (readConditions(caster.conditions ?? []).has.has('blinded')) return false;
-  if (map.fogEnabled) {
-    const fog = loadFogState(map, map.fogData as unknown as Parameters<typeof loadFogState>[1]);
-    if (!fog.revealed[(map.height - 1 - at.y) * fog.fogCols + at.x]) return false;
-  }
-  const there: Standing = { ...standing(caster), cell: at, size };
-  if (coverBetween(standing(caster), there, { heights: readTileHeights(map.tileHeights), others: [], scenery: sceneryBefore(caster, map) }) === 'total') return false;
-  return creatureSees(caster, { position: at, size }, map.lightingEnabled ? map : { ...map, globalIllumination: true });
-}
-
-/** Why a creature cannot arrive on a square, in words that name nobody hidden; null when it can. */
-function arrivalRefusal(cast: Casting, mover: Token, tokens: readonly Token[], at: { x: number; y: number }): string | null {
-  const { map, caster } = cast;
-  const size = { width: mover.size?.width ?? 1, height: mover.size?.height ?? 1 };
-  if (at.x < 0 || at.y < 0 || at.x + size.width > map.width || at.y + size.height > map.height) return 'That space is off the map';
-  const there = { ...at, ...size };
-  const busy = tokens.some((token) => token.id !== mover.id && token.id !== caster.id && token.layer === mover.layer && token.type !== 'object' && overlaps(there, cellsOf(token)));
-  return busy || !seesSquare(cast, at, size) ? `${cast.spell.name}: choose an unoccupied space ${caster.name} can see` : null;
-}
-
-async function moveTo(cast: Casting, moves: ReadonlyArray<{ id: string; to: { x: number; y: number } }>): Promise<NonNullable<Outcome['moved']>> {
-  const { io, socket, campaignId, map } = cast;
-  const moved: NonNullable<Outcome['moved']> = [];
-  const after = await changeTokens(io, campaignId, map.id, (list) =>
-    list.map((token) => {
-      const move = moves.find((entry) => entry.id === token.id);
-      if (!move) return token;
-      moved.push({ id: token.id, from: { x: token.position.x, y: token.position.y }, to: move.to });
-      return { ...token, position: { ...token.position, ...move.to } };
-    })
-  );
-  for (const step of moved) await bestEffort('spell areas after a teleport', () => zonesAfterMove(io, socket, campaignId, map, after ?? [], step.id, step.from));
-  return moved;
 }
 
 /** Refused before anything is spent: where a teleport or what is summoned goes, and the form chosen. */
@@ -382,7 +352,7 @@ async function placeRefusal(cast: Casting): Promise<string | null> {
     return seesSquare(cast, point) ? null : `${spell.name}: choose a space ${caster.name} can see`;
   }
   // Dimension Door goes where the caster cannot see, and fails there against whoever is in the way.
-  if (spell.id === 'misty-step') return arrivalRefusal(cast, caster, tokens, point);
+  if (spell.id === 'misty-step') return arrivalRefusal(spell.name, cast, caster, tokens, point);
   const far = targets.find((token) => distanceFeet(standing(caster), standing(token), board) > 5);
   return far ? `${far.name} must be within 5 feet of ${caster.name}` : null;
 }
@@ -510,12 +480,21 @@ async function castTransform(cast: Casting): Promise<Outcome> {
 
 const HANDLERS: Readonly<Record<CastProfile['kind'], (cast: Casting) => Promise<Outcome>>> = {
   text: async (cast) => {
+    // Goodberry: ten berries in the caster's hand, eaten one at a time as a Bonus Action (tableFeatures.ts).
+    if (cast.spell.id === 'goodberry') {
+      await changeTokens(cast.io, cast.campaignId, cast.map.id, (list) =>
+        list.map((token) => (token.id === cast.caster.id ? withMetadata(token, { [BERRIES]: berriesAfter(token.metadata, BERRIES_MADE, Date.now() + BERRIES_MS) }) : token))
+      );
+      return { lines: [`${BERRIES_MADE} berries appear in its hand, for 24 hours`] };
+    }
     const rounds = durationRounds(cast.spell, cast.level);
     if (rounds !== 0) await begin(cast, [], cast.choice ? { detail: cast.choice } : {});
     return { lines: rounds === 0 ? [] : [lastsText(rounds)] };
   },
   effect: castEffect, restore: castRestore, cure: castCure, revive: castRevive, stabilize: castStabilize, dispel: castDispel, powerWord: castPowerWord,
   teleport: castTeleport, summon: castSummon, transform: castTransform,
+  // Made before a casting is (tableFeatures.ts).
+  feature: async () => ({ lines: [] }),
 };
 
 /** What the state of the target asks: a corpse for Revivify, a creature at 0 Hit Points for Spare the Dying, a form its rating allows. */
@@ -566,6 +545,8 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
   const actions = actionsOf(caster, sheet);
   const listed = actions[data.action!];
   if (!listed?.cast) return refuse('That is not a spell cast this way');
+  if (listed.feature && isSpellTurn(listed.feature.id)) return useSpellTurn({ io, socket, campaignId, map, tokens, caster, sheet, action: listed, data, refuse, ack });
+  if (listed.feature) return useTableFeature({ io, socket, campaignId, map, tokens, caster, sheet, action: listed, data, refuse, ack });
   const spell = findSpell(listed.spell?.id ?? listed.name);
   if (!spell) return refuse(`${listed.name} is not a spell the VTT knows`);
   const isDm = socket.role === 'DM';
@@ -574,21 +555,27 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
   const ownTurn = someoneActing(combat) && combat.currentTokenId === caster.id && combat.turn !== null;
 
   // A Ritual takes ten minutes more and no slot; a long casting does not fit in a turn.
-  const ritual = data.ritual === true;
+  const ritual = data.ritual === true || listed.freeCast?.resource.endsWith(`(${RITUAL_ADEPT})`) === true;
   if (ritual && !listed.cast.ritual) return refuse(`${spell.name} is not a Ritual`);
   if (fighting && !isDm && (ritual || listed.cast.longer)) return refuse(`${spell.name} takes ${listed.cast.longer ?? '10 minutes'} to cast${ritual ? ' as a Ritual' : ''}, more than a turn`);
   if (ritual && data.slotLevel !== undefined) return refuse('A Ritual is cast at the spell’s own level, without a slot');
   const noUseLeft = ritual ? null : dailyUseRefusal(caster, listed);
   if (noUseLeft) return refuse(noUseLeft);
-  const priced = ritual ? { action: listed, slotLevel: null } : castWithSlot(sheet as SheetSpellcasting | null, listed, data.slotLevel);
+  const priced = ritual ? { action: listed, slotLevel: null } : castWithSlot(sheet as SheetSpellcasting | null, listed, data.slotLevel, raisedBy(data.metamagic));
   if ('error' in priced) return refuse(priced.error);
-  const action = priced.action.cast ? priced.action : listed;
-  const level = priced.slotLevel ?? action.spell?.level ?? spell.level;
-  const profile = castProfileOf(spell);
+  const meta = data.metamagic ? castingMetamagic(campaignId, caster, sheet, priced.action.cast ? priced.action : listed, data.metamagic, data.targetIds ?? [], priced.slotLevel) : null;
+  if (meta && 'error' in meta) return refuse(meta.error);
+  const action = quickenedAction(priced.action.cast ? priced.action : listed, meta);
+  const level = (priced.slotLevel ?? action.spell?.level ?? spell.level) + raisedBy(data.metamagic);
+  const own = castProfileOf(spell);
+  // An invocation's casting on its caster alone (Levitate, Invisibility): no other creature, and no save.
+  const profile: CastProfile = listed.freeCast?.self ? { ...own, kind: listed.cast.kind, targets: 1, self: true, resisted: undefined } : own;
+  if (listed.freeCast?.dim && !isDm && lightAt(map, caster) === 'bright') return refuse(`${listed.name}: ${caster.name} must be in Dim Light or Darkness`);
 
   // Whom it is cast on.
   const ids = profile.self ? [caster.id] : [...new Set(data.targetIds ?? [])];
-  const most = castTargets(spell, profile, level);
+  const words = wordsOfCreation(sheet, spell.id);
+  const most = castTargets(spell, profile, level) + (words ? 1 : 0);
   if (profile.self && (data.targetIds ?? []).some((id) => id !== caster.id)) return refuse(`${spell.name} is cast on its caster alone`);
   if (ids.length > most) return refuse(most === 0 ? `${spell.name} is aimed at no creature` : `${spell.name} chooses ${most} ${most === 1 ? 'creature' : 'creatures'} at most at this level`);
   if (ids.length === 0 && most > 0 && profile.kind !== 'teleport') return refuse(`Choose the creatures ${spell.name} is cast on`);
@@ -606,6 +593,7 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
     if (hidden) return refuse(hidden);
     targets.push(token);
   }
+  if (words && targets.length === 2 && distanceFeet(standing(targets[0]), standing(targets[1]), board) > 10) return refuse(`Words of Creation: ${targets[1].name} is more than 10 feet from ${targets[0].name}`);
   const barred = spellRefusal(caster, targets);
   if (barred) return refuse(barred);
   const choice = profile.choice?.options.find((option) => option.toLowerCase() === data.choice?.toLowerCase());
@@ -624,7 +612,7 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
     } else await spendAction(io, campaignId, caster.id, 'Magic');
   };
   if (action.spell && !ritual) {
-    const countered = await offerCounterspell(io, socket, campaignId, map, tokens, caster, sheet, action);
+    const countered = await offerCounterspell(io, socket, campaignId, map, tokens, caster, sheet, action, meta?.subtle);
     if (countered) {
       await spendCost();
       return void ack?.({ ok: true, summary: countered, countered: true });
@@ -634,9 +622,16 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
   const undo = await prepareUndo(campaignId, map.id, [caster.characterId, ...targets.map((token) => token.characterId)]);
   if (priced.slotLevel !== null && !(await spendSlot(campaignId, socket.userId!, caster.characterId!, priced.slotLevel))) return refuse(`No level ${priced.slotLevel} spell slot left to cast ${spell.name}`);
   if (!ritual && listed.perDay && !(await spendDailyUse(io, campaignId, map.id, caster.id, listed.name, listed.perDay))) return refuse(`${caster.name} has no use of ${listed.name} left today`);
-  if (!ritual && listed.freeCast && !(await spendSheetUse(campaignId, caster, listed.freeCast.resource as ResourceName))) return refuse(`No use of ${listed.name} left until a Long Rest`);
+  if (!ritual && listed.freeCast && !listed.freeCast.atWill && !(await spendSheetUse(campaignId, caster, listed.freeCast.resource as ResourceName))) return refuse(`No use of ${listed.name} left until a Long Rest`);
 
+  if (meta) await spendMetamagic(campaignId, caster, meta);
+  // Greater Divine Intervention: a Wish keeps the feature away for 2d4 Long Rests.
+  const wished = listed.freeCast?.resource === DIVINE_INTERVENTION && spell.id === 'wish' ? rollDie(4) + rollDie(4) : 0;
   const lines = await endedByActing(io, campaignId, map.id, caster, 'cast');
+  if (wished > 0) {
+    await changeSheet(campaignId, caster.characterId!, (own) => ({ ok: true, sheet: { ...own, featureUses: { ...((own.featureUses ?? {}) as Record<string, unknown>), [WISH_RESTS]: wished } } }));
+    lines.push(`Divine Intervention is back after ${wished} Long Rests (2d4)`);
+  }
   // Its concentration takes the place of the one before it, whose spell ends now.
   if (spell.concentration) lines.push(...(await releaseSpellConditions(io, campaignId, startConcentration(campaignId, caster.id, spell.name, spell.id === 'hunters-mark' ? targets[0].id : caster.id))));
   // Expeditious Retreat: "you take the Dash action" as it is cast.
@@ -647,6 +642,7 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
     setState(campaignId, now);
     outcome.lines.push('it takes the Dash action');
   }
+  lines.push(...(await extendCasting(io, campaignId, map.id, caster.id, action, meta)));
   await spendCost();
   if (undo) {
     if (outcome.created) undo.created = outcome.created;
@@ -658,15 +654,15 @@ async function cast(io: Server, socket: AuthenticatedSocket, campaignId: string,
   const said = [...outcome.lines, ...lines].filter(Boolean).join('; ');
   const summary = `${caster.name} casts ${spell.name}${ritual ? ' as a Ritual' : priced.slotLevel !== null ? ` (level ${priced.slotLevel})` : ''}${said ? `: ${said}` : ''}`;
   commitUndo(campaignId, undo, summary);
-  const unseen = hidden || targets.some(hiddenFromPlayers);
-  await tellTable(io, campaignId, profile.kind === 'text' ? `${summary}\n${action.text ?? spell.description.join('\n')}` : summary, unseen);
+  const unseen = hidden || [caster, ...targets].some((token) => hiddenFromPlayers(token) || fogHides(map, token, token.controlledBy));
+  await tellTable(io, campaignId, profile.kind === 'text' ? `${summary}\n${action.text ?? spell.description.join('\n')}` : summary, unseen, castPlay(map.id, caster.id, targets.map((token) => token.id)));
   ack?.({ ok: true, summary });
   logger.debug('combat.cast', { campaignId, casterId: caster.id, spell: spell.id });
 }
 
 export function registerCastHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
-   * COMBAT.CAST — A caster casts a spell that `combat.actions` lists with `cast` (by its place there), at a slot level or as a `ritual` (no slot, not during the caster's fight): an effect kept on the `targetIds`, Hit Points or conditions restored, a creature revived or stabilized, spells dispelled, a Power Word, a teleport or a summoning at the `point` chosen, a transformation into the form named in `choice`, or a spell whose text the table plays. The slot, the action or Bonus Action, and the concentration are spent and kept, Counterspell is asked, and the spell's time is counted. Or, with `end`, the caster ends a spell it keeps going (its `id` in the `running` list of `combat.actions`), which takes no action. The DM, or the player who controls the caster.
+   * COMBAT.CAST — A caster casts a spell that `combat.actions` lists with `cast` (by its place there), at a slot level or as a `ritual` (no slot, not during the caster's fight): an effect kept on the `targetIds`, Hit Points or conditions restored, a creature revived or stabilized, spells dispelled, a Power Word, a teleport or a summoning at the `point` chosen, a transformation into the form named in `choice`, or a spell whose text the table plays. It is also how a character uses what `combat.actions` lists with `cast.kind: 'feature'`: a timed trait or feature (Draconic Flight, Large Form, Superior Defense, Holy Nimbus…), a cast without a slot, or what a spell lets a creature do on a later turn. `metamagic` takes the options of a Sorcerer. The caster and those it is on go with the `chat.system` line as its `play`, cut for each member to the tokens they are sent. The slot, the action or Bonus Action, and the concentration are spent and kept, Counterspell is asked, and the spell's time is counted. Or, with `end`, the caster ends a spell it keeps going (its `id` in the `running` list of `combat.actions`), which takes no action. The DM, or the player who controls the caster.
    */
   socket.on('combat.cast', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);

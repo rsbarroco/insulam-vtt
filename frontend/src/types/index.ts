@@ -1446,6 +1446,8 @@ export type ChatMessageAck = { ok: true; id: string } | { ok: false; error: stri
  * it — see ChatPanel's merge.
  */
 export interface ChatSystemBroadcast {
+  /** What the board shows of it, when it tells of a spell or a feature with no roll. */
+  play?: CombatPlay;
   id: string;
   content: string;
   metadata?: MessageMetadata;
@@ -1660,6 +1662,12 @@ export interface TurnState {
   attacks: number;
   /** Disengaged with a Bonus Action (Cunning Action, Patient Defense, Step of the Wind): its movement provokes no Opportunity Attacks. */
   disengaged?: boolean;
+  /** Moves of half its Speed a feature gave it this turn (Tactical Shift, Withdraw), over its movement. */
+  halfMoves?: number;
+  /** Feet of movement still to make this turn that provoke no Opportunity Attacks. */
+  slip?: number;
+  /** Haste's additional action: the attack or the Hide it was taken for, still to make, or `used`. */
+  hasted?: 'attack' | 'hide' | 'used';
   /** A Rogue's Steady Aim, taken this turn: Speed 0 until the turn ends, Advantage on its next attack roll (`ready`, then `used`). */
   steadyAim?: 'ready' | 'used';
   /** The death save of this turn is rolled. */
@@ -1723,7 +1731,7 @@ export interface SpellZone {
 
 /** A lasting weapon mastery on a creature, as the server keeps it. */
 export interface WeaponMark {
-  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell' | 'rider';
+  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell' | 'rider' | 'feature';
   attackerId: string;
   targetId: string;
   turnEndsLeft: number;
@@ -1837,6 +1845,8 @@ export interface CombatActionSummary {
     choice?: { label: string; options: string[] };
     longer?: string;
     ritual?: true;
+    /** A feature that takes no action (Superior Defense). */
+    free?: true;
     duration: string;
     text: string;
   };
@@ -1892,8 +1902,15 @@ export type CombatActionsAck =
       reckless?: boolean;
       /** A Barbarian's Brutal Strike, on a turn it attacks recklessly. */
       brutalStrike?: boolean;
+      /** The Brutal Strike effects it can use, and how many on one hit. */
+      brutalEffects?: BrutalEffect[];
+      brutalLimit?: 1 | 2;
+      /** A Fighter's Tactical Master: the weapons (action indexes) whose mastery Push, Sap or Slow can replace. */
+      tacticalMaster?: number[];
       /** A Sorcerer's Metamagic options chosen as a spell is cast. */
       metamagic?: CastingMetamagic[];
+      /** How many of them one spell takes: two with Sorcery Incarnate while Innate Sorcery is active. */
+      metamagicLimit?: 1 | 2;
       /** A Sorcerer's Font of Magic: the slots it can create with what each costs, and the slot levels it can convert. */
       fontOfMagic?: { create: Array<{ level: number; cost: number }>; convert: number[] } | null;
       /** A Druid's Wild Shape: the Beasts it can take the form of, and the form it is in. */
@@ -1918,7 +1935,29 @@ export type AttackMode = 'normal' | 'advantage' | 'disadvantage';
 /** A Rogue's Cunning Strike effects: Devious Strikes adds Daze, Knock Out and Obscure, a Thief's Supreme Sneak the Stealth Attack. */
 export type CunningEffect = 'poison' | 'trip' | 'withdraw' | 'daze' | 'knockOut' | 'obscure' | 'stealth';
 /** A Sorcerer's Metamagic chosen as a spell is cast. */
-export type CastingMetamagic = 'careful' | 'distant' | 'heightened' | 'quickened' | 'transmuted';
+export type CastingMetamagic =
+  | 'careful'
+  | 'distant'
+  | 'extended'
+  | 'heightened'
+  | 'quickened'
+  | 'subtle'
+  | 'transmuted'
+  | 'twinned';
+/** One Metamagic option on a spell: the creatures Careful or Heightened Spell picks, and Transmuted Spell's damage type. */
+export interface MetamagicOption {
+  option: CastingMetamagic;
+  targetIds?: string[];
+  damageType?: TransmutedType;
+}
+/** `also`: the second option on the same spell, while Sorcery Incarnate allows two. */
+export interface MetamagicChoice extends MetamagicOption {
+  also?: MetamagicOption;
+}
+/** A Barbarian's Brutal Strike effects; the last two come with Improved Brutal Strike. */
+export type BrutalEffect = 'forceful' | 'hamstring' | 'staggering' | 'sundering';
+/** What a Fighter's Tactical Master puts in place of a weapon's own mastery. */
+export type TacticalMastery = 'Push' | 'Sap' | 'Slow';
 /** The damage types Transmuted Spell changes a spell's damage between. */
 export type TransmutedType = 'acid' | 'cold' | 'fire' | 'lightning' | 'poison' | 'thunder';
 /** `combat.attack`: one attack from one token against another. */
@@ -1939,11 +1978,13 @@ export interface CombatAttackEvent {
   /** Attack recklessly: Advantage on Strength attacks, and attacks against it, until its next turn. */
   reckless?: true;
   /** Brutal Strike: give up Advantage on this Strength attack for an extra die and this effect on a hit. */
-  brutal?: 'forceful' | 'hamstring';
+  brutal?: BrutalEffect | BrutalEffect[];
+  /** Tactical Master: the mastery used in place of the weapon's own. */
+  mastery?: TacticalMastery;
   /** Cunning Strike: forgo Sneak Attack dice for this effect, or two of them with Improved Cunning Strike, if Sneak Attack is dealt. */
   cunning?: CunningEffect | CunningEffect[];
   /** A Sorcerer's Metamagic for a spell attack. */
-  metamagic?: { option: 'distant' | 'quickened' | 'transmuted'; damageType?: TransmutedType };
+  metamagic?: MetamagicChoice;
   /** A Paladin's Sacred Weapon, used with the Attack action: a use of Channel Divinity imbues this Melee weapon. */
   sacredWeapon?: true;
   /** With a Sacred Weapon: a hit deals Radiant damage instead of the weapon's own type. */
@@ -1972,7 +2013,7 @@ export interface CombatSaveEvent {
   /** The empty square an area is aimed at, which must be within the action's range. */
   point?: { x: number; y: number };
   /** A Sorcerer's Metamagic, with the creatures Careful or Heightened Spell picks. */
-  metamagic?: { option: CastingMetamagic; targetIds?: string[]; damageType?: TransmutedType };
+  metamagic?: MetamagicChoice;
   /** Land's Aid: the creature in the area that regains Hit Points. */
   healId?: string;
   /** An Evoker's Sculpt Spells: the other creatures that succeed on the save and take no damage. */
@@ -2078,6 +2119,8 @@ export type CombatFeatureName =
   | 'Innate Sorcery'
   | 'Font of Inspiration'
   | 'Fiendish Vigor'
+  | 'Adrenaline Rush'
+  | 'Haste'
   | 'Heroic Inspiration'
   | 'Spend Heroic Inspiration';
 /** `combat.prompt`: the server asks whether a creature takes a reaction, once a roll is known. */

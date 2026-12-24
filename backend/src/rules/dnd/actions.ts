@@ -14,6 +14,7 @@
 
 import { findSrdWeapon, type WeaponMastery } from '../../utils/srdWeapons';
 import type { CastKind } from './spellCasts';
+import type { ResourceName } from './resources';
 import type { Ability } from './conditions';
 import { DAMAGE_TYPES, type DamageRoll, type DamageType, type Defences } from './damage';
 
@@ -88,7 +89,15 @@ export interface CombatAction {
    * A sheet's spell cast without a slot, as a feat, a species or Mystic Arcanum lets it once a Long Rest: the
    * use it spends, counted in the sheet's `featureUses` (resources.ts) under the action's name.
    */
-  freeCast?: { resource: string };
+  freeCast?: { resource: string; /** Any number of times: an invocation's (featureCasts.ts). */ atWill?: true; self?: true; dim?: true };
+  /** The uses (or points) of a feature it spends, and how many: Breath Weapon, Superior Defense's Focus Points. */
+  uses?: { resource: ResourceName; amount: number };
+  /** It is made in place of one attack of the Attack action: Breath Weapon. */
+  asAttack?: true;
+  /** It ends the vibrations of Quivering Palm on the creature that carries them, wherever it is. */
+  vibrations?: true;
+  /** A feature made with `combat.cast` (timedFeatures.ts): its row, whether it takes no action, whether it is aimed at a square, how many rounds it lasts. */
+  feature?: { id: string; free?: true; point?: true; rounds?: number };
   /** A healing spell: the dice it restores and the bonus added (the caster's spellcasting modifier). */
   heal?: { roll: { count: number; sides: number }; bonus: number };
   /** Hit Points it divides among the creatures chosen, with no roll: Preserve Life. */

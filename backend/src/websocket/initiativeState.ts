@@ -51,6 +51,12 @@ export interface TurnState {
   steadyAim?: 'ready' | 'used';
   /** The death save of this turn is rolled: a character makes one, at the start of its turn. */
   deathSaved?: true;
+  /** Moves of half its Speed a feature gave it this turn (Tactical Shift, Withdraw), over its movement. */
+  halfMoves?: number;
+  /** Feet of movement still to make this turn that provoke no Opportunity Attacks. */
+  slip?: number;
+  /** Haste's additional action: the attack or the Hide it was taken for, still to make, or `used`. */
+  hasted?: 'attack' | 'hide' | 'used';
 }
 
 export interface CombatState {
@@ -181,9 +187,12 @@ export interface SpellZone {
  * spell: Guiding Bolt, Chill Touch, Vicious Mockery, Command with its word in
  * `detail`, Acid Arrow with its d4s in `amount`), until so many of the
  * `attackerId` creature's turns have ended (handlers/spellAftermath.ts).
+ * Feature: what a class feature named in `action` leaves until the start of
+ * the `attackerId` creature's next turn (Staggering Blow, Sundering Blow,
+ * Smite of Protection; handlers/martialFeatures.ts).
  */
 export interface WeaponMark {
-  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell' | 'rider';
+  kind: 'sap' | 'slow' | 'vex' | 'rage' | 'help' | 'ready' | 'condition' | 'recharge' | 'legendary' | 'concentration' | 'reckless' | 'hamstring' | 'stunning' | 'studied' | 'addle' | 'innate' | 'shield' | 'spell' | 'rider' | 'feature';
   attackerId: string;
   targetId: string;
   turnEndsLeft: number;

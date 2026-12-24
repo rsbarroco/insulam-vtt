@@ -5,6 +5,7 @@
 // request_state
 // ============================================
 
+import { featuresAtInitiative } from './initiativeFeatures';
 import { Server } from 'socket.io';
 import { AuthenticatedSocket, type AuthenticatedFields } from '../auth';
 import { prisma } from '../../config/database';
@@ -781,6 +782,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       });
 
       await broadcastInitiativeState(campaignId);
+      // Uncanny Metabolism, Persistent Rage and the like: asked with the order already out.
+      if (roll) await bestEffort('features at Initiative', () => featuresAtInitiative(io, campaignId, token));
       logger.debug('initiative.roll', {
         rolled: !!rollResult, result: rolledValue, name: token.name, campaignId: socket.campaignId,
       });

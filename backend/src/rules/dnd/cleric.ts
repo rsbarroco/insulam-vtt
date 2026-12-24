@@ -116,6 +116,11 @@ export function withPotentSpellcasting(sheet: Sheet, actions: readonly CombatAct
   });
 }
 
+/** Improved Blessed Strikes with Potent Spellcasting: a Cleric cantrip that deals damage gives Temporary Hit Points of twice the Wisdom modifier. */
+export function hasImprovedPotentSpellcasting(sheet: Sheet | null | undefined): boolean {
+  return !!sheet && blessedStrikesOf(sheet) === 'potentSpellcasting' && clericHas(sheet, 'Improved Blessed Strikes');
+}
+
 /** Preserve Life: the Hit Points a Cleric's use restores, five times the Cleric level; 0 when the sheet does not list it. */
 export function preserveLifePool(sheet: Sheet | null | undefined): number {
   return sheet && clericHas(sheet, 'Preserve Life') ? 5 * classLevel(sheet, 'Cleric') : 0;

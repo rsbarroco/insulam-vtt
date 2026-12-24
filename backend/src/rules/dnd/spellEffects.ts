@@ -113,6 +113,8 @@ export interface LastingSpell {
   running?: string;
   /** The conditions it put on the token, taken off with it. */
   gave?: string[];
+  /** The size its creature had before it: Large Form. */
+  size?: { width: number; height: number };
   /** Successes and failures of the saves it repeats, for a spell the third of either settles. */
   passed?: number;
   failed?: number;
@@ -405,7 +407,7 @@ export function lapsedSpellMarks<T extends SpellMark>(marks: readonly T[], conce
 }
 
 /** The spells whose condition leaves a creature with a Speed of 0 while it lasts: Haste's lethargy, Hypnotic Pattern. */
-export const SPEED_ZERO_SPELLS: readonly string[] = ['Haste', 'Hypnotic Pattern'];
+export const SPEED_ZERO_SPELLS: readonly string[] = ['Haste', 'Hypnotic Pattern', 'Power Word Stun (Speed 0)'];
 
 /** A condition mark as `spellSpeed` reads it. */
 interface ConditionMark {
@@ -440,10 +442,12 @@ export function spellSpeed(
   }
   for (const entry of cast) {
     if (entry.fly === undefined || speed <= 0) continue;
-    if (entry.walk !== undefined) feet = entry.fly;
-    else if (entry.fly <= feet) continue;
-    else feet = entry.fly;
-    notes.push(`${entry.spell}: Fly Speed ${entry.fly} ft`);
+    // Draconic Flight: a Fly Speed equal to its Speed, whatever that is.
+    const fly = entry.fly === 'own' ? feet : entry.fly;
+    if (entry.walk !== undefined || entry.fly === 'own') feet = fly;
+    else if (fly <= feet) continue;
+    else feet = fly;
+    notes.push(`${entry.spell}: Fly Speed ${fly} ft`);
   }
   if (on.has('Haste')) {
     feet *= 2;

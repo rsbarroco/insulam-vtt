@@ -148,7 +148,7 @@ const COSTS: Record<CombatActionSummary['cost'], string> = {
 /** The cost of an action, as its marks: what of the turn it takes, and the lowest slot. */
 export function costMarks(action: CombatActionSummary): string[] {
   return [
-    action.free ? 'No action' : (action.cast?.longer ?? COSTS[action.cost]),
+    action.free || action.cast?.free ? 'No action' : (action.cast?.longer ?? COSTS[action.cost]),
     ...(takesSlot(action) ? [`Slot ${action.spell!.level}+`] : []),
     ...(action.spell?.concentration ? ['Concentration'] : []),
   ];
@@ -255,12 +255,13 @@ export function unavailable(action: CombatActionSummary, moment: Moment): Unavai
     if (moment.distanceFeet > far)
       return refused(`Out of range: ${moment.distanceFeet} ft away, reaches ${far} ft`);
   }
-  if (action.spell?.verbal && moment.silenced)
+  if (action.spell?.verbal && moment.silenced && !moment.metamagic.includes('subtle'))
     return against('Silenced: it has a Verbal component');
 
   if (action.cost === 'reaction')
     return moment.reactionSpent ? against('Reaction already used') : null;
   const turn = moment.turn;
+  if (action.cast?.free) return null;
   if (action.cast?.longer && turn) return refused(`Takes ${action.cast.longer} to cast`);
   if (!turn) return null;
   if (action.cost === 'bonusAction')

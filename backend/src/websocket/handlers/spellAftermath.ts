@@ -34,6 +34,7 @@ import { followUpActions, type KeptSpell } from '../../rules/dnd/spellFollowUps'
 import { addEffects, beginRunning, changeTokens, runningOf, withMetadata, type RunningSpell } from '../runningSpells';
 import { getState, setState, type WeaponMark } from '../initiativeState';
 import { onTurnEnd, onTurnStart } from '../turnHooks';
+import { aimWind, followCommand, orbLeap } from './spellTurns';
 import { addMark, applyDealt, applyRiders, combatant, creatureTypeOf, endConcentration, giveCondition, healToken, hiddenFromPlayers, immunityTo, pushToken, releaseSpellConditions, sheetOf, standing, startConcentration } from './combat';
 import { castingModifierOf, endEffectOn, killOutright, saveAgainst, sayRoll, tellTable } from './spellHooks';
 
@@ -85,7 +86,11 @@ export function nextRay(token: Token, listed: CombatAction): CombatAction | null
 export async function countRay(io: Server, campaignId: string, mapId: string, casterId: string, action: CombatAction, slotLevel: number | null): Promise<void> {
   const caster = (id: string, change: (list: RunningSpell[]) => RunningSpell[]) =>
     changeTokens(io, campaignId, mapId, (list) => list.map((token) => (token.id === id ? withMetadata(token, { running: change(runningOf(token.metadata)) }) : token)));
-  if (action.followUp?.spellId === 'scorching-ray') {
+  if (action.followUp?.spellId === 'chromatic-orb') {
+    // The leap is made, whether it hits or not; one that hits can leave another (spellTurns.ts).
+    const { running } = action.followUp;
+    await caster(casterId, (list) => list.filter((entry) => entry.id !== running));
+  } else if (action.followUp?.spellId === 'scorching-ray') {
     const { running } = action.followUp;
     await caster(casterId, (list) => list.flatMap((entry) => (entry.id !== running ? [entry] : (entry.left ?? 0) > 1 ? [{ ...entry, left: entry.left! - 1 }] : [])));
   } else if (action.spell?.id === 'scorching-ray') {
@@ -132,7 +137,9 @@ export function useRiders(campaignId: string, attackerId: string, targetId: stri
 
 /** A creature Starry Wisp or Shining Smite lights, as an attacker meets it: no benefit from the Invisible condition. */
 export function litByWisp<T extends { conditions: readonly string[] }>(campaignId: string, token: Pick<Token, 'id' | 'metadata'>, creature: T): T {
-  const lit = lastingSpellsOf(token.metadata).some((entry) => castEffectOf(entry.id, entry.detail)?.lit) || riderOn(campaignId, token.id, 'Starry Wisp') !== undefined;
+  const lit = lastingSpellsOf(token.metadata).some((entry) => castEffectOf(entry.id, entry.detail)?.lit) || riderOn(campaignId, token.id, 'Starry Wisp') !== undefined ||
+    // Faerie Fire: its creature "can't benefit from the Invisible condition".
+    getState(campaignId).marks.some((mark) => mark.kind === 'spell' && mark.action === 'Faerie Fire' && mark.targetId === token.id);
   return lit ? { ...creature, conditions: creature.conditions.filter((name) => name.toLowerCase() !== 'invisible') } : creature;
 }
 
@@ -143,7 +150,7 @@ export function healingStopped(campaignId: string, tokenId: string): string | nu
 
 // ---------- After a spell's attack ----------
 
-interface AfterHit {
+export interface AfterHit {
   io: Server;
   campaignId: string;
   map: Board;
@@ -162,6 +169,7 @@ export async function afterSpellHit({ io, campaignId, map, tokens, caster, targe
   // Ice Knife bursts whether it hits or misses.
   if (id === 'ice-knife') return iceBurst(io, campaignId, map, tokens, caster, target, action, level);
   if (!result.outcome.hit) return [];
+  if (id === 'chromatic-orb') return orbLeap({ io, campaignId, map, tokens, caster, target, action, result, level });
   const inFight = getState(campaignId).active;
   const lines: string[] = [];
   if (id === 'vampiric-touch') {
@@ -201,11 +209,6 @@ export async function afterSpellHit({ io, campaignId, map, tokens, caster, targe
       lines.push(
         ...(await applyRiders(io, campaignId, map.id, caster, target, [{ condition: 'Frightened', until: `start of ${caster.name}'s next turn` }]))
       );
-      break;
-    }
-    case 'chromatic-orb': {
-      const dice = result.damage.flatMap((line) => line.rolled.dice);
-      if (new Set(dice).size < dice.length) lines.push('two dice show the same number: the orb can leap to another creature within 30 ft (the table makes that attack)');
       break;
     }
   }
@@ -367,7 +370,7 @@ export function prismaticRays(result: SaveResult, targets: ReadonlyArray<ReturnT
 // ---------- After a spell's saves ----------
 
 /** Push a creature straight away, `feet` at most, stopping at the first square another creature is in. The feet it went. */
-async function pushAway(io: Server, campaignId: string, map: Board, pusher: Token, targetId: string, feet: number): Promise<number> {
+export async function pushAway(io: Server, campaignId: string, map: Board, pusher: Token, targetId: string, feet: number): Promise<number> {
   const now = await prisma.map.findUnique({ where: { id: map.id }, select: { tokens: true } });
   const list = now ? readTokens(now.tokens) : [];
   let gone = 0;
@@ -404,6 +407,8 @@ interface AfterSaves {
   choice?: string;
   /** What the cast keeps going, when it lasts. */
   running: RunningSpell | null;
+  /** The square it was aimed at. */
+  point?: { x: number; y: number };
 }
 
 /** What a spell does to the creatures besides its damage and the conditions of spellConditions.ts, once their saves are rolled. */
@@ -412,6 +417,7 @@ export async function afterSpellSaves(after: AfterSaves): Promise<string[]> {
   const id = action.source === 'spell' ? (action.spell?.id ?? action.followUp?.spellId) : undefined;
   if (!id) return [];
   const lines: string[] = [];
+  if (id === 'gust-of-wind' && running) await aimWind(io, campaignId, map.id, caster, running.id, targets, after.point);
   const failed = targets.filter((_, index) => !result.targets[index].outcome.success && !result.targets[index].dropped);
 
   if (FAILED_SAVE_EFFECTS.has(id) && failed.length > 0) {
@@ -490,7 +496,7 @@ export async function afterSpellSaves(after: AfterSaves): Promise<string[]> {
         lines.push(`${token.name} drops the object, or has Disadvantage on attack rolls and ability checks until the start of ${caster.name}'s next turn`);
         break;
       case 'command':
-        addRider(campaignId, token.id, token.id, 'Command', { detail: choice });
+        addRider(campaignId, token.id, token.id, 'Command', { detail: choice, spell: { casterId: caster.id, mapId: map.id, concentration: false } });
         lines.push(`${token.name} follows the command on its next turn: ${choice}`);
         break;
       case 'harm':
@@ -529,7 +535,7 @@ async function lowerMaximum(io: Server, campaignId: string, mapId: string, token
 
 // ---------- As turns start and end ----------
 
-async function tokenInFight(campaignId: string, tokenId: string): Promise<{ mapId: string; token: Token; caster: (id: string) => Token | undefined } | null> {
+export async function tokenInFight(campaignId: string, tokenId: string): Promise<{ mapId: string; token: Token; caster: (id: string) => Token | undefined } | null> {
   const mapId = getState(campaignId).combatants.find((entry) => entry.tokenId === tokenId)?.mapId;
   const map = mapId ? await prisma.map.findUnique({ where: { id: mapId }, select: { tokens: true } }) : null;
   const tokens = map ? readTokens(map.tokens) : [];
@@ -538,9 +544,9 @@ async function tokenInFight(campaignId: string, tokenId: string): Promise<{ mapI
 }
 
 const COMMANDS: Readonly<Record<string, string>> = {
-  Approach: 'moves toward the caster by the shortest route, and ends its turn if it comes within 5 ft',
+  Approach: 'moves toward the caster by the shortest route',
   Drop: 'drops whatever it is holding, then ends its turn',
-  Flee: 'spends its turn moving away from the caster by the fastest means',
+  Flee: 'spends its turn moving away from the caster, with the Dash action',
   Grovel: 'is Prone, then ends its turn',
   Halt: "doesn't move and takes no action or Bonus Action",
 };
@@ -553,7 +559,8 @@ async function commandsAtTurnStart(io: Server, socket: AuthenticatedSocket, camp
   const { token, mapId } = found;
   if (command?.detail) {
     if (command.detail === 'Grovel') await giveCondition(io, campaignId, mapId, tokenId, 'Prone');
-    await tellTable(io, campaignId, `Command (${command.detail}): ${token.name} ${COMMANDS[command.detail]}`, hiddenFromPlayers(token));
+    const walked = await followCommand(io, socket, campaignId, mapId, tokenId, command.spell?.casterId, command.detail);
+    await tellTable(io, campaignId, `Command (${command.detail}): ${token.name} ${COMMANDS[command.detail]}${walked.said}`, walked.secret || hiddenFromPlayers(token));
   }
   if (lastingSpellsOf(token.metadata).some((entry) => castEffectOf(entry.id, entry.detail)?.confused)) {
     const die = rollDie(10);

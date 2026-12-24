@@ -6,7 +6,7 @@ import type { AreaOfEffect } from '@/utils/boardArea';
 
 export interface PlayTarget {
   id: string;
-  outcome: 'hit' | 'crit' | 'miss' | 'saved' | 'failed' | 'healed';
+  outcome: 'hit' | 'crit' | 'miss' | 'saved' | 'failed' | 'healed' | 'touched';
   /** Hit points lost, or regained when healed. */
   amount?: number;
 }
