@@ -86,7 +86,8 @@ export function spendRoll(expression: string, conModifier: number): string {
   return `${expression}${conModifier >= 0 ? '+' : ''}${conModifier}`;
 }
 
-/** Whether this entry can be spent: it describes a die, and one is left. */
-export function canSpendHitDie(hd: DnD5eHitDice): boolean {
+/** Whether this entry can be spent: it describes a die, one is left, and its character has the Hit Point a rest starts with. */
+export function canSpendHitDie(hd: DnD5eHitDice, hp?: { current?: number }): boolean {
+  if (hp?.current !== undefined && hp.current <= 0) return false;
   return hitDieExpression(hd) !== null && (hd.remaining ?? 0) > 0;
 }

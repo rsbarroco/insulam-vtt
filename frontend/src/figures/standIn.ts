@@ -25,6 +25,10 @@ export const ROUND_MARKER: MadeFigure = {
 export const isRoundMarker = (figure: Figure | null | undefined): boolean =>
   figure?.kind === 'made' && figure.recipe.parts.body === 'none';
 
+/** Whether a figure is one of the drawn creatures, and no person made part by part. */
+export const isCreatureFigure = (figure: Figure | null | undefined): boolean =>
+  figure?.kind === 'made' && figure.recipe.parts.body !== undefined && !isRoundMarker(figure);
+
 type StandInToken = Pick<
   Token,
   'type' | 'characterId' | 'name' | 'imageUrl' | 'figure' | 'statBlock'

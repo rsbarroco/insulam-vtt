@@ -39,6 +39,11 @@ describe('damageAtZero', () => {
     expect(damageAtZero({ successes: 2, failures: 2 }).result).toBe('dead');
     expect(damageAtZero({ successes: 0, failures: 1 }, true).result).toBe('dead');
   });
+
+  it('ends Stable when the creature takes damage: the saves start again', () => {
+    expect(damageAtZero({ successes: 3, failures: 0 }).saves).toEqual({ successes: 0, failures: 1 });
+    expect(isDying(0, damageAtZero({ successes: 3, failures: 0 }, true).saves)).toBe(true);
+  });
 });
 
 describe('death saves on a sheet', () => {

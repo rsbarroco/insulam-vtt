@@ -246,6 +246,9 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
         await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
         const fresh = await tx.character.findUnique({ where: { id: characterId }, select: { data: true } });
         if (!fresh) return { error: 'Character not found' } as const;
+        // A rest starts with at least 1 Hit Point; the DM may overrule.
+        const hp = extractCharacterHp('DND_5E', (fresh.data ?? {}) as Record<string, unknown>);
+        if (hp && hp.current <= 0 && socket.role !== 'DM') return { error: 'A rest cannot be started at 0 Hit Points, so no hit die can be spent' } as const;
         const spent = spendHitDie(fresh.data, index);
         if ('error' in spent) return spent;
         return { updated: await tx.character.update({ where: { id: characterId }, data: { data: toJson(spent.data) } }) };

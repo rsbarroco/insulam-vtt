@@ -83,9 +83,9 @@ export default function Toast({
           exit={toastExit}
           transition={{ duration: 0.2 }}
           // Above dialogs and side panels, which render at the end of <body>,
-          // as ToastContainer's notifications are; like them it is below the top
-          // bar on a phone, and solid under the tint so a dark map can't hide it
-          className="fixed top-4 right-4 max-sm:top-16 max-sm:left-4 z-9998 max-w-md rounded-lg bg-surface-light shadow-lg"
+          // as ToastContainer's notifications are; like them it is below the two top
+          // bars of a phone, and solid under the tint so a dark map can't hide it
+          className="fixed top-4 right-4 max-sm:top-24 max-sm:left-4 z-9998 max-w-md rounded-lg bg-surface-light shadow-lg"
         >
           <div
             role="alert"

@@ -164,3 +164,10 @@ describe('canSpendHitDie', () => {
     expect(canSpendHitDie({ class: 'fighter', total: 'five', remaining: 5 })).toBe(false);
   });
 });
+
+it('offers no hit die to a character at 0 hit points, who cannot start a rest', () => {
+  const die = { class: 'Fighter', total: '3d10', remaining: 2 } as never;
+  expect(canSpendHitDie(die, { current: 1 })).toBe(true);
+  expect(canSpendHitDie(die)).toBe(true);
+  expect(canSpendHitDie(die, { current: 0 })).toBe(false);
+});

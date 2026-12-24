@@ -56,9 +56,14 @@ export function deathSavingThrow(saves: DeathSaves, roll: RollDie = rollDie, opt
   return { ...rolled, saves: next, result: settle(next) };
 }
 
-/** Damage taken at 0 Hit Points: one failure, or two from a Critical Hit. */
+/**
+ * Damage taken at 0 Hit Points: one failure, or two from a Critical Hit. A
+ * Stable creature stops being Stable and starts making death saves again, from
+ * none: becoming Stable had set both counts to zero.
+ */
 export function damageAtZero(saves: DeathSaves, critical = false): { saves: DeathSaves; result: DeathSaveResult } {
-  const next = capped({ ...saves, failures: saves.failures + (critical ? 2 : 1) });
+  const from = settle(saves) === 'stable' ? { successes: 0, failures: 0 } : saves;
+  const next = capped({ ...from, failures: from.failures + (critical ? 2 : 1) });
   return { saves: next, result: settle(next) };
 }
 

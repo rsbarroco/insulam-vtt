@@ -155,6 +155,8 @@ export const CombatCheckSchema = z
     hide: z.literal(true).optional(),
     /** With `hide`: taken as a Bonus Action through Cunning Action. With `skill: 'sleightOfHand'`: a Thief's Fast Hands. */
     bonusAction: z.literal(true).optional(),
+    /** First aid: the Help action on this creature at 0 Hit Points, a Medicine check of DC 10 that makes it Stable. */
+    firstAid: tokenId.optional(),
     /** The Difficulty Class, when the table set one. */
     dc: z.number().int().min(1).max(40).optional(),
     mode: z.enum(['normal', 'advantage', 'disadvantage']).optional(),
@@ -164,9 +166,10 @@ export const CombatCheckSchema = z
     ask: z.literal(true).optional(),
   })
   .strict()
-  .refine((check) => [check.skill, check.ability, check.hide, check.save].filter((given) => given !== undefined).length === 1, {
-    message: 'A check names one skill, one ability, or the Hide action',
+  .refine((check) => [check.skill, check.ability, check.hide, check.save, check.firstAid].filter((given) => given !== undefined).length === 1, {
+    message: 'A check names one skill, one ability, the Hide action, or a creature to give first aid to',
   })
+  .refine((check) => !(check.firstAid && (check.dc !== undefined || check.bonusAction || check.ask)), { message: 'First aid is the Help action, with its own DC' })
   .refine((check) => check.save === undefined || check.dc !== undefined, { message: 'A saving throw needs a DC' })
   .refine((check) => !(check.hide && check.dc !== undefined), { message: 'The Hide action has its own DC' });
 
@@ -183,6 +186,8 @@ export const CombatRestSchema = z
     recover: z.array(z.number().int().min(1).max(9)).min(1).max(20).optional(),
     /** With `shortFinish`: a Sorcerer's Sorcerous Restoration, Sorcery Points regained. */
     restore: z.literal(true).optional(),
+    /** The DM means the rest for a character at 0 Hit Points, who cannot start one otherwise. */
+    evenAtZero: z.literal(true).optional(),
     /** With `long`: the DM means it for a character who is dead, who is left out otherwise. */
     raiseDead: z.literal(true).optional(),
   })

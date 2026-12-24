@@ -100,8 +100,8 @@ export default function ToastContainer() {
   return (
     <div
       aria-label="Notifications"
-      // On a phone below the page's top bar, whose buttons a long message covered.
-      className="fixed top-4 right-4 max-sm:top-16 max-sm:left-4 z-9998 flex flex-col gap-2 pointer-events-none"
+      // On a phone below the top bar and the "Back to the map" bar of a side panel, whose buttons a message covered.
+      className="fixed top-4 right-4 max-sm:top-24 max-sm:left-4 z-9998 flex flex-col gap-2 pointer-events-none"
     >
       <AnimatePresence mode="sync">
         {toasts.map((toast) => (

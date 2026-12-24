@@ -35,6 +35,7 @@ import RemoveTokenDialog from './RemoveTokenDialog';
 import { setTokenFlag } from '@/utils/tokenFlags';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { assetNameFrom } from '@/utils/assetName';
+import NumberField from '@/components/ui/NumberField';
 
 // ============================================
 // Constants
@@ -604,11 +605,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                 <label className="text-xs text-stone-gray font-medium block mb-1">
                   HP Max <span className="font-normal opacity-60">(0 = no HP bar)</span>
                 </label>
-                <input
-                  type="number"
+                <NumberField
                   min={0}
                   value={hpMax}
-                  onChange={(e) => setHpMax(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                  onChange={setHpMax}
                   className="input-cozy w-full text-sm"
                 />
                 {hpMax > 0 && (

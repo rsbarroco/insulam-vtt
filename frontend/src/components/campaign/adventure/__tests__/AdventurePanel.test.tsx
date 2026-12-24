@@ -176,6 +176,19 @@ it('gives the party a Long Rest, but not the dead', async () => {
   expect(showToast).toHaveBeenCalledWith('Hedda is dead. Pip finishes a Long Rest', 'success');
 });
 
+it('names who is at 0 Hit Points and gets no rest', async () => {
+  socket.rest
+    .mockResolvedValueOnce({ ok: false, error: 'Hedda is at 0 Hit Points', atZero: true })
+    .mockResolvedValueOnce({ ok: true, summary: 'Pip finishes a Long Rest' });
+  show();
+  await userEvent.click(await screen.findByRole('button', { name: 'Long Rest for the party' }));
+  await waitFor(() => expect(showToast).toHaveBeenCalled());
+  expect(showToast).toHaveBeenCalledWith(
+    'Hedda is at 0 Hit Points. Pip finishes a Long Rest. To give one all the same, use its menu in the roster',
+    'success'
+  );
+});
+
 it('leads back to the list, and to a second adventure, from the only one', async () => {
   show();
   await userEvent.click(await screen.findByRole('button', { name: 'All adventures' }));

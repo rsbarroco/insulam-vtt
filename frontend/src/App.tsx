@@ -1,6 +1,7 @@
 import { BRAND, instanceDisplayName } from '@/config/brand';
 import SourceNotice from '@/components/common/SourceNotice';
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { Routes, Route, Navigate, useNavigate, useMatch } from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
@@ -19,23 +20,23 @@ import Button from '@/components/ui/Button';
 
 // Lazy-loaded pages — each becomes its own JS chunk so the browser only downloads
 // code for the page the user actually visits.
-const LoginPage           = lazy(() => import('@/pages/auth/LoginPage'));
-const RegisterPage        = lazy(() => import('@/pages/auth/RegisterPage'));
-const ForgotPasswordPage  = lazy(() => import('@/pages/auth/ForgotPasswordPage'));
-const ResetPasswordPage   = lazy(() => import('@/pages/auth/ResetPasswordPage'));
-const ChangePasswordPage  = lazy(() => import('@/pages/auth/ChangePasswordPage'));
-const MFAVerifyPage       = lazy(() => import('@/pages/auth/MFAVerifyPage'));
-const MFASetupPage     = lazy(() => import('@/pages/MFASetupPage'));
-const SetupWizardPage  = lazy(() => import('@/pages/SetupWizardPage'));
-const DashboardPage    = lazy(() => import('@/pages/DashboardPage'));
-const CampaignPage     = lazy(() => import('@/pages/CampaignPage'));
-const CharactersPage   = lazy(() => import('@/pages/CharactersPage'));
-const CharacterEditorPage = lazy(() => import('@/pages/CharacterEditorPage'));
-const AssetLibraryPage = lazy(() => import('@/pages/AssetLibraryPage'));
-const DocumentsPage    = lazy(() => import('@/pages/DocumentsPage'));
-const CharacterTemplatesPage = lazy(() => import('@/pages/CharacterTemplatesPage'));
-const ProfilePage      = lazy(() => import('@/pages/ProfilePage'));
-const AdminPage        = lazy(() => import('@/pages/AdminPage'));
+const LoginPage           = lazyPart(() => import('@/pages/auth/LoginPage'));
+const RegisterPage        = lazyPart(() => import('@/pages/auth/RegisterPage'));
+const ForgotPasswordPage  = lazyPart(() => import('@/pages/auth/ForgotPasswordPage'));
+const ResetPasswordPage   = lazyPart(() => import('@/pages/auth/ResetPasswordPage'));
+const ChangePasswordPage  = lazyPart(() => import('@/pages/auth/ChangePasswordPage'));
+const MFAVerifyPage       = lazyPart(() => import('@/pages/auth/MFAVerifyPage'));
+const MFASetupPage     = lazyPart(() => import('@/pages/MFASetupPage'));
+const SetupWizardPage  = lazyPart(() => import('@/pages/SetupWizardPage'));
+const DashboardPage    = lazyPart(() => import('@/pages/DashboardPage'));
+const CampaignPage     = lazyPart(() => import('@/pages/CampaignPage'));
+const CharactersPage   = lazyPart(() => import('@/pages/CharactersPage'));
+const CharacterEditorPage = lazyPart(() => import('@/pages/CharacterEditorPage'));
+const AssetLibraryPage = lazyPart(() => import('@/pages/AssetLibraryPage'));
+const DocumentsPage    = lazyPart(() => import('@/pages/DocumentsPage'));
+const CharacterTemplatesPage = lazyPart(() => import('@/pages/CharacterTemplatesPage'));
+const ProfilePage      = lazyPart(() => import('@/pages/ProfilePage'));
+const AdminPage        = lazyPart(() => import('@/pages/AdminPage'));
 
 function MascotImage({ className = '' }: { className?: string }) {
   const { mascotUrl } = useTheme();

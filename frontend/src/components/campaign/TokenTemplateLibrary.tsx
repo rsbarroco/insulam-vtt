@@ -37,6 +37,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
+import NumberField from '@/components/ui/NumberField';
 
 function defaultStatBlockForNpc(): NpcStatBlock {
   return {
@@ -772,11 +773,11 @@ function TemplateForm({ campaignId, editingTemplate, onCreated, onEdited, onCanc
       <div className="grid grid-cols-3 gap-2">
         <div>
           <label className="text-[10px] text-stone-gray block mb-0.5">Width</label>
-          <input type="number" value={width} onChange={(e) => setWidth(Math.max(1, Math.min(10, parseInt(e.target.value, 10) || 1)))} min={1} max={10} className="input-cozy input-cozy-number w-full text-xs text-center" />
+          <NumberField aria-label="Width" value={width} onChange={(v) => { if (v >= 1 && v <= 10) setWidth(v); }} min={1} max={10} className="input-cozy input-cozy-number w-full text-xs text-center" />
         </div>
         <div>
           <label className="text-[10px] text-stone-gray block mb-0.5">Height</label>
-          <input type="number" value={height} onChange={(e) => setHeight(Math.max(1, Math.min(10, parseInt(e.target.value, 10) || 1)))} min={1} max={10} className="input-cozy input-cozy-number w-full text-xs text-center" />
+          <NumberField aria-label="Height" value={height} onChange={(v) => { if (v >= 1 && v <= 10) setHeight(v); }} min={1} max={10} className="input-cozy input-cozy-number w-full text-xs text-center" />
         </div>
         <div>
           <label className="text-[10px] text-stone-gray block mb-0.5">Disposition</label>

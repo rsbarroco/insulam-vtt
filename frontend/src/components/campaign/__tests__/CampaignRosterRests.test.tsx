@@ -158,3 +158,15 @@ it('leaves the dead out of a Long Rest until the DM confirms', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Raise from the dead' }));
   await waitFor(() => expect(raiseWithLongRest).toHaveBeenCalledWith('ash-hero'));
 });
+
+it('asks the DM before a rest at 0 Hit Points, and gives the same one on Yes', async () => {
+  rest.mockResolvedValueOnce({ ok: false, error: "Ash's hero is at 0 Hit Points", atZero: true });
+  await openMenu("Ash's hero");
+  await userEvent.click(await screen.findByRole('button', { name: 'Long rest' }));
+  expect(await screen.findByText('Rest at 0 Hit Points?')).toBeInTheDocument();
+  expect(rest).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole('button', { name: 'Give the rest' }));
+  await waitFor(() =>
+    expect(rest).toHaveBeenLastCalledWith('ash-hero', 'long', undefined, undefined, true)
+  );
+});

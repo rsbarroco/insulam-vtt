@@ -3,7 +3,8 @@
 // Allows editing characters for any game system
 // ============================================
 
-import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { canEditCharacterIn, characterEditRefusal } from '@/services/permissions';
 import { useParams, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -29,7 +30,7 @@ import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
 import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 
-const CharacterFigureDialog = lazy(() => import('@/components/figures/CharacterFigureDialog'));
+const CharacterFigureDialog = lazyPart(() => import('@/components/figures/CharacterFigureDialog'));
 
 export default function CharacterEditorPage() {
   const { id } = useParams<{ id: string }>();

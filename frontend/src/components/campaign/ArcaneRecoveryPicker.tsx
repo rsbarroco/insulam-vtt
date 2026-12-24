@@ -10,6 +10,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
+import NumberField from '@/components/ui/NumberField';
 
 interface ArcaneRecoveryPickerProps {
   anchorX: number;
@@ -58,17 +59,13 @@ export default function ArcaneRecoveryPicker({
       {LEVELS.map((level) => (
         <label key={level} className="flex items-center justify-between gap-2 text-sm text-ink">
           Level {level} slots
-          <input
-            type="number"
+          <NumberField
             min={0}
             max={9}
             value={counts[level] ?? 0}
-            onChange={(event) =>
-              setCounts((now) => ({
-                ...now,
-                [level]: Math.max(0, Math.min(9, Number(event.target.value) || 0)),
-              }))
-            }
+            onChange={(count) => {
+              if (count >= 0 && count <= 9) setCounts((now) => ({ ...now, [level]: count }));
+            }}
             className="input-cozy text-sm py-1 w-16"
           />
         </label>

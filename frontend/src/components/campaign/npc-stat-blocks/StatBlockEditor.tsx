@@ -4,8 +4,8 @@
  * all stat block fields. Used inside the NpcQuickEditor panel.
  */
 
-import { useId, useState, useCallback } from 'react';
-import { Plus, X, ChevronDown, ChevronRight } from 'lucide-react';
+import { useState, useCallback } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { NpcStatBlock } from '@/types';
 import { ABILITY_KEYS, CHALLENGE_RATINGS } from '@/utils/rules/dnd5e';
 import ProficiencyEditor from './ProficiencyEditor';
@@ -13,8 +13,9 @@ import Pf2eProficiencyEditor from './Pf2eProficiencyEditor';
 import { changeAbilitiesOrRating } from './statBlockProficiency';
 import { readAttributeModifiers, setAttributeModifier } from './pf2eStatBlock';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
-import { ActionReadingLine, ActionTemplates, ReadingHelp } from './ActionReading';
-import { READ_LISTS, useActionReadings, type EntryReading } from './useActionReadings';
+import ActionListEditor, { type ActionEntry } from './ActionListEditor';
+import { READ_LISTS, useActionReadings } from './useActionReadings';
+import NumberField from '@/components/ui/NumberField';
 
 interface StatBlockEditorProps {
   statBlock: NpcStatBlock;
@@ -32,8 +33,6 @@ interface StatBlockEditorProps {
    */
   campaignId?: string | null;
 }
-
-type ActionEntry = { name: string; description: string };
 
 export default function StatBlockEditor({
   statBlock,
@@ -127,10 +126,10 @@ export default function StatBlockEditor({
           <div className="grid grid-cols-3 gap-2">
             <div>
               <label className="text-[10px] text-ink-muted block mb-0.5">AC</label>
-              <input
-                type="number"
+              <NumberField
+                aria-label="AC"
                 value={statBlock.ac}
-                onChange={(e) => update({ ac: parseInt(e.target.value, 10) || 0 })}
+                onChange={(ac) => update({ ac })}
                 className="input-cozy input-cozy-number w-full text-xs text-center"
               />
             </div>
@@ -208,16 +207,13 @@ export default function StatBlockEditor({
           {ABILITY_KEYS.map((ab) => (
             <div key={ab} className="text-center">
               <label className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{ab}</label>
-              <input
-                type="number"
+              <NumberField
                 aria-label={`${ab} modifier`}
                 min={-10}
                 max={20}
                 value={pf2eModifiers[ab]}
-                onChange={(e) => {
-                  const parsed = parseInt(e.target.value, 10);
-                  onChange(setAttributeModifier(statBlock, ab, Number.isFinite(parsed) ? parsed : 0));
-                }}
+                fallback={0}
+                onChange={(value) => onChange(setAttributeModifier(statBlock, ab, value))}
                 className="input-cozy input-cozy-number w-full text-xs text-center"
               />
             </div>
@@ -229,10 +225,11 @@ export default function StatBlockEditor({
           {(['str', 'dex', 'con', 'int', 'wis', 'cha'] as const).map((ab) => (
             <div key={ab} className="text-center">
               <label className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{ab}</label>
-              <input
-                type="number"
+              <NumberField
+                aria-label={`${ab} score`}
                 value={statBlock.abilities[ab]}
-                onChange={(e) => updateAbility(ab, parseInt(e.target.value, 10) || 10)}
+                fallback={10}
+                onChange={(value) => updateAbility(ab, value)}
                 className="input-cozy input-cozy-number w-full text-xs text-center"
               />
             </div>
@@ -343,77 +340,5 @@ function SectionHeader({
       {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
       {title}
     </button>
-  );
-}
-
-
-function ActionListEditor({
-  items,
-  onChange,
-  readings,
-}: {
-  items: ActionEntry[];
-  onChange: (updated: ActionEntry[]) => void;
-  /** What combat reads of the entry at an index. Left out where combat reads nothing. */
-  readings?: (index: number) => EntryReading;
-}) {
-  const full = items.length >= STAT_BLOCK_LIMITS.maxListEntries;
-  const readingId = useId();
-  const addItem = () => onChange([...items, { name: '', description: '' }]);
-
-  const updateItem = (idx: number, changes: Partial<ActionEntry>) => {
-    const updated = items.map((item, i) => (i === idx ? { ...item, ...changes } : item));
-    onChange(updated);
-  };
-
-  const removeItem = (idx: number) => {
-    onChange(items.filter((_, i) => i !== idx));
-  };
-
-  return (
-    <div className="pl-1 space-y-1.5">
-      {readings && <ReadingHelp />}
-      {items.map((item, i) => (
-        <div key={i} className="flex gap-1 items-start">
-          <div className="flex-1 space-y-0.5">
-            <input
-              type="text"
-              value={item.name}
-              onChange={(e) => updateItem(i, { name: e.target.value })}
-              placeholder="Ability name"
-              maxLength={STAT_BLOCK_LIMITS.maxEntryNameLength}
-              className="input-cozy w-full text-xs font-semibold"
-            />
-            <textarea
-              value={item.description}
-              onChange={(e) => updateItem(i, { description: e.target.value })}
-              placeholder="Description..."
-              maxLength={STAT_BLOCK_LIMITS.maxEntryDescriptionLength}
-              rows={readings ? 3 : 2}
-              aria-describedby={readings ? `${readingId}-${i}` : undefined}
-              className={`input-cozy w-full text-xs ${readings ? 'resize-y' : 'resize-none'}`}
-            />
-            {readings && <ActionReadingLine id={`${readingId}-${i}`} reading={readings(i)} />}
-          </div>
-          <button
-            type="button"
-            onClick={() => removeItem(i)}
-            className="p-1 mt-1 text-ink-muted hover:text-danger-ink transition-colors shrink-0"
-            title="Remove"
-          >
-            <X className="w-3 h-3" />
-          </button>
-        </div>
-      ))}
-      <button
-        type="button"
-        onClick={addItem}
-        disabled={full}
-        className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-brand-ink/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        <Plus className="w-3 h-3" /> Add entry
-      </button>
-      {readings && <ActionTemplates disabled={full} onAdd={(entry) => onChange([...items, entry])} />}
-    </div>
   );
 }

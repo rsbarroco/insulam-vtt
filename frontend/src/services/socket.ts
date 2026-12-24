@@ -785,11 +785,11 @@ class SocketClient {
     return this.askFor<CombatCheckAck>('combat.check', check, check.ask ? CALLED_ROLL_TIMEOUT_MS : REACTION_ROLL_TIMEOUT_MS, 'No answer from the server');
   }
 
-  /** A D&D 5e character rests: `short` spends one Hit Point Die and heals, `long` (the DM's) gives everything back. */
-  rest(characterId: string, kind: 'short' | 'shortFinish' | 'long' | 'magicalCunning', recover?: number[], restore?: true): Promise<CombatRestAck> {
+  /** A D&D 5e character rests: `short` spends one Hit Point Die and heals, `long` (the DM's) gives everything back. `evenAtZero`: the DM's word for one with no Hit Point to start it with. */
+  rest(characterId: string, kind: 'short' | 'shortFinish' | 'long' | 'magicalCunning', recover?: number[], restore?: true, evenAtZero?: true): Promise<CombatRestAck> {
     return this.askFor<CombatRestAck>(
       'combat.rest',
-      { characterId, kind, ...(recover ? { recover } : {}), ...(restore ? { restore } : {}) },
+      { characterId, kind, ...(recover ? { recover } : {}), ...(restore ? { restore } : {}), ...(evenAtZero ? { evenAtZero } : {}) },
       ROLL_ANSWER_TIMEOUT_MS,
       'No answer from the server'
     );
@@ -826,6 +826,11 @@ class SocketClient {
   /** The acting token takes the Help action against a creature within 5 feet: an ally's next attack on it has Advantage. */
   help(helperId: string, targetId: string): Promise<CombatHelpAck> {
     return this.askFor<CombatHelpAck>('combat.help', { helperId, targetId }, ROLL_ANSWER_TIMEOUT_MS, 'No answer from the server');
+  }
+
+  /** The helper gives first aid to a creature at 0 Hit Points within 5 feet: a Medicine check, and Stable on a success. */
+  firstAid(helperId: string, targetId: string): Promise<CombatCheckAck> {
+    return this.resolveCheck({ tokenId: helperId, firstAid: targetId });
   }
 
   /** The acting token readies one of its attacks against a creature, for a trigger; it is made later with the reaction. */

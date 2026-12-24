@@ -34,6 +34,8 @@ export interface OtherAction {
   spent?: string;
   /** The server refuses it: the row cannot be opened. */
   refused?: boolean;
+  /** What the target needs most now: listed before the attacks. */
+  first?: boolean;
   run: () => void;
 }
 
@@ -158,7 +160,8 @@ export default function ActionList({
       !searching ||
       `${other.name} ${other.detail}`.toLowerCase().includes(typed.trim().toLowerCase())
   );
-  const readyOthers = shownOthers.filter((other) => !other.spent);
+  const urgent = shownOthers.filter((other) => other.first && !other.spent);
+  const readyOthers = shownOthers.filter((other) => !other.first && !other.spent);
   const spentOthers = shownOthers.filter((other) => other.spent);
   const spentCount = spent.length + spentOthers.length;
   const openSpent = showSpent || searching || (usable.length === 0 && spent.length > 0);
@@ -234,6 +237,7 @@ export default function ActionList({
           className="input-cozy sticky top-0 z-10 w-full py-1 text-sm"
         />
       )}
+      {urgent.length > 0 && <ul>{urgent.map(otherRow)}</ul>}
       {groups.map((group) => (
         <section key={group.key} aria-label={group.label}>
           <h3 className={heading}>{group.label}</h3>

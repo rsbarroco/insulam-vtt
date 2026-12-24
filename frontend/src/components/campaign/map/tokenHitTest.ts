@@ -63,6 +63,16 @@ export function isTokenDead(
   return downState(effectiveTokenHp(token, characterHpCache), Boolean(token.characterId)) === 'dead';
 }
 
+/** Whether a character is at 0 hit points and making death saves: who can be given first aid. */
+export function isTokenDying(
+  token: Token,
+  characterHpCache: Record<string, CharacterHpInfo>
+): boolean {
+  return (
+    downState(effectiveTokenHp(token, characterHpCache), Boolean(token.characterId)) === 'dying'
+  );
+}
+
 /**
  * What a viewer is allowed to see of the map.
  *

@@ -37,6 +37,10 @@ const plain = (name: string): string =>
 const BY_NAME = new Map<string, MadeFigure>(
   MONSTER_ROWS.map(([name, parts, colours]) => [plain(name), toFigure(parts, colours)])
 );
+/** Every drawn creature with what it is called, in the order of the alphabet: the DM's to choose from. */
+export const DRAWN_CREATURES: ReadonlyArray<{ name: string; figure: MadeFigure }> = MONSTER_ROWS.map(
+  ([name]) => ({ name, figure: BY_NAME.get(plain(name))! })
+).sort((a, b) => a.name.localeCompare(b.name));
 // The dragon Summon Dragon calls is a spirit, and no ghost.
 BY_NAME.set('draconic spirit', BY_NAME.get('young silver dragon')!);
 

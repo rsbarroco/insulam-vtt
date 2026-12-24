@@ -240,4 +240,27 @@ describe('combat.rest', () => {
     expect((await ask(dm, 'combat.rest', { characterId: heroCharacterId, kind: 'long', raiseDead: true })).ok).toBe(true);
     expect((await heroData()).hp.current).toBe(30);
   });
+
+  it('starts no rest at 0 Hit Points, for a player, and asks the DM', async () => {
+    const down = {
+      ...heroSheet(), hp: { current: 0, maximum: 30, temporary: 0 }, deathSaves: { successes: 3, failures: 0 },
+      hitDice: [{ class: 'Fighter', die: 'd10', total: '3d10', maximum: 3, remaining: 2 }],
+    };
+    await prisma.character.update({ where: { id: heroCharacterId }, data: { data: toJson(down) } });
+    const error = 'Hero is at 0 Hit Points, and a rest cannot be started with less than 1';
+    for (const kind of ['short', 'shortFinish']) {
+      expect(await ask(player, 'combat.rest', { characterId: heroCharacterId, kind })).toEqual({ ok: false, error });
+      // The DM's word is the DM's alone.
+      expect((await ask(player, 'combat.rest', { characterId: heroCharacterId, kind, evenAtZero: true })).ok).toBe(false);
+    }
+    const refused = waitForEvent<{ message: string }>(player, 'error');
+    player.emit('character.hitdice.spend', { characterId: heroCharacterId, index: 0 });
+    expect((await refused).message).toBe('A rest cannot be started at 0 Hit Points, so no hit die can be spent');
+    expect((await heroData()).hitDice[0].remaining).toBe(2);
+
+    expect(await ask(dm, 'combat.rest', { characterId: heroCharacterId, kind: 'long' })).toEqual({ ok: false, error, atZero: true });
+    expect((await heroData()).hp.current).toBe(0);
+    expect((await ask(dm, 'combat.rest', { characterId: heroCharacterId, kind: 'long', evenAtZero: true })).ok).toBe(true);
+    expect((await heroData()).hp.current).toBe(30);
+  });
 });

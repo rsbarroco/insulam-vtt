@@ -7,7 +7,7 @@
 // ============================================
 
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownLeft, ArrowDownRight, ArrowUpLeft, ArrowUpRight, Swords } from 'lucide-react';
+import { ArrowDownLeft, ArrowDownRight, ArrowUpLeft, ArrowUpRight, HeartPulse, Swords } from 'lucide-react';
 import { useCharacterHp, useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { canEditCharacter } from '@/services/permissions';
@@ -41,6 +41,8 @@ interface TacticalTokenControlsProps {
   /** The tokens this viewer may attack this one with. */
   attackers: readonly Token[];
   onAttackWith: (attacker: Token) => void;
+  /** Those of them beside it, while it is dying: who may give it first aid. */
+  helpers: readonly Token[];
 }
 
 export default function TacticalTokenControls({
@@ -48,6 +50,7 @@ export default function TacticalTokenControls({
   view,
   attackers,
   onAttackWith,
+  helpers,
 }: TacticalTokenControlsProps) {
   const opened = menu.open!.token;
   // Its numbers and marks as they are now, not as they were when it opened.
@@ -112,8 +115,29 @@ export default function TacticalTokenControls({
   const speed = readSpeedOverride(token);
   const printedSpeed = walkingSpeedFromLine(token.statBlock?.speed);
 
+  const giveFirstAid = async (helper: Token) => {
+    menu.dismiss();
+    const answer = await socket?.firstAid(helper.id, token.id);
+    if (!answer) return;
+    if (answer.ok) showToast(answer.summary, answer.success ? 'success' : 'info');
+    else showToast(answer.error, 'error');
+  };
+
   return (
     <>
+      {helpers.map((helper) => (
+        <TokenMenuItem
+          key={helper.id}
+          tone="accent"
+          className="flex items-center gap-2 font-medium"
+          onClick={() => void giveFirstAid(helper)}
+        >
+          <HeartPulse className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 wrap-break-word">
+            Give first aid with {tokenDisplayName(helper)}
+          </span>
+        </TokenMenuItem>
+      ))}
       {attackers.map((attacker) => (
         <TokenMenuItem
           key={attacker.id}

@@ -35,6 +35,7 @@ import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/Slide
 import { apiErrorMessage } from '@/utils/errors';
 import { isCampaignOwner } from '@/utils/campaignRoles';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
+import NumberField from '@/components/ui/NumberField';
 
 interface CampaignSettingsModalProps {
   isOpen: boolean;
@@ -493,15 +494,13 @@ export default function CampaignSettingsModal({
                     Cooldown duration <span className="font-normal text-warm-gray">(seconds)</span>
                   </label>
                   <div className="flex items-center gap-3">
-                    <input
+                    <NumberField
                       id="cs-cooldown-seconds"
-                      type="number"
                       min={1}
                       max={300}
                       value={chatCooldownSeconds}
-                      onChange={(e) => {
-                        const v = Math.max(1, Math.min(300, Number(e.target.value)));
-                        setChatCooldownSeconds(v);
+                      onChange={(v) => {
+                        if (v >= 1 && v <= 300) setChatCooldownSeconds(v);
                       }}
                       className="input-cozy w-28"
                     />

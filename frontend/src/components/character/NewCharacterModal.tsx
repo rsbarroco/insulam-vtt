@@ -3,7 +3,8 @@
  * Modal dialog for creating a new character with game system templates
  */
 
-import { lazy, Suspense, useState, FormEvent, useEffect, useRef } from 'react';
+import { Suspense, useState, FormEvent, useEffect, useRef } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { Loader2, PersonStanding, User, Sparkles } from 'lucide-react';
 import { Modal } from '@/components/ui';
 import { Character, GameSystem, Campaign } from '@/types';
@@ -17,7 +18,7 @@ import { initialState, stillToChoose, toChoices, toDraft, type BuilderState } fr
 import type { DndRulesCatalogue } from '@/types';
 import { firstFigure } from '@/figures/characterFigure';
 
-const FigureEditor = lazy(() => import('@/components/figures/FigureEditor'));
+const FigureEditor = lazyPart(() => import('@/components/figures/FigureEditor'));
 
 /** The template choice that builds the sheet by the campaign's D&D rules, instead of copying a starter sheet. */
 const GUIDED = 'guided';

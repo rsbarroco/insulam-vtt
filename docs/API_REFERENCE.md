@@ -628,6 +628,8 @@ Create a new token template.
 }
 ```
 
+`figure` is how the token stands in the tactical view: `null` for none, a picture, or a made figure, which may be one of the drawn creatures. A token placed from the template takes it. Players are sent a token's figure as it is stored, except for a token whose identity is obscured. Creatures (below) take the same field.
+
 ---
 
 ### `PUT /api/campaigns/:campaignId/token-templates/:id`

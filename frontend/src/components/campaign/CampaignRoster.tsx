@@ -5,7 +5,8 @@
  */
 
 import { HP_HUES, TEMP_HP_FILL, hpTier, hueColour } from '@/utils/tokenColours';
-import { lazy, Suspense, useState, useEffect, useEffectEvent, useRef } from 'react';
+import { Suspense, useState, useEffect, useEffectEvent, useRef } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { freeSpotNearMiddle } from '@/utils/placement';
@@ -31,8 +32,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { CampaignRole, GameSystem, Character, RosterMember } from '@/types';
 import { TokenLayer } from '@/types';
 
-const CharacterFigureDialog = lazy(() => import('@/components/figures/CharacterFigureDialog'));
-const LevelUpDialog = lazy(() => import('@/components/character/dnd/LevelUpDialog'));
+const CharacterFigureDialog = lazyPart(() => import('@/components/figures/CharacterFigureDialog'));
+const LevelUpDialog = lazyPart(() => import('@/components/character/dnd/LevelUpDialog'));
 
 export default function CampaignRoster() {
   const { campaign, currentMap, userRole } = useCampaign();
@@ -65,6 +66,8 @@ export default function CampaignRoster() {
   const fighting = useGameStore((s) => s.combat.active);
   /** A dead character the DM gave a Long Rest, until it is confirmed. */
   const [raising, setRaising] = useState<{ characterId: string; error: string } | null>(null);
+  /** A rest the DM gave a character at 0 Hit Points, until it is confirmed. */
+  const [restAtZero, setRestAtZero] = useState<{ error: string; give: () => void } | null>(null);
   /** A rest the DM chose during a fight, until it is confirmed. */
   const [restInFight, setRestInFight] = useState<(() => void) | null>(null);
 
@@ -249,9 +252,19 @@ export default function CampaignRoster() {
     }
     await rest(characterId, kind, restore);
   };
-  const rest = async (characterId: string, kind: 'short' | 'shortFinish' | 'long' | 'magicalCunning', restore?: true) => {
+  const rest = async (characterId: string, kind: 'short' | 'shortFinish' | 'long' | 'magicalCunning', restore?: true, recover?: number[], evenAtZero?: true) => {
     if (!socket) return;
-    const answer = restore ? await socket.rest(characterId, kind, undefined, true) : await socket.rest(characterId, kind);
+    const answer = evenAtZero
+      ? await socket.rest(characterId, kind, recover, restore, true)
+      : restore
+        ? await socket.rest(characterId, kind, undefined, true)
+        : recover
+          ? await socket.rest(characterId, kind, recover)
+          : await socket.rest(characterId, kind);
+    // A rest starts with at least 1 Hit Point, unless the DM says so knowingly.
+    if (!answer.ok && answer.atZero) {
+      return setRestAtZero({ error: answer.error, give: () => void rest(characterId, kind, restore, recover, true) });
+    }
     // A Long Rest leaves the dead out, unless the DM says so knowingly.
     if (!answer.ok && answer.dead) return setRaising({ characterId, error: answer.error });
     showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'success' : 'error');
@@ -572,9 +585,7 @@ export default function CampaignRoster() {
           onRecover={(levels) => {
             const { characterId } = recoveryPicker;
             setRecoveryPicker(null);
-            void socket?.rest(characterId, 'shortFinish', levels).then((answer) => {
-              showToast(answer.ok ? answer.summary : answer.error, answer.ok ? 'success' : 'error');
-            });
+            void rest(characterId, 'shortFinish', undefined, levels);
           }}
           onClose={() => setRecoveryPicker(null)}
         />
@@ -635,6 +646,19 @@ export default function CampaignRoster() {
           restInFight?.();
         }}
         onCancel={() => setRestInFight(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={restAtZero !== null}
+        title="Rest at 0 Hit Points?"
+        message={`${restAtZero?.error ?? ''}. Give this one all the same?`}
+        confirmLabel="Give the rest"
+        variant="warning"
+        onConfirm={() => {
+          setRestAtZero(null);
+          restAtZero?.give();
+        }}
+        onCancel={() => setRestAtZero(null)}
       />
 
       <ConfirmDialog

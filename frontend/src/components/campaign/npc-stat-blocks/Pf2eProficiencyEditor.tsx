@@ -23,6 +23,7 @@ import {
   isPf2eImplausible,
   setPf2eBonus,
 } from './pf2eStatBlock';
+import NumberField from '@/components/ui/NumberField';
 
 interface Pf2eProficiencyEditorProps {
   statBlock: NpcStatBlock;
@@ -55,16 +56,13 @@ export default function Pf2eProficiencyEditor({
     return (
       <div key={key} className="flex items-center gap-1.5 py-0.5">
         <span className="flex-1 truncate text-[11px] text-ink">{label}</span>
-        <input
-          type="number"
+        <NumberField
           aria-label={`${label} modifier`}
           value={value}
           min={MIN_PF2E_BONUS}
           max={MAX_PF2E_BONUS}
-          onChange={(e) => {
-            const parsed = parseInt(e.target.value, 10);
-            onChange(setPf2eBonus(statBlock, kind, key, Number.isFinite(parsed) ? parsed : 0));
-          }}
+          fallback={0}
+          onChange={(bonus) => onChange(setPf2eBonus(statBlock, kind, key, bonus))}
           title={
             implausible
               ? `Unusual for a level ${level} creature — check against the benchmark tables`

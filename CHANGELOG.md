@@ -37,6 +37,10 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **A spell browser in the D&D sheet editor.** **Browse Spells** and **Browse Cantrips** search the 339 spells of the SRD 5.2.1 by name, level and class, show each one's text, and add it to the sheet with its level, Ritual and Concentration filled in. Typing a spell by hand still works.
 - **The stat block editor says what combat reads from each action** of a D&D 5e creature, or that it is text only, as the DM types. New actions can start from a template: a melee attack, a ranged attack, or a save with an area.
 
+- **First aid in a click.** On a character at 0 hit points, the attack menu of an ally beside it offers **Give first aid**: the Help action, with a Medicine check the server rolls, and Stable on a success. It was worked by hand from the sheet.
+- **The DM can choose a drawn creature as a token's figure,** which players then see, whatever the token is called: in Edit Token, the Creature Library and the token templates. A token whose identity is obscured still shows them nothing.
+- **The Creature Library's own form says what combat reads from each action,** and has the templates, as Edit Token does.
+
 ### Changed
 
 - **The initiative order, the dice log and the chat no longer name a creature a player cannot see.** One under fog, in the dark or behind a wall is left out of that player's order, with its Hit Points and its turn, and joins it when it comes into view. Lines of the fight that name it are not sent to them, nor shown later in the history; a blow from it reads *Unknown creature*. Lines logged before this update stay as they were. The party is listed for everyone. A creature the DM picks up out of the players' sight is no longer shown to them while the DM points at a target with it.
@@ -50,6 +54,7 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **A Long Rest does not raise the dead by itself.** The roster asks the DM to confirm it for a dead character, and the rest for all creatures on a map leaves the dead out. A player's healing does not raise them either.
 - **The sample adventure's scenes count in the rules,** and its lamps and fires give their own light.
 - **PostgreSQL 18.** The database runs `postgres:18-alpine`, and the backend image carries the PostgreSQL 18 client tools for backups and restores, on the current Alpine. The backend image had been held on Alpine 3.22, which stops receiving security fixes on 1 May 2027, because it was the last Alpine with tools close to PostgreSQL 15. A one-shot `database-upgrade` container copies an existing PostgreSQL 15 database across on the first start.
+- **A character at 0 hit points cannot start a rest,** or spend a Hit Die. The DM is asked, and may give it all the same; the party's Long Rest leaves such a character out and names it.
 
 ### Fixed
 
@@ -78,6 +83,11 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **"Roll your initiative" leaves a player's row once they have rolled.**
 - **Preview Player View no longer lies over the turn bar in the top-down view.** It is in the toolbar.
 - **A roll the DM asked a player for closes when the table goes to another scene,** and the player is told.
+- **A page left open during an upgrade no longer fails when it needs a part of the old version.** It loads itself again once when nothing would be lost, and otherwise says that a new version is out, with a **Reload** button and the rest of the page still in place.
+- **A Stable character that takes damage makes death saves again.** It stayed Stable while its failures counted up.
+- **Number boxes can be emptied and typed anew** in the creature, token, template, map and campaign settings forms, which corrected each keystroke.
+- **On a phone, a message no longer covers "Back to the map".**
+- **Add to Initiative is not offered for a creature already in the order,** where it was refused.
 
 ---
 

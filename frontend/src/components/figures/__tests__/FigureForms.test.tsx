@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ROUND_MARKER } from '@/figures/standIn';
+import { suggestMonster } from '@/figures/suggestMonster';
 import type { Figure } from '@/figures/types';
 import { useGameStore } from '@/stores/gameStore';
 import { TokenLayer, TokenType, type Token, type TokenTemplate } from '@/types';
@@ -186,4 +187,22 @@ it('says when a creature is drawn for the DM alone, by the type in its stat bloc
     } as unknown as Token['statBlock'],
   });
   expect(screen.getByText(/Players see a round marker until you give it a figure/)).toBeInTheDocument();
+});
+
+it('shows players the figure the DM sees by its type, once the DM says so', async () => {
+  edit({
+    ...goblin,
+    name: 'Hooded Stranger',
+    statBlock: {
+      system: 'dnd5e',
+      creatureType: 'Medium Undead',
+      abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    } as unknown as Token['statBlock'],
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Show players this one' }));
+  await waitFor(() =>
+    expect(api.updateToken).toHaveBeenCalledWith('c1', 'm1', 'goblin', {
+      figure: suggestMonster({ name: 'Zombie' })!.figure,
+    })
+  );
 });

@@ -1,5 +1,5 @@
 // ============================================
-// FigureEditor — the two ways to a figure, and back to the round marker
+// FigureEditor — the ways to a figure, and back to the round marker
 //
 // The body of FigureDialog, without the dialog, so a dialog that is already
 // open (the character builder) can show it as a step of its own.
@@ -8,9 +8,11 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Circle } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { isCreatureFigure } from '@/figures/standIn';
 import type { Figure, FigureRecipe } from '@/figures/types';
 import { cn } from '@/utils/cn';
 import { apiErrorMessage, errorMessage } from '@/utils/errors';
+import FigureCreatureTab from './FigureCreatureTab';
 import FigureMaker from './FigureMaker';
 import FigurePictureTab from './FigurePictureTab';
 
@@ -21,6 +23,8 @@ export interface FigureEditorProps {
   /** What the maker starts from when there is no made figure yet. */
   suggestion?: FigureRecipe;
   campaignId?: string | null;
+  /** Offer the drawn creatures too: for the DM's tokens, not for a character. */
+  creatures?: boolean;
   /** Something to know before changing it. */
   note?: string;
   /** Null is the round marker. Rejects when it is not stored; the reason is shown here. */
@@ -30,31 +34,39 @@ export interface FigureEditorProps {
   onBusyChange?(busy: boolean): void;
 }
 
-const WAYS = [
+type Way = 'picture' | 'made' | 'creature';
+const WAYS: ReadonlyArray<{ id: Way; label: string }> = [
+  { id: 'creature', label: 'Choose a creature' },
   { id: 'picture', label: 'Upload a picture' },
   { id: 'made', label: 'Make a character' },
-] as const;
+];
 
 export default function FigureEditor({
   value,
   name,
   suggestion,
   campaignId,
+  creatures = false,
   note,
   onSave,
   onCancel,
   cancelLabel = 'Cancel',
   onBusyChange,
 }: FigureEditorProps) {
-  const [way, setWay] = useState<Figure['kind']>(value?.kind ?? (suggestion ? 'made' : 'picture'));
-  // Each way is kept once opened, so looking at the other loses nothing.
-  const [visited, setVisited] = useState<ReadonlySet<Figure['kind']>>(() => new Set([way]));
+  const ways = creatures ? WAYS : WAYS.filter(({ id }) => id !== 'creature');
+  const creature = value?.kind === 'made' && isCreatureFigure(value) ? value.recipe : null;
+  const [way, setWay] = useState<Way>(() => {
+    if (creatures && (creature || !value)) return 'creature';
+    return value?.kind ?? (suggestion ? 'made' : 'picture');
+  });
+  // Each way is kept once opened, so looking at another loses nothing.
+  const [visited, setVisited] = useState<ReadonlySet<Way>>(() => new Set([way]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
   const uid = useId();
 
-  const open = (kind: Figure['kind']) => {
+  const open = (kind: Way) => {
     setWay(kind);
     setVisited((before) => new Set(before).add(kind));
     setError(null);
@@ -78,8 +90,8 @@ export default function FigureEditor({
   const move = (event: KeyboardEvent, index: number) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    const to = 1 - index;
-    open(WAYS[to].id);
+    const to = (index + (event.key === 'ArrowRight' ? 1 : ways.length - 1)) % ways.length;
+    open(ways[to].id);
     tabs.current[to]?.focus();
   };
 
@@ -90,9 +102,9 @@ export default function FigureEditor({
         <div
           role="tablist"
           aria-label="Ways to a figure"
-          className="flex gap-1 rounded-cozy bg-surface p-1"
+          className="flex flex-wrap gap-1 rounded-cozy bg-surface p-1"
         >
-          {WAYS.map(({ id, label }, index) => (
+          {ways.map(({ id, label }, index) => (
             <button
               key={id}
               ref={(element) => {
@@ -137,7 +149,7 @@ export default function FigureEditor({
         </p>
       )}
 
-      {WAYS.map(({ id }) => (
+      {ways.map(({ id }) => (
         <div
           key={id}
           role="tabpanel"
@@ -146,7 +158,16 @@ export default function FigureEditor({
           hidden={way !== id}
         >
           {visited.has(id) &&
-            (id === 'picture' ? (
+            (id === 'creature' ? (
+              <FigureCreatureTab
+                value={creature}
+                name={name}
+                busy={busy}
+                onSave={(figure) => void save(async () => figure)}
+                onCancel={onCancel}
+                cancelLabel={cancelLabel}
+              />
+            ) : id === 'picture' ? (
               <FigurePictureTab
                 value={value?.kind === 'picture' ? value : null}
                 name={name}
@@ -158,7 +179,7 @@ export default function FigureEditor({
               />
             ) : (
               <FigureMaker
-                value={value?.kind === 'made' ? value.recipe : null}
+                value={value?.kind === 'made' && !creature ? value.recipe : null}
                 suggestion={suggestion}
                 busy={busy}
                 onSave={(recipe) => void save(async () => ({ kind: 'made', recipe }))}

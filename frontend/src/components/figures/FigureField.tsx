@@ -2,7 +2,8 @@
 // FigureField — a figure in one of the DM's forms: what it is, and a button
 // ============================================
 
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { PersonStanding } from 'lucide-react';
 import { figureThumbnail } from '@/figures/figureThumbnail';
 import { isRoundMarker, ROUND_MARKER } from '@/figures/standIn';
@@ -10,7 +11,7 @@ import type { Figure } from '@/figures/types';
 import { apiErrorMessage } from '@/utils/errors';
 import { cn } from '@/utils/cn';
 
-const FigureDialog = lazy(() => import('./FigureDialog'));
+const FigureDialog = lazyPart(() => import('./FigureDialog'));
 
 interface FigureFieldProps {
   value: Figure | null | undefined;
@@ -54,10 +55,10 @@ export default function FigureField({
   const chosen = isRoundMarker(value) ? null : value;
   const suggested = value ? null : standIn;
   const [refused, setRefused] = useState('');
-  const switchMarker = async () => {
+  const store = async (figure: Figure | null) => {
     setRefused('');
     try {
-      await onSave(suggested ? ROUND_MARKER : null);
+      await onSave(figure);
     } catch (error) {
       setRefused(apiErrorMessage(error) || 'Could not save that');
     }
@@ -84,10 +85,19 @@ export default function FigureField({
         >
           {chosen ? 'Change the figure' : 'Give it a figure'}
         </button>
+        {suggested && standInForDmOnly && (
+          <button
+            type="button"
+            onClick={() => void store(suggested)}
+            className="ml-2 mt-1 min-h-8 rounded-cozy px-2 py-1 font-medium text-brand-ink hover:bg-brand/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            Show players this one
+          </button>
+        )}
         {standIn && !chosen && (
           <button
             type="button"
-            onClick={() => void switchMarker()}
+            onClick={() => void store(suggested ? ROUND_MARKER : null)}
             className="ml-2 mt-1 min-h-8 rounded-cozy px-2 py-1 font-medium text-brand-ink hover:bg-brand/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
           >
             {suggested
@@ -109,6 +119,7 @@ export default function FigureField({
             value={chosen ?? null}
             name={name}
             campaignId={campaignId}
+            creatures
             note={note}
             onSave={async (figure) => {
               await onSave(figure);

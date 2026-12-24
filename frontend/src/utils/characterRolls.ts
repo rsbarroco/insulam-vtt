@@ -246,7 +246,7 @@ function extractDnd5eRolls(data: DnD5eCharacterData): CharacterRolls {
   if (Array.isArray(data.hitDice)) {
     const con = data.stats?.constitution?.modifier ?? 0;
     data.hitDice.forEach((hd, index) => {
-      if (!canSpendHitDie(hd)) return;
+      if (!canSpendHitDie(hd, data.hp)) return;
       const die = hitDieExpression(hd);
       if (die === null) return;
       const max = hitDiceMaximum(hd);

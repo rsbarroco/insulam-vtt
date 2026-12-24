@@ -12,7 +12,7 @@ import FigureEditor, { type FigureEditorProps } from './FigureEditor';
 
 interface FigureDialogProps extends Pick<
   FigureEditorProps,
-  'value' | 'name' | 'suggestion' | 'campaignId' | 'note'
+  'value' | 'name' | 'suggestion' | 'campaignId' | 'creatures' | 'note'
 > {
   /** Stores the figure; the dialog stays open with the reason when it rejects. */
   onSave(figure: Figure | null): Promise<void>;

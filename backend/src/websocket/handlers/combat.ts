@@ -32,6 +32,7 @@ import { randomUUID } from 'crypto';
 import { fateLabel, offerFate } from './fate';
 import { brutalMark, giveHalfMove, offerVitality, shelterOf, slipsAway, smiteOfProtection, staggeredSave, sundered, useSundering } from './martialFeatures';
 import { featureUsed, useFeatureThisTurn } from '../featureTurns';
+import { FIRST_AID_DC, firstAidPatient, stabilize } from './firstAid';
 import { noteSlotCast, payForCast, secondSlotRefusal, slotCastThisTurn } from './slotCasts';
 import { toldOf } from '../unshownNames';
 import { TOLD_TO_ALL, withTold } from '../../utils/tableLines';
@@ -6400,7 +6401,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.CHECK — A token on the current map makes an ability check: a skill, a bare ability, or the Hide action. A failed check with a DC by a Fighter with Tactical Mind waits while its controller is asked whether to add 1d10 (`combat.prompt`), and one by a level 20 Rogue with Stroke of Luck unspent while it is asked whether to turn the d20 into a 20. A Rogue with Reliable Talent treats a d20 of 9 or lower as a 10 on a check with a skill its sheet marks proficient. With `skill: 'sleightOfHand'` and `bonusAction: true` a Thief with Fast Hands makes the check as a Bonus Action on its own turn. A Lore Bard with Peerless Skill that fails is asked whether to add its Bardic Inspiration die, the use spent only on a success; and when a check with a DC succeeds, a Bard with Cutting Words on another side that sees the creature within 60 feet is asked whether to take its die off the total (a Reaction and a use of Bardic Inspiration). The server reads the bonus from the character's sheet or the stat block, rolls the d20 with the token's conditions (Disadvantage while Poisoned or Frightened, the Exhaustion penalty), compares the total with the DC when one is given, and records the roll in the dice log. The Hide action is a Dexterity (Stealth) check against DC 15 that gives the token the Invisible condition on a success and is its action on its own turn. A raging Barbarian with Primal Knowledge makes an Acrobatics, Intimidation, Perception, Stealth or Survival check with Strength when that is no worse than the skill's own ability, and one with Indomitable Might uses its Strength score for a Strength check that totals less. A Fiend Patron Warlock with a use of Dark One's Own Luck left is asked after a failed check, and after one with no DC, whether to add 1d10. The DM, or the player who controls the token. A character that fails a check against a DC while it holds Heroic Inspiration is asked (`combat.prompt`, option `Heroic Inspiration`): one d20 is rolled again, the new roll stands and the inspiration is expended. With `save` in place of a skill or ability it is a saving throw against `dc` that the DM calls for with no effect behind it (a slippery ledge): the bonus of the sheet or stat block, conditions, Aura of Protection, Bless and Bane count, and a character that fails may use Indomitable, Heroic Inspiration, Bardic Inspiration or Stroke of Luck. With `ask: true` (the DM only) the token's player is asked first (`combat.prompt`, option `Roll`), and nothing is rolled if they do not answer, or if the table goes to another map first.
+   * COMBAT.CHECK — A token on the current map makes an ability check: a skill, a bare ability, or the Hide action. A failed check with a DC by a Fighter with Tactical Mind waits while its controller is asked whether to add 1d10 (`combat.prompt`), and one by a level 20 Rogue with Stroke of Luck unspent while it is asked whether to turn the d20 into a 20. A Rogue with Reliable Talent treats a d20 of 9 or lower as a 10 on a check with a skill its sheet marks proficient. With `firstAid` (a token's id, in place of a skill) it is the Help action's first aid on a creature at 0 Hit Points within 5 feet that is neither Stable nor dead: a Wisdom (Medicine) check of DC 10 that spends the helper's action on its own turn (the DM may overrule both) and on a success makes it Stable; `combat.undo` puts it back. With `skill: 'sleightOfHand'` and `bonusAction: true` a Thief with Fast Hands makes the check as a Bonus Action on its own turn. A Lore Bard with Peerless Skill that fails is asked whether to add its Bardic Inspiration die, the use spent only on a success; and when a check with a DC succeeds, a Bard with Cutting Words on another side that sees the creature within 60 feet is asked whether to take its die off the total (a Reaction and a use of Bardic Inspiration). The server reads the bonus from the character's sheet or the stat block, rolls the d20 with the token's conditions (Disadvantage while Poisoned or Frightened, the Exhaustion penalty), compares the total with the DC when one is given, and records the roll in the dice log. The Hide action is a Dexterity (Stealth) check against DC 15 that gives the token the Invisible condition on a success and is its action on its own turn. A raging Barbarian with Primal Knowledge makes an Acrobatics, Intimidation, Perception, Stealth or Survival check with Strength when that is no worse than the skill's own ability, and one with Indomitable Might uses its Strength score for a Strength check that totals less. A Fiend Patron Warlock with a use of Dark One's Own Luck left is asked after a failed check, and after one with no DC, whether to add 1d10. The DM, or the player who controls the token. A character that fails a check against a DC while it holds Heroic Inspiration is asked (`combat.prompt`, option `Heroic Inspiration`): one d20 is rolled again, the new roll stands and the inspiration is expended. With `save` in place of a skill or ability it is a saving throw against `dc` that the DM calls for with no effect behind it (a slippery ledge): the bonus of the sheet or stat block, conditions, Aura of Protection, Bless and Bane count, and a character that fails may use Indomitable, Heroic Inspiration, Bardic Inspiration or Stroke of Luck. With `ask: true` (the DM only) the token's player is asked first (`combat.prompt`, option `Roll`), and nothing is rolled if they do not answer, or if the table goes to another map first.
    */
   socket.on('combat.check', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6412,8 +6413,8 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!parsed.success) return refuseRequest(socket, ack, parsed.error.issues[0]?.message ?? 'Invalid request');
       const { tokenId, ability, hide, mode, bonusAction } = parsed.data;
       const fastHands = bonusAction === true && !hide && parsed.data.skill === 'sleightOfHand';
-      const skill = hide ? 'stealth' : parsed.data.skill;
-      const dc = hide ? HIDE_DC : parsed.data.dc;
+      const skill = hide ? 'stealth' : parsed.data.firstAid ? 'medicine' : parsed.data.skill;
+      const dc = hide ? HIDE_DC : parsed.data.firstAid ? FIRST_AID_DC : parsed.data.dc;
 
       const { save, ask } = parsed.data;
       if (ask && socket.role !== 'DM') return refuseRequest(socket, ack, 'Only the DM calls for a roll');
@@ -6434,6 +6435,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!token || !canControlToken(socket.role, token.controlledBy, socket.userId)) {
         return refuseRequest(socket, ack, 'You can only act for your own token');
       }
+      const patient = parsed.data.firstAid ? await firstAidPatient(socket, campaignId, map, readTokens(map.tokens), token, parsed.data.firstAid) : null;
+      if (patient && 'error' in patient) return refuseRequest(socket, ack, patient.error);
+      const undo = patient ? await prepareUndo(campaignId, map.id, [token.characterId, patient.characterId]) : null;
       const sheet = await sheetOf(token, campaignId);
       if (save) {
         const made = await calledSave(io, campaignId, map.id, token, sheet, save, dc!, mode);
@@ -6597,10 +6601,17 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         useHaste(campaignId);
         await resendInitiativeState(io, campaignId);
       } else if (hide) await spendAction(io, campaignId, tokenId, 'Hide');
+      if (patient) await spendAction(io, campaignId, tokenId, 'Help');
+      const stable = patient !== null && result.success === true && (await stabilize(io, campaignId, patient.characterId!));
       // Hiding well enough to be Invisible sets what a search for the creature must beat.
-      const summary = hidden ? `${result.summary}; hidden (Invisible) until found with a Wisdom (Perception) check of DC ${result.total}` : result.summary;
+      const summary = hidden
+        ? `${result.summary}; hidden (Invisible) until found with a Wisdom (Perception) check of DC ${result.total}`
+        : patient
+          ? `First aid for ${patient.name}: ${result.summary}${stable ? `; ${patient.name} is Stable` : ''}`
+          : result.summary;
 
-      await logRoll(io, socket, campaignId, loggedD20(result.roll), token.name, summary, hiddenFromPlayers(token));
+      await logRoll(io, socket, campaignId, loggedD20(result.roll), token.name, summary, hiddenFromPlayers(token) || (patient !== null && hiddenFromPlayers(patient)));
+      if (patient) commitUndo(campaignId, undo, summary);
 
       ack?.({ ok: true, summary, total: result.total, success: result.success, reasons: result.reasons, hidden });
       logger.debug('combat.check', { campaignId, tokenId, skill, ability, total: result.total });
@@ -6611,7 +6622,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
   });
 
   /**
-   * COMBAT.REST — A D&D 5e character of the campaign rests. While a fight is on, a player's `short` and `shortFinish` are refused; the DM's are not. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A dead character (three failed death saves) is refused it with `dead: true` in the answer, unless `raiseDead: true` is sent. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends. A `long` rest with `tokenId` instead of `characterId` is a stat-block creature's (a token with no character sheet on the current map), and with `allTokens: true` every such token's on that map but the dead: Hit Points back to the maximum, Temporary Hit Points ended, the uses a day in `metadata.dailyUses` given back and its Recharge and Legendary marks cleared; the DM only, undone with `combat.undo`.
+   * COMBAT.REST — A D&D 5e character of the campaign rests. While a fight is on, a player's `short` and `shortFinish` are refused; the DM's are not. `short` spends one Hit Point Die: the server rolls it, adds the Constitution modifier, restores that many Hit Points (at least 1) and records the roll in the dice log; the character's player or the DM. `long` gives back all Hit Points, Hit Point Dice and spell slots, ends Temporary Hit Points, takes off one level of Exhaustion and clears death saves; the DM only. A dead character (three failed death saves) is refused it with `dead: true` in the answer, unless `raiseDead: true` is sent. A character at 0 Hit Points starts no rest: `short`, `shortFinish` and `long` are refused, to the DM with `atZero: true` in the answer, and the DM's `evenAtZero: true` gives it all the same. A Ranger with Tireless loses one level of Exhaustion as a Short Rest ends (`shortFinish`). `shortFinish` ends a Short Rest and gives back what features it restores, with `recover` for a Wizard's Arcane Recovery and `restore` for a Sorcerer's Sorcerous Restoration. A Warlock's Pact Magic slots come back with `shortFinish`. `magicalCunning` is a Warlock's 1-minute rite: half its Pact Magic slots, rounded up (all at level 20), once until a Long Rest; the character's player outside combat, or the DM. A Human (Resourceful) gains Heroic Inspiration as a Long Rest ends. A `long` rest with `tokenId` instead of `characterId` is a stat-block creature's (a token with no character sheet on the current map), and with `allTokens: true` every such token's on that map but the dead: Hit Points back to the maximum, Temporary Hit Points ended, the uses a day in `metadata.dailyUses` given back and its Recharge and Legendary marks cleared; the DM only, undone with `combat.undo`.
    */
   socket.on('combat.rest', async (data: unknown, callback?: unknown) => {
     const ack = ackFrom(callback);
@@ -6621,7 +6632,7 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
       if (!withinCeiling(socket, 'combat.rest', ack)) return;
       const parsed = CombatRestSchema.safeParse(data);
       if (!parsed.success) return refuseRequest(socket, ack, parsed.error.issues[0]?.message ?? 'Invalid request');
-      const { characterId: named, tokenId, allTokens, kind, recover, restore, raiseDead } = parsed.data;
+      const { characterId: named, tokenId, allTokens, kind, recover, restore, raiseDead, evenAtZero } = parsed.data;
       const isDM = socket.role === 'DM';
       if (kind === 'long' && !isDM) return refuseRequest(socket, ack, 'A Long Rest is the DM’s to give');
       if (!isDM && (kind === 'short' || kind === 'shortFinish') && getCombatState(campaignId).active) {
@@ -6646,6 +6657,11 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
           return { refusal: 'That is not a D&D 5e character you can rest' };
         }
         const sheet = (fresh.data ?? {}) as Record<string, unknown>;
+        // "To start a Short Rest [a Long Rest], you must have at least 1 Hit Point." The DM may overrule; the dead have their own question.
+        const down = extractCharacterHp(DND, sheet);
+        if (kind !== 'magicalCunning' && down && down.current <= 0 && !(isDM && (evenAtZero || raiseDead)) && !(kind === 'long' && down.down === 'dead')) {
+          return { refusal: `${fresh.name} is at 0 Hit Points, and a rest cannot be started with less than 1`, atZero: true };
+        }
         // Magical Cunning: a 1-minute rite that gives a Warlock Pact Magic slots back, once until a Long Rest.
         if (kind === 'magicalCunning') {
           if (!isDM && getCombatState(campaignId).active) return { refusal: 'Magical Cunning is a 1-minute rite, not one for the middle of a fight' };
@@ -6697,8 +6713,9 @@ export function registerCombatHandlers(io: Server, socket: AuthenticatedSocket):
         };
       });
       if ('refusal' in rested) {
-        // `dead` lets the page ask the DM whether to raise the character all the same.
+        // `dead` and `atZero` let the page ask the DM whether to give the rest all the same.
         if (rested.dead && ack) return void ack({ ok: false, error: rested.refusal!, dead: true });
+        if (rested.atZero && isDM && ack) return void ack({ ok: false, error: rested.refusal!, atZero: true });
         return refuseRequest(socket, ack, rested.refusal!);
       }
 

@@ -2070,6 +2070,8 @@ export interface CombatCheckEvent {
   save?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
   /** The DM calls for the roll, and the token's player is asked to make it. */
   ask?: true;
+  /** First aid, the Help action on this creature at 0 Hit Points: a Medicine check of DC 10 that makes it Stable. */
+  firstAid?: string;
 }
 export type CombatCheckAck =
   | { ok: true; summary: string; total: number; success: boolean | null; reasons: string[]; hidden: boolean }
@@ -2078,8 +2080,8 @@ export type CombatCheckAck =
 /** `combat.rest`: what a rest gave the character back. */
 export type CombatRestAck =
   | { ok: true; summary: string }
-  /** `dead`: a Long Rest was refused because the character is dead. */
-  | { ok: false; error: string; dead?: true };
+  /** `dead`: a Long Rest was refused because the character is dead. `atZero`: it has no Hit Point to start a rest with; the DM may give it all the same. */
+  | { ok: false; error: string; dead?: true; atZero?: true };
 
 /** A condition Lay on Hands can end: Poisoned, and the others with Restoring Touch. */
 export type LayOnHandsCure = 'Poisoned' | 'Blinded' | 'Charmed' | 'Deafened' | 'Frightened' | 'Paralyzed' | 'Stunned';

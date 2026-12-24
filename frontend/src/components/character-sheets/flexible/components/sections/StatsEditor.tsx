@@ -8,6 +8,7 @@ import type { StatsSection } from '../../../../../types/flexible-character-sheet
 import { calculateModifier, formatModifier, generateId } from '../../utils/section-helpers';
 import { FLEXIBLE_MAX_FIELDS, SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../../../ListLimitNote';
+import NumberField from '@/components/ui/NumberField';
 
 interface StatsEditorProps {
   section: StatsSection;
@@ -77,12 +78,9 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
               />
 
               <div className="flex items-baseline gap-2">
-                <input
-                  type="number"
+                <NumberField
                   value={field.value}
-                  onChange={(e) =>
-                    updateField(field.id, { value: parseInt(e.target.value) || 0 })
-                  }
+                  onChange={(value) => updateField(field.id, { value })}
                   className="w-20 text-2xl font-bold bg-transparent border-b border-moss-green/30 focus:border-moss-green focus:outline-hidden text-brand-ink"
                 />
                 <span className="text-lg text-stone-gray">

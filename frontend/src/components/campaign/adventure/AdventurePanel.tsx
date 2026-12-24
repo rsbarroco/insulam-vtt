@@ -414,6 +414,7 @@ function OneAdventure({
   const longRest = () =>
     change(async () => {
       const said: string[] = [];
+      let left = false;
       for (const member of travelling) {
         // A Long Rest raises nobody from the dead: the roster's menu gives one to a single character, should you wish.
         const token = present.find((t) => t.characterId === member.characterId);
@@ -423,8 +424,11 @@ function OneAdventure({
         }
         const answer = await socket?.rest(member.characterId, 'long');
         if (!answer) return;
-        said.push(answer.ok ? answer.summary : `${member.name}: ${answer.error}`);
+        // One at 0 Hit Points cannot start a rest: the answer names it.
+        if (!answer.ok && answer.atZero) left = true;
+        said.push(answer.ok ? answer.summary : answer.atZero ? answer.error : `${member.name}: ${answer.error}`);
       }
+      if (left) said.push('To give one all the same, use its menu in the roster');
       showToast(said.join('. '), 'success');
     }, 'The rest could not be given');
 

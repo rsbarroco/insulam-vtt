@@ -2,7 +2,8 @@
  * Character Sheet Viewer Modal
  */
 
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { X, ArrowUpCircle, PersonStanding, Shield, User as UserIcon } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useAuth } from '@/contexts/AuthContext';
@@ -25,8 +26,8 @@ import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 import CharacterSheetEditorModal from './CharacterSheetEditorModal';
 import { errorSummary } from '@/utils/errors';
 
-const CharacterFigureDialog = lazy(() => import('@/components/figures/CharacterFigureDialog'));
-const LevelUpDialog = lazy(() => import('./dnd/LevelUpDialog'));
+const CharacterFigureDialog = lazyPart(() => import('@/components/figures/CharacterFigureDialog'));
+const LevelUpDialog = lazyPart(() => import('./dnd/LevelUpDialog'));
 
 interface CharacterSheetViewerModalProps {
   character: Character;

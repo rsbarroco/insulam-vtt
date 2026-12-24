@@ -45,6 +45,7 @@ import type { Figure } from '@/figures/types';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import { assetNameFrom } from '@/utils/assetName';
 import { extractAssetId } from '@/utils/assetUrl';
+import NumberField from '@/components/ui/NumberField';
 
 /** How long typing in the stat block pauses before it is saved. */
 const STAT_BLOCK_SAVE_DELAY_MS = 750;
@@ -772,7 +773,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             note={
               current.characterId
                 ? 'This changes this token only, until the character’s own figure changes. To change it everywhere, set it on the character’s sheet.'
-                : undefined
+                : current.obscured
+                  ? 'Its identity is obscured: players see no figure of it until you reveal it.'
+                  : undefined
             }
             onSave={handleSaveFigure}
           />
@@ -836,11 +839,10 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 {/* Temp HP */}
                 <div className="flex items-center gap-2 mb-2">
                   <span className="text-xs text-stone-gray w-16 shrink-0">Temp HP:</span>
-                  <input
-                    type="number"
+                  <NumberField
                     min={0}
                     value={hp.temp}
-                    onChange={(e) => setTempHp(parseInt(e.target.value, 10) || 0)}
+                    onChange={setTempHp}
                     className="input-cozy input-cozy-number w-20 text-sm text-center"
                   />
                 </div>

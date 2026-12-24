@@ -6,7 +6,8 @@
 // Right: Chat, dice roller, controls
 // ============================================
 
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, Suspense } from 'react';
+import { lazyPart } from '@/components/common/lazyPart';
 import { isCampaignOwner } from '@/utils/campaignRoles';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate } from 'react-router';
@@ -42,7 +43,7 @@ import FirstCharacterOffer from '@/components/campaign/FirstCharacterOffer';
 // Lazy-loaded — MapCanvas is by far the largest component in the app; splitting
 // it into its own chunk keeps the CampaignPage shell fast to load and paints
 // the sidebars while the canvas code downloads.
-const MapView = lazy(() => import('@/components/campaign/MapView'));
+const MapView = lazyPart(() => import('@/components/campaign/MapView'));
 import MapManager from '@/components/campaign/MapManager';
 import TokenManager from '@/components/campaign/TokenManager';
 import SpiritLayerControls from '@/components/campaign/SpiritLayerControls';
