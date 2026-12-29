@@ -190,3 +190,27 @@ describe('the cliff height', () => {
     expect(isHeightGrid({ ...grid, cliff: -1 })).toBe(false);
   });
 });
+
+describe('digging below height 0', () => {
+  const lower = (grid: ReturnType<typeof createHeightGrid>, ...cells: { x: number; y: number }[]) => {
+    let stroke = beginStroke(grid);
+    for (const cell of cells) ({ stroke, grid } = strokeCell(stroke, grid, cell, 'lower', 0));
+    return grid;
+  };
+
+  it('lifts the board once, keeping every rise, and lowers each square one step', () => {
+    const hill = withHeight(createHeightGrid(3, 1), 2, 0, 5);
+    const grid = lower(hill, { x: 0, y: 0 }, { x: 1, y: 0 });
+    expect(grid.heights).toEqual([3, 3, 9]);
+  });
+
+  it('leaves a board alone when the tallest square leaves no room', () => {
+    const tall = withHeight(createHeightGrid(2, 1), 1, 0, MAX_TILE_HEIGHT);
+    expect(lower(tall, { x: 0, y: 0 }).heights).toEqual([0, MAX_TILE_HEIGHT]);
+  });
+
+  it('does nothing for a square off the board', () => {
+    const flat = createHeightGrid(2, 1);
+    expect(lower(flat, { x: 9, y: 9 })).toBe(flat);
+  });
+});

@@ -54,6 +54,7 @@ const GROUND_LABELS: Record<Ground, string> = {
   snow: 'Snow',
   wood: 'Wood',
   lava: 'Lava',
+  rock: 'Rock',
 };
 
 const picked = (on: boolean) =>

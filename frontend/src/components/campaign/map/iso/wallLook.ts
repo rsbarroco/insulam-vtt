@@ -167,7 +167,7 @@ export function indoorSquares(
 const ground = (name: (typeof GROUNDS)[number]) => GROUNDS.indexOf(name);
 const NONE = ground('none');
 const WOOD = ground('wood');
-const HARD = new Set([ground('stone'), ground('cobble'), ground('lava'), ground('water')]);
+const HARD = new Set([ground('stone'), ground('cobble'), ground('lava'), ground('water'), ground('rock')]);
 
 /** What is beside a wall: the squares on either side of it, sampled along it. */
 function besideWall(wall: WallSegment, board: WallBoard): [Point, Point][] {
