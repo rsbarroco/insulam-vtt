@@ -37,6 +37,7 @@ If you have edited `docker-compose.yml`, `git pull` stops at it because this rel
 - **A spell browser in the D&D sheet editor.** **Browse Spells** and **Browse Cantrips** search the 339 spells of the SRD 5.2.1 by name, level and class, show each one's text, and add it to the sheet with its level, Ritual and Concentration filled in. Typing a spell by hand still works.
 - **The stat block editor says what combat reads from each action** of a D&D 5e creature, or that it is text only, as the DM types. New actions can start from a template: a melee attack, a ranged attack, or a save with an area.
 
+- **Holes in flat ground, and a Rock ground.** **Lower squares** now digs below the level of a flat map, dry or with water painted in, and **Rock** gives hills and holes sides of natural stone.
 - **First aid in a click.** On a character at 0 hit points, the attack menu of an ally beside it offers **Give first aid**: the Help action, with a Medicine check the server rolls, and Stable on a success. It was worked by hand from the sheet.
 - **The DM can choose a drawn creature as a token's figure,** which players then see, whatever the token is called: in Edit Token, the Creature Library and the token templates. A token whose identity is obscured still shows them nothing.
 - **The Creature Library's own form says what combat reads from each action,** and has the templates, as Edit Token does.
