@@ -37,6 +37,7 @@ const SUGGESTS: Record<(typeof GROUNDS)[number], Backdrop> = {
   snow: 'snow',
   wood: 'stone',
   lava: 'stone',
+  rock: 'stone',
 };
 
 /**

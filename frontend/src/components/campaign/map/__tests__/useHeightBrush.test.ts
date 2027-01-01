@@ -98,13 +98,27 @@ describe('painting', () => {
 
   it('saves nothing for a stroke that changed nothing', async () => {
     const { result } = setup();
-    act(() => result.current.setMode('lower'));
+    act(() => result.current.setMode('level'));
 
     act(() => result.current.paint({ x: 0, y: 0 }));
     await act(async () => result.current.endStroke());
 
     expect(h.setMapHeights).not.toHaveBeenCalled();
     expect(result.current.canUndo).toBe(false);
+  });
+
+  it('digs a hole into flat ground, and one undo fills it again', async () => {
+    const { result } = setup();
+    act(() => result.current.setMode('lower'));
+
+    act(() => result.current.paint({ x: 0, y: 0 }));
+    expect(heightAt(result.current.heights, 0, 0)).toBe(3);
+    expect(heightAt(result.current.heights, 1, 0)).toBe(4);
+    await act(async () => result.current.endStroke());
+
+    await act(async () => result.current.undo());
+
+    expect(h.setMapHeights).toHaveBeenLastCalledWith('camp', 'map', flat(), bare());
   });
 
   it('sets the chosen height with the level brush', () => {

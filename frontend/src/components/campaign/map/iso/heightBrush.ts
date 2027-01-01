@@ -12,6 +12,9 @@ import {
   createHeightGrid,
   hasMark,
   heightAt,
+  inBounds,
+  MAX_TILE_HEIGHT,
+  tallestHeight,
   withHeight,
   withMark,
   type HeightGrid,
@@ -36,6 +39,20 @@ export function brushedHeight(current: number, mode: BrushMode, level: number): 
   if (mode === 'raise') return clampHeight(current + 1);
   if (mode === 'lower') return clampHeight(current - 1);
   return clampHeight(level);
+}
+
+/** How far the board is lifted to make room below a square at height 0. */
+export const DIG_DEPTH = 4;
+
+/**
+ * Heights start at 0, so there is nothing below flat ground to lower into.
+ * Digging there first lifts the whole board by DIG_DEPTH: every rise and fall
+ * stays as it was. The same grid when the tallest square leaves no room.
+ */
+function roomToDig(grid: HeightGrid, cell: Cell): HeightGrid {
+  if (!inBounds(grid, cell.x, cell.y) || heightAt(grid, cell.x, cell.y) > 0) return grid;
+  if (tallestHeight(grid) + DIG_DEPTH > MAX_TILE_HEIGHT) return grid;
+  return { ...grid, heights: grid.heights.map((height) => height + DIG_DEPTH) };
 }
 
 /** A grid with one cell touched by the brush. The same grid when nothing changes. */
@@ -88,7 +105,8 @@ export function strokeCell(
       grid: withMark(grid, mode, cell.x, cell.y, marking),
     };
   }
-  return { stroke: { ...stroke, touched }, grid: applyBrush(grid, cell, mode, level) };
+  const base = mode === 'lower' ? roomToDig(grid, cell) : grid;
+  return { stroke: { ...stroke, touched }, grid: applyBrush(base, cell, mode, level) };
 }
 
 /** The grid to edit for a board: its stored heights, or a flat one of its size. */

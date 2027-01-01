@@ -27,6 +27,7 @@ export const GROUNDS = [
   'snow',
   'wood',
   'lava',
+  'rock',
 ] as const;
 export type Ground = (typeof GROUNDS)[number];
 

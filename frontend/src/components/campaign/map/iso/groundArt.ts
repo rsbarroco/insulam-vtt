@@ -40,6 +40,7 @@ export const GROUND_COLOURS: Record<Ground, string> = {
   snow: '#edf2f7',
   wood: '#b98753',
   lava: '#ff8a30',
+  rock: '#8d95a3',
 };
 
 /** Which material lies over which where two meet: later ones reach over earlier ones. */
@@ -48,6 +49,7 @@ const OVERLAP: readonly Ground[] = [
   'lava',
   'none',
   'stone',
+  'rock',
   'wood',
   'cobble',
   'sand',
@@ -62,6 +64,7 @@ const EDGE: Record<Ground, { reach: number; soft: number }> = {
   water: { reach: 0, soft: 0.05 },
   lava: { reach: 0, soft: 0.05 },
   stone: { reach: 0.03, soft: 0.05 },
+  rock: { reach: 0.12, soft: 0.08 },
   wood: { reach: 0.02, soft: 0.04 },
   cobble: { reach: 0.09, soft: 0.08 },
   sand: { reach: 0.24, soft: 0.2 },
@@ -275,6 +278,28 @@ const PAINT: Record<Ground, (ctx: Ctx, next: () => number) => void> = {
       }
     }
     patches(ctx, next, 18, '#6e7a62', 0.6, 0.16);
+  },
+  rock(ctx, next) {
+    // Bare, uneven stone: no slabs or joints.
+    const base = GROUND_COLOURS.rock;
+    fillTile(ctx, base);
+    patches(ctx, next, 30, tone(base, 1.2), 0.9, 0.45);
+    patches(ctx, next, 30, tone(base, 0.74), 0.8, 0.4);
+    for (let i = 0; i < 90; i++) {
+      const r = 0.05 + next() * next() * 0.22;
+      const shade = 0.86 + next() * 0.3;
+      const seed = Math.floor(next() * 1e6);
+      wrapped(ctx, next() * REPEAT, next() * REPEAT, 0.4, () => {
+        ctx.fillStyle = clear('#3f3a4a', 0.28);
+        ctx.translate(r * 0.12, r * 0.2);
+        lumpy(ctx, sequence(seed), r, r * 0.7, 0.35);
+        ctx.fill();
+        ctx.translate(-r * 0.12, -r * 0.2);
+        ctx.fillStyle = tone(base, shade);
+        lumpy(ctx, sequence(seed), r, r * 0.7, 0.35);
+        ctx.fill();
+      });
+    }
   },
   cobble(ctx, next) {
     fillTile(ctx, '#776c60');
@@ -713,6 +738,7 @@ export const SIDE_OF: Record<Ground, SideKind> = {
   snow: 'rock',
   wood: 'planks',
   lava: 'basalt',
+  rock: 'rock',
 };
 
 const VARIANTS = 4;

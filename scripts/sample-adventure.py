@@ -22,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "backend/src/adventures/data/the-quiet-bell.json"
 GRID = 50
-GROUNDS = ["none", "grass", "dirt", "stone", "cobble", "sand", "water", "snow", "wood", "lava"]
+GROUNDS = ["none", "grass", "dirt", "stone", "cobble", "sand", "water", "snow", "wood", "lava", "rock"]
 # Scenery that closes its squares, and what each piece covers, as utils/mapScene.ts has them.
 BLOCKS = {"oak", "pine", "birch", "deadTree", "rocks", "boulder", "houseSmall", "houseLarge", "tower", "ruin", "wall", "fence", "well", "cart", "statue", "bookshelf"}
 # Scenery that burns, and lights the map by itself: no light is drawn for it.
